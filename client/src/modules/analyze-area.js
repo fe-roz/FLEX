@@ -559,6 +559,7 @@
     let h = `<div class="ar-dim">Current area</div><b class="ar-cn">${esc(S.cur.id ? S.cur.name : ((S.draftName || '').trim() || S.cur.name))}</b> <span class="ar-dim">· ${esc(S.cur.src || '')}</span>
       <div class="ar-facts"><span><b>${km2.toFixed(1)}</b> km²</span><span><b>${d[0].toFixed(1)} × ${d[1].toFixed(1)}</b> km (width × height)</span></div>`;
     if (w._weather) h += '<button type="button" class="ar-btn" data-act="wx" data-id="' + esc(S.cur.id || '') + '">Weather</button>';
+    if (w._lidarLocal && S.cur.id) h += ' <button type="button" class="ar-linkbtn" data-act="lidarlocal" data-id="' + esc(S.cur.id) + '" title="Download the USGS LiDAR over this area and build a point cloud kept on this computer (LiDAR pane, Local LiDAR)">Make a local LiDAR copy</button>';
     if (S.cur.crossing) h += '<div class="ar-bad">Its edges cross: draw it again so they don’t.</div>';
     const ca = curArea();
     if (!S.cur.id) h += `<input type="text" id="ar-name" class="ar-in" maxlength="60" placeholder="Name it" value="${esc(S.draftName || '')}" aria-label="Area name"><div class="ar-offers"><button type="button" class="ar-btn" data-act="savearea" id="ar-save">Save in the project</button></div><div class="ar-dim">A saved area is kept in the project (\ud83d\udccd Surface \u2192 Process areas) and can be sent to CalTopo from there. Processing saves it too.</div>`;
@@ -732,6 +733,7 @@
     else if (act === 'ressw') { const r = b.dataset.res; showResult(id, r, eyeOf(SHOW, id, r) !== 'on'); }
     else if (act === 'procopen') { S.open = S.open === id ? null : id; paintProcs(); }
     else if (act === 'more') runMore(id);
+    else if (act === 'lidarlocal') { const a = (id && areaById(id)) || S.cur; if (a && w._lidarLocal) w._lidarLocal.open({ name: a.name, ring: a.ring }); }
     else if (act === 'wx') { const a = (id && areaById(id)) || S.cur; if (a && w._weather) w._weather.open({ name: a.name, ring: a.ring }); }
     else if (act === 'del') { S.delAsk = id; paintArea(); paintProcs(); }
     else if (act === 'delno') { S.delAsk = null; paintArea(); paintProcs(); }
@@ -813,6 +815,7 @@
   .ar-offers, .ar-btns { display: flex; flex-wrap: wrap; gap: 5px; padding-left: 21px; align-items: center; } .ar-btns { padding: 6px 0 2px; }
   .ar-btn { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.18); color: #e8ece9; border-radius: 5px; padding: 3px 9px; font-size: 11px; cursor: pointer; }
   .ar-offers .ar-btn { border-color: rgba(242,194,78,.5); }
+  .ar-linkbtn { background: none; border: 0; padding: 0 2px; color: #8ab4f8; font-size: 10.5px; cursor: pointer; text-decoration: underline; }
   .ar-btn:disabled { opacity: .45; cursor: default; } .ar-danger { border-color: #ef7b6e; color: #ef7b6e; }
   .ar-go { background: #2f8f57; border-color: #3fae6e; color: #fff; font-weight: 600; padding: 5px 12px; }
   .ar-runbar { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 10px; align-items: center; padding: 9px 2px 6px; margin-top: 6px; background: linear-gradient(transparent, rgba(20,22,26,.97) 22%); }

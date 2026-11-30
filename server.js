@@ -125,6 +125,9 @@ const server = http.createServer((req, res) => {
     // ── Vegetation shapes (veg_api.js) ───────────────────────────────────────
     } else if (sanitizedPath.startsWith('/api/veg/')) {
         vegGen.handle(req, res, sanitizedPath.slice('/api/veg/'.length), parsedUrl.query);
+    // ── Local LiDAR: USGS tiles found, downloaded, checked, built and served here (lidar_local_api.js) ──
+    } else if (sanitizedPath.startsWith('/api/lidar-local/')) {
+        lidarLocal.handle(req, res, sanitizedPath.slice('/api/lidar-local/'.length), parsedUrl.query);
     // ── Processed areas (areas_api.js) ───────────────────────────────────────
     } else if (sanitizedPath === '/api/areas' || sanitizedPath.startsWith('/api/areas/')) {
         areaGen.handle(req, res, sanitizedPath.slice('/api/areas'.length).replace(/^\//, ''), parsedUrl.query);
@@ -1055,6 +1058,10 @@ const areaGen = require('./areas_api')({ python: process.env.FLEX_AREA_PYTHON ||
     ridgeAreaScript: process.env.FLEX_RIDGE_AREA_SCRIPT || path.join(__dirname, 'ridge_area.py'),
     mapsScript: process.env.FLEX_AREA_MAPS_SCRIPT || path.join(__dirname, 'area_maps.py'),
     root: AREAS_ROOT, terrainGen });
+// Local LiDAR (lidar_local_api.js → lidar_local.py, standard library only, and Entwine for the build). FLEX_LIDAR_DIR is where the
+// copies are kept; FLEX_LIDAR_PYTHON / FLEX_LIDAR_LOCAL_SCRIPT point at another interpreter / script; FLEX_ENTWINE at the entwine program.
+const lidarLocal = require('./lidar_local_api')({ python: process.env.FLEX_LIDAR_PYTHON || CONDA_PYTHON, script: process.env.FLEX_LIDAR_LOCAL_SCRIPT || path.join(__dirname, 'lidar_local.py'),
+    dir: process.env.FLEX_LIDAR_DIR || LIDAR_OUT_DIR });
 // Running and recent jobs of the three kinds, for the Jobs panel (jobs_api.js)
 const phoneApi = require('./phone_api')({ exportsDir: EXPORT_OUT_DIR, exportJobs: _exportJobs, onSent: id => { try { exportUpdates.markSent(id); } catch (_) {} } });
 const jobsApi = require('./jobs_api')({ sources: {
@@ -1065,6 +1072,7 @@ const jobsApi = require('./jobs_api')({ sources: {
     route:   { jobs: routeGen.jobs, pct: routeGen.pctOf },
     veg:     { jobs: vegGen.jobs, pct: vegGen.pctOf },
     area:    { jobs: areaGen.jobs, pct: areaGen.pctOf },
+    lidar:   { jobs: lidarLocal.jobs, pct: lidarLocal.pctOf },
 } });
 
 function handleLidarDerive(req, res) {

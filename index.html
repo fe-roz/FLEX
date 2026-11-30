@@ -1144,6 +1144,9 @@
               </div>
             </div>
 
+            <!-- Local LiDAR: USGS tiles found, downloaded, checked and built into a point cloud on this computer (lidar-local.js) -->
+            <div id="lidarlocal-host"></div>
+
             <!-- Scene toggles -->
             <div class="lp-section">
               <div class="lp-section-header" onclick="window._lpToggle(this)">
@@ -2214,6 +2217,7 @@
 <script src="client/src/modules/surface-route.js"></script>  <!-- 🔬 Analyze → Surface route: picks, weights, Find routes (route_cost.py on the server), cards, graph, save as line, overlays (window._surfRoute) -->
 <script src="client/src/modules/veg-draw.js"></script>  <!-- vegetation shapes on the globe: crowns / shell, see-through, lit rims, follows the terrain shown (window._vegDraw) -->
 <script src="client/src/modules/veg-panel.js"></script>  <!-- 🔬 Analyze → Vegetation shapes: area, LiDAR, Build (veg_shapes.py on the server), look / sliders / switches for window._vegDraw, Keep and Saved (window._vegPanel) -->
+<script src="client/src/modules/lidar-local.js"></script>  <!-- 📊 LiDAR → Local LiDAR: USGS LiDAR for an area found, downloaded, checked, built with Entwine and loaded from this computer (window._lidarLocal; server: lidar_local_api.js) -->
 <script src="client/src/modules/weather-panel.js"></script>  <!-- Weather card for an area: Open-Meteo models + NWS, charts, kept offline (window._weather) -->
 <script src="client/src/modules/analyze-area.js"></script>  <!-- 🔬 Analyze by area: one area + LiDAR, tools ticked, Run ticked (/api/areas/*), processed areas and their switches, also in Layers and Terrain (window._areas) -->
 <script src="client/src/modules/area-prospects.js"></script>  <!-- Prospects of an analysed area: candidates on the map, filters, KML / CSV, Add to My data (window._areaProspects) -->
