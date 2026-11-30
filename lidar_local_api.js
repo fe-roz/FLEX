@@ -389,8 +389,9 @@ function lidarLocalApi(opts) {
             if (!l.trim()) continue;
             const p = entwinePct(l, st); if (p != null && p > (job.pct || 0)) job.pct = p;
             if (/proj_create_from_(database|name)|GDAL failure/.test(l)) { st.proj = true; continue; }     // said once below, kept in the log file
-            tail.push(l.trim()); if (tail.length > 6) tail.shift();
-            line(job, l.trim().slice(0, 300));
+            const short = l.trim().split(dir + path.sep).join('').slice(0, 300);          // the copy's own folder is not news
+            tail.push(short); if (tail.length > 6) tail.shift();
+            line(job, short);
           }
         };
         proc.stdout.on('data', take); proc.stderr.on('data', take);
