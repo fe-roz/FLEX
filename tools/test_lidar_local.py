@@ -175,12 +175,12 @@ try:
     check('download: refused when the disk would be left with less than the margin', rc == 3 and 'free' in lines[-1], lines[-1])
 
     a1, a2 = 'USGS_LPC_XX_Example_2020_a1.laz', 'USGS_LPC_XX_Example_2020_a2.laz'
-    ctl({'tooFast': {a2: 2}, 'cut': {a1: 100000}})
+    ctl({'tooFast': {a2: 7}, 'cut': {a1: 100000}})
     rc, lines, ev = run(['download', '--job', job()])
     h = ctl()['hits']
     got = sorted(os.listdir(os.path.join(ds, 'laz')))
     check('download: all six files arrive, none left as .part', rc == 0 and len(got) == 6 and not any(n.endswith('.part') for n in got), (rc, got, lines[-4:]))
-    check('download: a 429 page is waited out and never kept', h['get'][a2] == 3 and ll.las_info(os.path.join(ds, 'laz', a2))['ok'], h['get'])
+    check('download: a 429 page is waited out (seven times here, more than an error is retried) and never kept', h['get'][a2] == 8 and ll.las_info(os.path.join(ds, 'laz', a2))['ok'], h['get'])
     check('download: a cut connection is continued with Range, the file is whole', h['range'].get(a1) == 1 and os.path.getsize(os.path.join(ds, 'laz', a1)) == 300000 and ll.las_info(os.path.join(ds, 'laz', a1))['points'] == 5000, h['range'])
     states = [e['f'] for e in ev if 'f' in e]
     prog = [e['p'] for e in ev if 'p' in e]

@@ -33,8 +33,8 @@ What the services answered when this was written (field names only):
   * the download URL is .../Projects/<project>/<work unit>/LAZ/<file>.laz, and begins with the work unit's
     "lpc_link" from the index: that is how tiles and work units are matched (older projects sit under
     .../Projects/legacy/<work unit>/, so the name in the path is not always the index's project name).
-  * the file server answers 429 with an HTML page when asked too fast: wait and try again, and never keep
-    a file that does not begin with "LASF".
+  * the file server answers 429 with an HTML page when asked too fast (a handful of requests at once is enough,
+    HEAD included): wait and try again, and never keep a file that does not begin with "LASF".
 """
 import argparse
 import concurrent.futures
@@ -59,6 +59,7 @@ MANIFEST = '0_file_download_links.txt'
 AGENT = 'FLEX-local-lidar/1'
 RETRY_S = float(os.environ.get('FLEX_LIDAR_RETRY_S', '2'))
 ATTEMPTS = 4
+BUSY_TRIES = 12
 _stop = threading.Event()
 _out_lock = threading.Lock()
 
@@ -89,10 +90,11 @@ class Refused(Exception):
 
 
 class HttpProblem(Exception):
-    def __init__(self, text, retry=True, wait=None):
+    def __init__(self, text, retry=True, wait=None, busy=False):
         Exception.__init__(self, text)
         self.retry = retry
         self.wait = wait
+        self.busy = busy
 
 
 # -- HTTP ---------------------------------------------------------------------------------------------------
@@ -120,25 +122,35 @@ def open_url(url, headers=None, method='GET', timeout=60):
             e.close()
         except Exception:
             pass
-        raise HttpProblem('HTTP %d' % code, retry=code in (408, 425, 429, 500, 502, 503, 504), wait=wait)
+        raise HttpProblem('HTTP %d' % code, retry=code in (408, 425, 429, 500, 502, 503, 504), wait=wait, busy=code == 429)
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         raise HttpProblem(str(getattr(e, 'reason', e)) or e.__class__.__name__)
 
 
 def with_retries(fn, what, attempts=ATTEMPTS):
-    """fn() with back-off (RETRY_S, x2, x4 ...; a Retry-After header wins, capped at a minute)."""
-    last = None
-    for k in range(attempts):
+    """fn() with back-off (RETRY_S, x2, x4 ...; a Retry-After header wins). "Too many requests" (429) is the
+    server asking to wait, not a failure: it is waited out up to BUSY_TRIES more times, half a minute at most each."""
+    last, fails, busy = None, 0, 0
+    while True:
         if _stop.is_set():
             raise HttpProblem('stopped', retry=False)
         try:
             return fn()
         except HttpProblem as e:
             last = e
-            if not e.retry or k == attempts - 1:
+            if not e.retry:
                 break
-            wait = min(60.0, e.wait if e.wait is not None else RETRY_S * (2 ** k))
-            say('%s: %s, trying again in %.0f s (%d of %d)' % (what, e, wait, k + 2, attempts))
+            if e.busy and busy < BUSY_TRIES:
+                busy += 1
+                wait = min(30.0, e.wait if e.wait is not None else RETRY_S * (2 ** min(busy - 1, 6)))
+                if busy in (1, 4, 8):
+                    say('%s: the server asks to wait (%s), trying again' % (what, e))
+            else:
+                fails += 1
+                if fails >= attempts:
+                    break
+                wait = min(60.0, e.wait if e.wait is not None else RETRY_S * (2 ** (fails - 1)))
+                say('%s: %s, trying again in %.0f s (%d of %d)' % (what, e, wait, fails + 1, attempts))
             if _stop.wait(wait):
                 raise HttpProblem('stopped', retry=False)
     raise HttpProblem('%s: %s' % (what, last), retry=False)
@@ -652,7 +664,7 @@ def download(job, files, announce=True):
     need_size = [f for f in todo if not (f.get('exact') and f.get('size'))]
     if need_size:
         say('Asking the size of %d file(s)' % len(need_size))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(4, int(job.get('parallel') or 4)))) as ex:
             for f, n in zip(need_size, ex.map(head_size, need_size)):
                 if n:
                     f['size'], f['exact'] = n, True
