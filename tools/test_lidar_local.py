@@ -210,6 +210,10 @@ try:
     r0 = ctl()['hits']['range'].get(a3, 0)
     rc, lines, ev = run(['download', '--job', jp])
     check('stop: the next run continues the .part (Range) and finishes', rc == 0 and ctl()['hits']['range'].get(a3, 0) == r0 + 1 and os.path.getsize(os.path.join(ds2, 'laz', a3)) == 250000 and not os.path.exists(part), lines[-2:])
+    os.rename(os.path.join(ds2, 'laz', a3), part)
+    n0 = ctl()['hits']['get'][a3]
+    rc, lines, ev = run(['download', '--job', jp])
+    check('stop: a part that is already whole is renamed, not fetched again', rc == 0 and ctl()['hits']['get'][a3] == n0 and os.path.getsize(os.path.join(ds2, 'laz', a3)) == 250000, lines[-2:])
     ctl({'noRange': True, 'cut': {a3: 50000}})
     os.remove(os.path.join(ds2, 'laz', a3))
     rc, lines, ev = run(['download', '--job', jp])

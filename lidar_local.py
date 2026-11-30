@@ -589,30 +589,31 @@ def fetch_one(d, f, prog):
         except OSError:
             pass
         want = f['size'] if f.get('exact') and f.get('size') else None
-        if have and (not want or have >= want):
+        if have and (not want or have > want):
             os.remove(part)
             prog.add(-have)
             have = 0
-        with open_url(f['url'], headers={'Range': 'bytes=%d-' % have} if have else None, timeout=120) as r:
-            if have and r.status != 206:                  # the server sent the whole file: start over
-                prog.add(-have)
-                have = 0
-            if not want:
-                n = r.headers.get('Content-Length')
-                if n and n.isdigit():
-                    want = int(n) + have
-            with open(part, 'ab' if have else 'wb') as out:
-                while True:
-                    if _stop.is_set():
-                        raise HttpProblem('stopped', retry=False)
-                    try:
-                        chunk = r.read1(262144)            # what has arrived: a stop is noticed at once
-                    except (OSError, ValueError, http.client.HTTPException) as e:
-                        raise HttpProblem('connection lost (%s)' % e.__class__.__name__)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    prog.add(len(chunk))
+        if not (have and have == want):                   # a part that is already whole was stopped just before its rename
+            with open_url(f['url'], headers={'Range': 'bytes=%d-' % have} if have else None, timeout=120) as r:
+                if have and r.status != 206:              # the server sent the whole file: start over
+                    prog.add(-have)
+                    have = 0
+                if not want:
+                    n = r.headers.get('Content-Length')
+                    if n and n.isdigit():
+                        want = int(n) + have
+                with open(part, 'ab' if have else 'wb') as out:
+                    while True:
+                        if _stop.is_set():
+                            raise HttpProblem('stopped', retry=False)
+                        try:
+                            chunk = r.read1(262144)        # what has arrived: a stop is noticed at once
+                        except (OSError, ValueError, http.client.HTTPException) as e:
+                            raise HttpProblem('connection lost (%s)' % e.__class__.__name__)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        prog.add(len(chunk))
         size = os.path.getsize(part)
         with open(part, 'rb') as h:
             magic = h.read(4)
