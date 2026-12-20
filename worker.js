@@ -82,7 +82,7 @@ function jobView(dir, id, nowMs) {
   let status = st ? st.status : 'waiting';
   if (cancelled && (status === 'waiting' || status === 'claimed')) status = 'cancelled';
   return {
-    id, kind: req.kind, label: req.label || req.kind, params: req.params || {}, key: req.key, who: req.who || '', requestedAt: req.at || null,
+    id, kind: req.kind, label: req.label || req.kind, params: req.params || {}, key: req.key, who: req.who || '', requestedAt: req.at || null, askedBy: req.dev || null,
     worker: winner, status, pct: st && Number.isFinite(st.pct) ? st.pct : status === 'done' ? 100 : 0, message: st ? st.message || '' : '',
     attempts: st ? st.attempts || 0 : 0, nextTry: st ? st.nextTry || null : null, error: st ? st.error || null : null,
     results: st && Array.isArray(st.results) ? st.results : [], summary: st ? st.summary || '' : '',
@@ -91,9 +91,10 @@ function jobView(dir, id, nowMs) {
   };
 }
 
-module.exports = function makeWorker({ library, userFiles, handlers = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
+module.exports = function makeWorker({ library, userFiles, handlers = {}, collectors = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
   settleMs = CLAIM_SETTLE_MS, backoffMs = BACKOFF_MS, log = () => {} }) {
   const CONFIG = path.join(userFiles, 'worker.json');
+  const COLLECTED = path.join(userFiles, 'worker-collected.json');     // jobs whose results this computer has taken in
   const me = () => library.device();
   let timer = null, running = false, beatAt = 0, busy = null, ticking = false;     // busy: { pid, id, kind, label, pct, message, started, abort }
 
@@ -162,8 +163,30 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
   }
   function status(pid) {
     const d = projectDir(pid);
-    if (!d) return { workers: [], jobs: [] };
-    return { workers: listWorkers(d), jobs: listJobs(d) };
+    if (!d) return { workers: [], jobs: [], me: me() };
+    const got = readJson(COLLECTED) || {};
+    return { workers: listWorkers(d), jobs: listJobs(d).map(j => Object.assign(j, { askedHere: j.askedBy === me(), collected: !!got[j.id], collectable: !!collectors[j.kind] })), me: me() };
+  }
+  /** Take a finished job's results into this computer (an area package into its areas, …): once per job. */
+  async function collect(pid, id) {
+    const d = projectDir(pid);
+    if (!d || !JOB_RE.test(id || '')) throw new Error('Unknown job.');
+    const j = jobView(path.join(jobsDir(d), id), id, now());
+    if (!j) throw new Error('Unknown job.');
+    if (j.status !== 'done') throw new Error('The job has not finished.');
+    const got = readJson(COLLECTED) || {};
+    if (got[id]) return { job: j, already: true };
+    const c = collectors[j.kind];
+    let out = null;
+    if (c) {
+      const files = j.results.map(r => path.resolve(d, r)).filter(f => f.startsWith(path.resolve(d) + path.sep));
+      if (files.some(f => !fs.existsSync(f))) throw new Error('The results have not reached this computer yet (the shared folder is still syncing).');
+      out = await c(j, d, files);
+    }
+    got[id] = now();
+    const keys = Object.keys(got); if (keys.length > 2000) keys.sort((a, b) => got[a] - got[b]).slice(0, keys.length - 2000).forEach(k => delete got[k]);
+    fs.mkdirSync(userFiles, { recursive: true }); writeJson(COLLECTED, got);
+    return { job: j, already: false, out };
   }
 
   // ── Being a worker ───────────────────────────────────────────────────────────
@@ -260,7 +283,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
     };
     const done = (async () => {
       try {
-        const r = (await h.run(ctx)) || {};
+        const r = (await h.run(Object.assign(ctx, { from: config().name }))) || {};
         if (abort.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
         const results = (Array.isArray(r.results) ? r.results : []).map(p => path.relative(dir, path.resolve(dir, p)).split(path.sep).join('/')).filter(p => p && !p.startsWith('..'));
         writeState(dir, j.id, { status: 'done', attempts, started: t, ended: now(), pct: 100, message: 'Done.', results, summary: String(r.summary || '').slice(0, 500), log: lines.slice(-50) });
@@ -311,6 +334,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
    *   GET  /api/worker/status?project=<id>   the project's workers (online or not) and jobs
    *   POST /api/worker/submit                { project, kind, params, label, who } → { job, existing }
    *   POST /api/worker/cancel                { project, id, who }
+   *   POST /api/worker/collect               { project, id } → a done job's results taken into this computer (once)
    *   GET  /api/worker/config                this computer as a worker: { enabled, name, projects, kinds }
    *   POST /api/worker/config                { enabled?, name?, projects? }
    */
@@ -320,12 +344,13 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
       if (rest === 'config' && req.method === 'GET') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers), running }, config()));
       if (rest === 'config' && req.method === 'POST') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers) }, setConfig(await body(req)), { running }));
       if (rest === 'submit' && req.method === 'POST') { const b = await body(req); return json(res, Object.assign({ ok: true }, submit(String(b.project || ''), b))); }
+      if (rest === 'collect' && req.method === 'POST') { const b = await body(req); return json(res, Object.assign({ ok: true }, await collect(String(b.project || ''), String(b.id || '')))); }
       if (rest === 'cancel' && req.method === 'POST') { const b = await body(req); return json(res, { ok: true, job: cancel(String(b.project || ''), String(b.id || ''), b.who) }); }
       return json(res, { ok: false, error: 'not found' }, 404);
     } catch (e) { return json(res, { ok: false, error: String(e && e.message || e) }, 400); }
   }
 
-  return { handle, config, setConfig, submit, cancel, status, tick, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
+  return { handle, config, setConfig, submit, cancel, status, collect, tick, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
 };
 module.exports.keyOf = keyOf;
 module.exports.stable = stable;
