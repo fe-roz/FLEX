@@ -6,7 +6,7 @@
 // already switch: nothing new is stored and nothing is sent anywhere.
 //
 // What it lists (sources, in order; each is skipped when its part of FLEX is not there):
-//   Map      the imagery layers in the Layers list (the base map is listed without ×)
+//   Map      the imagery layers in the Layers list (base maps, by their kind in the catalog, without ×)
 //   LiDAR    each point cloud that is showing; one chip for hidden classes (× shows them all again)
 //   Terrain  each terrain patch that is showing (× hides it, like its eye in Map › Terrain)
 //   Caves    the cave surveys that are showing (× hides them all, like the Caves panel's eye)
@@ -36,11 +36,11 @@
   const sources = [
     function mapLayers() {
       const vm = W._layerVm; if (!vm || !vm.layers) return [];
-      // vm.layers is top → bottom (layers.js updateLayerList): the lowest one showing is the base map, the
-      // others are overlays over it. The base gets no ×: turning it off would leave no map.
+      // A base map is one of the catalog's base maps (layers.js: base: true; OpenStreetMaps, Bing, ArcGIS
+      // streets, USGS relief), whatever its place in the list; it gets no ×. Everything else is an overlay.
       const ls = vm.layers.filter(l => l && l.name && l.show && (l.alpha == null || l.alpha > 0));
-      const baseL = ls[ls.length - 1];
-      return ls.map(l => { const base = l === baseL; return { id: 'map:' + l.name, group: base ? 'Base map' : 'Map', name: l.name + (l.alpha != null && l.alpha < 1 ? ' ' + Math.round(l.alpha * 100) + '%' : ''),
+      const baseNames = new Set((W._layerCatalog || []).filter(d => d && d.base).map(d => d.name));
+      return ls.map(l => { const base = baseNames.has(l.name); return { id: 'map:' + l.name, group: base ? 'Base map' : 'Map', name: l.name + (l.alpha != null && l.alpha < 1 ? ' ' + Math.round(l.alpha * 100) + '%' : ''),
         off: base ? null : () => { l.show = false; if (W._renderLayerList) W._renderLayerList(); } }; });
     },
     function clouds() {

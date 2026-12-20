@@ -12,6 +12,7 @@ window._renders = [];
 const base = { name: 'Topo base', show: true, alpha: 1, isBaseLayer: () => true };
 window._layerVm = { layers: [{ name: 'Aerial', show: true, alpha: 0.6, isBaseLayer: () => false }, { name: 'Slope', show: false, alpha: 1 }, base] };
 window._renderLayerList = () => _renders.push('layers');
+window._layerCatalog = [{ name: 'Topo base', base: true }, { name: 'OpenStreetMaps', base: true }, { name: 'Bing Maps Aerial', base: true }, { name: 'Aerial' }, { name: 'Slope Angle' }, { name: 'NGMDB Mosaic' }];
 window.potreeViewer = { scene: { pointclouds: [{ name: 'Juniper Ridge tile 1', visible: true }, { name: 'Tile 2', visible: false }] } };
 window._renderPcList = () => _renders.push('pc');
 let hidden = [7, 18]; window._pcOptions = { get: () => ({ hidden }), set: p => { hidden = p.hidden; } };
@@ -64,10 +65,17 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('clear of the compass (wide window)', await clear());
   for (const w of [1024, 700, 480]) { await pg.setViewportSize({ width: w, height: 800 }); await pg.waitForTimeout(80); ok('clear of the compass at ' + w + ' px', await clear()); }
   await pg.setViewportSize({ width: 1440, height: 900 });
-  // the base map is the lowest layer showing, whatever the layer says of itself (an overlay over OpenStreetMap)
-  await pg.evaluate(() => { _layerVm.layers = [{ name: 'Slope Angle', show: true, alpha: 0.5, isBaseLayer: () => true }, { name: 'OpenStreetMap', show: true, alpha: 1, isBaseLayer: () => false }]; _onScreen.refresh(); });
-  const c2 = await chips();
-  ok('overlay over the base: the overlay removable, the base not', c2.includes('Map:Slope Angle 50% ×') && c2.includes('Base map:OpenStreetMap'), c2);
+  // the base map by its kind, not its place: FLEX lists OpenStreetMaps on top of the overlays (it is drawn last)
+  const set = ls => pg.evaluate(ls => { _layerVm.layers = ls.map(([name, alpha]) => ({ name, show: true, alpha })); _onScreen.refresh(); }, ls);
+  await set([['OpenStreetMaps', 1], ['Slope Angle', 0.5]]);
+  let c2 = await chips();
+  ok('one overlay: the overlay removable, the base not', c2.join('|') === 'Base map:OpenStreetMaps|Map:Slope Angle 50% ×', c2);
+  await set([['OpenStreetMaps', 1], ['NGMDB Mosaic', 1], ['Slope Angle', 0.5]]);
+  c2 = await chips();
+  ok('two overlays: both removable, the base not', c2.join('|') === 'Base map:OpenStreetMaps|Map:NGMDB Mosaic ×|Map:Slope Angle 50% ×', c2);
+  await set([['Slope Angle', 0.5], ['Bing Maps Aerial', 1]]);
+  c2 = await chips();
+  ok('a changed base (Bing, below the overlay)', c2.join('|') === 'Map:Slope Angle 50% ×|Base map:Bing Maps Aerial', c2);
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close(); console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('FAILED', e.message); process.exit(1); });

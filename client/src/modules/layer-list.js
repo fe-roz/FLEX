@@ -45,6 +45,7 @@ function subscribeLayerToSession(layer) {
 
 window._renderLayerList = () => renderLayerList();
 window._layerVm = viewModel;   // read by the On screen pill (on-screen.js)
+window._layerCatalog = LAYER_CATALOG;   // …which also asks it which layers are base maps (base: true)
 window._updateLayerList = updateLayerList;
 function renderLayerList() {
   const body = document.getElementById('lp-layers-body');
