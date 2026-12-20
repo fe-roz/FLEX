@@ -9,7 +9,7 @@
 // History); Connected: the CalTopo map (Open in CalTopo ↗, the surface
 // features it lacks as a KML; matching in caltopo-match.js), terrain and
 // hillshade layers, point clouds, each with a switch and a link to its panel;
-// Folder: what waits in To sort. Field survey, Sync files and History follow
+// Folder: what waits in Inbox (To sort in older projects). Field survey, Sync files and History follow
 // (project.js); "Entering as" at the bottom.
 //
 // Numbers that need the survey files (length surveyed, depth, the footprint
@@ -479,7 +479,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     A.toast(`${list.length} feature${list.length === 1 ? '' : 's'} as KML: in CalTopo, Import… it into the map`);
   }
-  // The project folder's To sort/ (what came in and wasn't filed yet).
+  // The project folder's Inbox/ (and an older project's To sort/): what came in and wasn't filed yet.
   async function loadTree() {
     const pid = pj.pid; if (!pid) return;
     const T = X.tree;
@@ -494,19 +494,19 @@
   function paintFolder(box) {
     const T = X.tree && X.tree.pid === pj.pid ? X.tree : null;
     if (!T || !T.files) loadTree();
-    const sorting = T && T.files ? T.files.filter(f => /^To sort\//.test(f.p)) : null;
+    const sorting = T && T.files ? T.files.filter(f => /^(Inbox|To sort)\//.test(f.p)) : null;
     const sig = JSON.stringify([!!T, T && T.folder, sorting && sorting.map(f => f.p)]);
     if (X.live.sig.folder === sig) return;
     X.live.sig.folder = sig;
     box.textContent = '';
     const r = row('pjx-tosort');
     r.appendChild(gap());
-    if (!sorting) r.appendChild(rowText(['download', 'To sort'], T && !T.busy && !T.folder ? 'This project has no folder of its own yet.' : 'reading the folder…'));
-    else if (!sorting.length) r.appendChild(rowText(['download', 'To sort: nothing new'], 'Files dropped in the project’s To sort folder show here until they are filed.'));
+    if (!sorting) r.appendChild(rowText(['download', 'Inbox'], T && !T.busy && !T.folder ? 'This project has no folder of its own yet.' : 'reading the folder…'));
+    else if (!sorting.length) r.appendChild(rowText(['download', 'Inbox: nothing new'], 'Files dropped in the project’s Inbox folder show here until they are filed (Docs › Move…).'));
     else {
-      const t = rowText(['download', `To sort: ${sorting.length} new file${sorting.length === 1 ? '' : 's'}`]);
+      const t = rowText(['download', `Inbox: ${sorting.length} new file${sorting.length === 1 ? '' : 's'}`]);
       const ul = el('div', 'pjx-sort-list');
-      sorting.slice(0, 6).forEach(f => ul.appendChild(el('div', '', f.p.replace(/^To sort\//, ''))));
+      sorting.slice(0, 6).forEach(f => ul.appendChild(el('div', '', f.p.replace(/^(Inbox|To sort)\//, ''))));
       if (sorting.length > 6) ul.appendChild(el('div', 'pj-sub', `+ ${sorting.length - 6} more`));
       t.appendChild(ul);
       r.appendChild(t);

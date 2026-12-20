@@ -136,13 +136,13 @@ ok('plt: and again: written twice, same text', SE.plt(SE.model(Q, { name: 'Cave 
   ok('svx (not placed): no *cs, the first station fixed, said so', !u.some(l => /^\*cs/.test(l)) && u.includes('*fix A1 0.000 0.000 0.000') && u.some(l => /Not placed/.test(l)));
 }
 
-// ── The route: into <project folder>/Caves/<cave>/Survey/ ────────────────────
+// ── The route: into <project folder>/FLEX/Survey exports/<cave>/ ────────────────────
 {
   lib.setProject('sx1', 'Ridge test');
   const pd = lib.projDir('sx1');
   const out = lib.surveyExport('sx1', 'Cave Ridge', files.map(f => ({ name: f.name, text: f.text })));
-  const d = path.join(pd, 'Caves', 'Cave Ridge', 'Survey');
-  ok('route: files written in Caves/<cave>/Survey/', out.ok && out.folder === 'Caves/Cave Ridge/Survey' && out.files.length === 3 && files.every(f => fs.readFileSync(path.join(d, f.name), 'utf8') === f.text), out);
+  const d = path.join(pd, 'FLEX', 'Survey exports', 'Cave Ridge');
+  ok('route: files written in FLEX/Survey exports/<cave>/', out.ok && out.folder === 'FLEX/Survey exports/Cave Ridge' && out.files.length === 3 && files.every(f => fs.readFileSync(path.join(d, f.name), 'utf8') === f.text), out);
   lib.surveyExport('sx1', 'Cave Ridge', [{ name: 'Cave Ridge.csv', text: 'again\n' }]);
   ok('route: written again replaces the file', fs.readFileSync(path.join(d, 'Cave Ridge.csv'), 'utf8') === 'again\n');
   const bad = (label, cave, fl, pid = 'sx1') => { let threw = false; try { lib.surveyExport(pid, cave, fl); } catch (_) { threw = true; } ok('route refuses ' + label, threw); };
@@ -152,10 +152,10 @@ ok('plt: and again: written twice, same text', SE.plt(SE.model(Q, { name: 'Cave 
   bad('a \\ in a file name', 'Cave Ridge', [{ name: 'x\\a.svx', text: '' }]);
   bad('another kind of file', 'Cave Ridge', [{ name: 'a.js', text: '' }]);
   bad('no files', 'Cave Ridge', []);
-  // A Caves folder that is a link out of the project.
+  // A FLEX/Survey exports folder that is a link out of the project.
   const out2 = path.join(dir, 'outside'); fs.mkdirSync(out2);
   lib.setProject('sx2', 'Linked');
-  const pd2 = lib.projDir('sx2'); fs.symlinkSync(out2, path.join(pd2, 'Caves'));
+  const pd2 = lib.projDir('sx2'); fs.symlinkSync(out2, path.join(pd2, 'FLEX', 'Survey exports'));
   bad('a folder that leads out of the project', 'Cave Ridge', [{ name: 'a.svx', text: 'x' }], 'sx2');
   ok('…and wrote nothing there', fs.readdirSync(out2).length === 0, fs.readdirSync(out2));
   let threw = false; try { lib.surveyExport('nope', 'Cave Ridge', [{ name: 'a.svx', text: '' }]); } catch (_) { threw = true; }

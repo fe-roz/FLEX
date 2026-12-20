@@ -80,9 +80,12 @@ function safeName(name) {
   const s = String(name || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/, '').replace(/^[. ]+/, '').trim().slice(0, 80);
   return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) || !s ? 'Project' : s;
 }
-/** Make a project folder's skeleton (nothing is overwritten). */
+// The project folder's layout (locked 2026-12-20): every file has one home by what it is; what it is about
+// (cave, survey, station, trip) is a FLEX tag. _Originals/ is made only while a project is being sorted.
+const LAYOUT = ['Survey Data', 'Sketches', 'Carto', 'Media', 'Library', 'Trip Reports', 'Trip Packets', 'Inventory', 'Misc', 'Inbox', 'FLEX'];
+/** Make a project folder's skeleton (nothing is overwritten; an older folder's To sort/ etc. stay as they are). */
 function makeFolder(dir, id, name) {
-  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic', 'To sort']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(LAYOUT)) fs.mkdirSync(path.join(dir, d), { recursive: true });
   const pf = path.join(dir, '.flex', 'project.json');
   if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString() }, null, 1));
   const fi = path.join(dir, '.flex', 'files.json');
@@ -478,8 +481,8 @@ function moveCave(from, to, cid, move, who) {
       if (!fs.existsSync(dest)) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(f, dest + '.part'); fs.renameSync(dest + '.part', dest); copied++; }
       indexFile(to, r.h + '.' + r.ext, rel);
     });
-    const cdir = path.join('Caves', safeName(B.cave.name));
-    if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), path.join(tpd, cdir));
+    for (const cdir of [path.join('Caves', safeName(B.cave.name)), path.join('FLEX', 'Survey exports', safeName(B.cave.name))])     // an older cave folder; the survey export
+      if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), path.join(tpd, cdir));
   }
   // 2. The destination: the cave and what hangs on it, then its record.
   const put = (scope, pid, e) => append(scope, Object.assign({ who: by }, e), pid);
@@ -529,6 +532,17 @@ function listTree(pd) {
   walk('');
   return out;
 }
+/** Every folder under a project folder but .flex (empty ones too): ['Sketches', 'Sketches/Pit', …]. */
+function listDirs(pd) {
+  const out = [];
+  const walk = rel => {
+    if (out.length >= TREE_MAX) return;
+    let ents; try { ents = fs.readdirSync(path.join(pd, rel), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) if (e.isDirectory() && !e.name.startsWith('.')) { const r = rel ? rel + '/' + e.name : e.name; out.push(r); walk(r); }
+  };
+  walk('');
+  return out;
+}
 /** A file inside the project folder (never .flex, never outside it), or null. */
 function projFile(pid, rel) {
   const pd = projDir(pid);
@@ -541,7 +555,7 @@ function projFile(pid, rel) {
 }
 
 // ── A cave's survey export (survey-export.js) ───────────────────────────────
-// <project folder>/Caves/<cave>/Survey/<cave>.svx|.csv|.plt — generated files,
+// <project folder>/FLEX/Survey exports/<cave>/<cave>.svx|.csv|.plt — generated files,
 // rewritten each time, never read back (doc 14). Names are single plain path
 // parts (no / \ .. ), the folder must resolve inside the project, never .flex.
 const EXPORT_EXT = new Set(['svx', 'csv', 'plt']);
@@ -552,7 +566,7 @@ function surveyExport(pid, cave, files) {
   if (!pd) throw new Error('this project has no folder');
   if (!plainPart(cave)) throw new Error('bad cave name');
   if (!Array.isArray(files) || !files.length || files.length > 6) throw new Error('no files');
-  const rel = ['Caves', safeName(cave), 'Survey'];
+  const rel = ['FLEX', 'Survey exports', safeName(cave)];
   const base = fs.realpathSync(pd);
   let have = pd, k = 0;                                // the deepest part that exists already must be inside
   for (let i = 1; i <= rel.length && fs.existsSync(path.join(pd, ...rel.slice(0, i))); i++) { have = path.join(pd, ...rel.slice(0, i)); k = i; }
@@ -571,6 +585,122 @@ function surveyExport(pid, cave, files) {
     out.push(n);
   }
   return { ok: true, folder: rel.join('/'), path: real, files: out };
+}
+
+// ── Move… (files and folders inside the project folder) ─────────────────────
+// Anything that moves in a project folder goes through here, so nothing breaks: the file is renamed on disk,
+// FLEX's fingerprint index (.flex/files.json) and the documents whose original it is (doc.file, a new entry by
+// this PC; tags are on the document, so they stay) follow it, and every Compass project (.mak) in the folder
+// that names a moved survey file (or that moved itself) gets its paths rewritten. Never over an existing file,
+// never .flex, never outside the project.
+const relClean = r => String(r || '').replace(/\\/g, '/').split('/').filter(x => x && x !== '.').join('/');
+function safeRel(pd, rel, { dir = false } = {}) {
+  const r = relClean(rel);
+  if (r.split('/').some(x => x === '..') || (r && r.split('/')[0].toLowerCase() === '.flex')) throw new Error('bad path');
+  if (!r && !dir) throw new Error('bad path');
+  const f = path.join(pd, ...(r ? r.split('/') : []));
+  // The deepest part that exists must resolve inside the project (no links out).
+  let up = f; while (!fs.existsSync(up) && up !== pd) up = path.dirname(up);
+  const rb = fs.realpathSync(pd), ru = fs.realpathSync(up), rr = path.relative(rb, ru);
+  if (rr.startsWith('..') || path.isAbsolute(rr) || rr.split(path.sep)[0] === '.flex') throw new Error('bad path');
+  return { r, f };
+}
+/** The file entries of a Compass project: [{ line, start, end, name }] (start/end: the name's place in the text). */
+function makFiles(text) {
+  const out = [];
+  const re = /(^|;)\s*#([^,;\r\n]+)/g;
+  let m;
+  while ((m = re.exec(text))) { const name = m[2].trim(); const start = m.index + m[0].indexOf('#') + 1 + (m[2].length - m[2].trimStart().length); out.push({ name, start, end: start + name.length }); }
+  return out;
+}
+/** Rewrite one Compass project's file names after a move. old2new: Map lower-case old rel → new rel. */
+function fixMak(pd, makOld, makNew, old2new, keyOf) {
+  const f = path.join(pd, ...makNew.split('/'));
+  let text; try { text = fs.readFileSync(f, 'latin1'); } catch (_) { return 0; }   // Compass files are 8-bit text: kept byte for byte
+  const oldDir = path.posix.dirname(makOld) === '.' ? '' : path.posix.dirname(makOld), newDir = path.posix.dirname(makNew) === '.' ? '' : path.posix.dirname(makNew);
+  let n = 0, outText = '', at = 0;
+  for (const e of makFiles(text)) {
+    const back = e.name.includes('\\'), target = path.posix.normalize(path.posix.join(oldDir, e.name.replace(/\\/g, '/')));
+    if (target.startsWith('..')) continue;
+    const moved = old2new.get(keyOf(target));
+    const now = moved || target;
+    let rel = path.posix.relative(newDir, now);
+    if (!moved && oldDir === newDir) continue;
+    if (back) rel = rel.replace(/\//g, '\\');
+    if (rel === e.name) continue;
+    outText += text.slice(at, e.start) + rel; at = e.end; n++;
+  }
+  if (!n) return 0;
+  outText += text.slice(at);
+  fs.writeFileSync(f + '.part', outText, 'latin1'); fs.renameSync(f + '.part', f);
+  return n;
+}
+/**
+ * Move a file or folder `from` into the folder `to` (both relative to the project folder; to='' is the top).
+ * → { ok, path (new), moved: [[old, new]…], docs (doc.file entries written), compass: [{ file, names }] }.
+ */
+function moveInProject(pid, from, to, who) {
+  const pd = projDir(pid);
+  if (!pd) throw new Error('this project has no folder');
+  if (isArchived(pid)) throw new Error('an archived project is read-only: unarchive it first');
+  const src = safeRel(pd, from), dst = safeRel(pd, to, { dir: true });
+  if (!fs.existsSync(src.f)) throw new Error('not found');
+  const st = fs.lstatSync(src.f);
+  if (st.isSymbolicLink()) throw new Error('a link is not moved');
+  const isDir = st.isDirectory();
+  if (isDir && (dst.r === src.r || dst.r.startsWith(src.r + '/'))) throw new Error('a folder cannot go inside itself');
+  const name = path.basename(src.f), newRel = dst.r ? dst.r + '/' + name : name;
+  if (newRel === src.r) return { ok: true, path: newRel, moved: [], docs: 0, compass: [], same: true };
+  const dest = path.join(pd, ...newRel.split('/'));
+  if (fs.existsSync(dest)) throw new Error(`“${newRel}” is there already: rename one of them first`);
+  if (dst.r && fs.existsSync(dst.f) && !fs.statSync(dst.f).isDirectory()) throw new Error('the destination is a file');
+  // What moves: every file under it, old → new.
+  const pairs = [];
+  if (isDir) { const walk = (a, b) => { for (const e of fs.readdirSync(path.join(pd, ...a.split('/')), { withFileTypes: true })) { const x = a + '/' + e.name, y = b + '/' + e.name; if (e.isDirectory()) walk(x, y); else if (e.isFile()) pairs.push([x, y]); } }; walk(src.r, newRel); }
+  else pairs.push([src.r, newRel]);
+  // Compass projects anywhere in the folder, before the move (old places).
+  const caseless = process.platform === 'win32' || process.platform === 'darwin';
+  const keyOf = r => (caseless ? r.toLowerCase() : r);
+  const makOld = listTree(pd).map(x => x.p).filter(p => /\.mak$/i.test(p));
+  // 1. The move itself.
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.renameSync(src.f, dest);
+  const old2new = new Map(pairs.map(([a, b]) => [keyOf(a), b]));
+  // 2. Compass projects: names of moved survey files; a moved .mak's own names.
+  const compass = [];
+  for (const m of makOld) {
+    const now = old2new.get(keyOf(m)) || m;
+    try { const n = fixMak(pd, m, now, old2new, keyOf); if (n) compass.push({ file: now, names: n }); } catch (e) { compass.push({ file: now, error: e.message }); }
+  }
+  // 3. FLEX's fingerprint index.
+  const fi = path.join(pd, '.flex', 'files.json');
+  let idx = {}; try { idx = JSON.parse(fs.readFileSync(fi, 'utf8')) || {}; } catch (_) {}
+  let ch = false;
+  for (const [k, v] of Object.entries(idx)) { const nv = old2new.get(keyOf(relClean(v))); if (nv) { idx[k] = nv; ch = true; } }
+  if (ch) { fs.writeFileSync(fi + '.part', JSON.stringify(idx, null, 1)); fs.renameSync(fi + '.part', fi); }
+  _blobIndex = null;
+  // 4. Documents whose original moved (their tags are on the document: unchanged).
+  let docs = 0;
+  const P = FL.replayProject(entriesOf('p-' + pid), pid), D = FL.replayDocs(entriesOf('docs'));
+  const by = String(who || '').slice(0, 40) || 'FLEX';
+  FL.docsOf(D, P).concat(FL.docsOf(D, P, { deleted: true })).forEach(d => {
+    const nv = d.file && d.file.path ? old2new.get(keyOf(relClean(d.file.path))) : null;
+    if (!nv) return;
+    append('docs', { op: 'doc.file', doc: d.id, who: by, file: Object.assign({}, d.file, { path: nv }) }, pid);
+    docs++;
+  });
+  return { ok: true, path: newRel, moved: pairs, docs, compass };
+}
+/** Make a folder (for Move… "New folder"). */
+function makeDir(pid, rel) {
+  const pd = projDir(pid);
+  if (!pd) throw new Error('this project has no folder');
+  const raw = relClean(rel).split('/').filter(Boolean);
+  if (!raw.length || raw.some(x => x === '..' || x.startsWith('.'))) throw new Error('bad path');
+  const parts = raw.map(safeName);
+  const r = safeRel(pd, parts.join('/'));
+  fs.mkdirSync(r.f, { recursive: true });
+  return { ok: true, path: r.r };
 }
 
 /** /api/lib/<rest> */
@@ -627,7 +757,7 @@ async function handle(req, res, rest, query) {
     if (req.method === 'GET' && rest === 'tree' && pidOf(q)) {
       const pd = projDir(pidOf(q));
       if (!pd) return json(res, { folder: null, files: [] });
-      return json(res, { folder: pd, files: listTree(pd) });
+      return json(res, { folder: pd, files: listTree(pd), dirs: listDirs(pd), layout: LAYOUT });
     }
     if (req.method === 'GET' && rest === 'file' && pidOf(q)) {
       const f = projFile(pidOf(q), String(q.path || ''));
@@ -676,6 +806,9 @@ async function handle(req, res, rest, query) {
       fs.writeFileSync(dest, await body(req, 256 << 20));
       return json(res, { ok: true, path: rel });
     }
+    if (req.method === 'POST' && rest === 'move' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); return json(res, moveInProject(pidOf(q), o.from, o.to, o.who)); }
+    if (req.method === 'POST' && rest === 'mkdir' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, makeDir(pidOf(q), o.path)); }
+    if (req.method === 'GET' && rest === 'layout') return json(res, { layout: LAYOUT });
     if (req.method === 'POST' && rest === 'survey-export' && pidOf(q)) { const o = JSON.parse((await body(req, 32 << 20)).toString('utf8')); return json(res, surveyExport(pidOf(q), o.cave, o.files)); }
     if (req.method === 'GET' && rest === 'kv') return json(res, { v: kv()[q.k] ?? null });
     if (req.method === 'POST' && rest === 'kv') { const o = JSON.parse((await body(req, 1 << 20)).toString('utf8')); kvSet(o.k, o.v); return json(res, { ok: true }); }
@@ -698,4 +831,4 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

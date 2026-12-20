@@ -115,7 +115,7 @@ const lines = t => t.split('\n').filter(Boolean).map(JSON.parse);
   // ── Project folders ───────────────────────────────────────────────────────
   lib.setProject('pf', 'Ridge: Area/1');
   const pf = path.join(PD, 'Ridge- Area-1');
-  ok('folder: safe name, skeleton', fs.existsSync(path.join(pf, '.flex', 'project.json')) && fs.existsSync(path.join(pf, 'To sort')) && lib.projDir('pf') === pf, fs.readdirSync(PD));
+  ok('folder: safe name, skeleton', fs.existsSync(path.join(pf, '.flex', 'project.json')) && ['Survey Data', 'Sketches', 'Inbox', 'FLEX'].every(d => fs.existsSync(path.join(pf, d))) && !fs.existsSync(path.join(pf, 'To sort')) && lib.projDir('pf') === pf, fs.readdirSync(PD));
   lib.setProject('pf2', 'Ridge: Area/1');
   ok('folder: same name → “(2)”', lib.projDir('pf2') === pf + ' (2)');
   const fe = lib.append('p-pf', { op: 'project.set', name: 'Ridge' });

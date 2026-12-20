@@ -4,11 +4,13 @@
 // or a station. It is a project document (flexlib: kind "sketch-plan" or
 // "sketch-profile"), tagged to its target, with the scan's pages as images for
 // viewing and the original file kept (doc.file). In a project with a folder the
-// original is filed on disk by the folder rules of doc 14 and never copied
-// again:
-//   cave                   Caves/<Cave>/<Cave> - general/<file>
-//   survey, or a station   Caves/<Cave>/<Cave> - <code> <survey name>/<file>
+// original is filed on disk in the project layout (Sketches/, locked 2026-12-20)
+// and never copied again:
+//   cave                   Sketches/<Cave>/<file>
+//   survey, or a station   Sketches/<Cave>/<code> <survey name>/<file>
 //                          (an existing folder of that survey is used as it is)
+// Sketches filed before by the older rule (Caves/<Cave>/…) stay where they are;
+// Docs › Move… moves them (the document follows).
 // Without a folder the original is kept as a stored file of the project.
 //
 // Hooks: project.js's Files tab calls filesList() (the grouped view, drop a scan
@@ -69,17 +71,18 @@
     A.partsOf(t.cave).forEach(({ imp }) => { const s = (imp.parsed.surveys || []).find(x => x.code === code); if (s && !name) name = String(s.desc || s.name || ''); });
     return { code, name: name.trim() };
   }
-  /** Where the original goes in the project folder (doc 14: one home per file). */
+  /** Where the original goes in the project folder (one home per file: Sketches/<Cave>/[<code> <survey>/]). */
   function homeFolder(target, code, files) {
     const t = FL.parseTarget(target), cave = clean(caveNameOf(t.cave)) || 'Cave';
-    const dirs = new Set(files.map(f => f.p.split('/').slice(0, -1).join('/')));
+    const dirs = new Set();
+    files.forEach(f => { const ps = f.p.split('/'); for (let i = 1; i < ps.length; i++) dirs.add(ps.slice(0, i).join('/')); });
     const sub = p => [...dirs].filter(d => d.startsWith(p + '/') || d === p);
-    const caveTop = (sub('Caves').map(d => d.split('/')[1]).filter(Boolean).find(n => n.toLowerCase() === cave.toLowerCase())) || cave;
-    const base = 'Caves/' + caveTop;
+    const caveTop = (sub('Sketches').map(d => d.split('/')[1]).filter(Boolean).find(n => n.toLowerCase() === cave.toLowerCase())) || cave;
+    const base = 'Sketches/' + caveTop;
     const sv = surveyOf(target, code);
-    if (!sv) return base + '/' + caveTop + ' - general';
-    const have = sub(base).map(d => d.split('/')[2]).filter(Boolean).find(n => n === `${caveTop} - ${sv.code}` || n.startsWith(`${caveTop} - ${sv.code} `));
-    return base + '/' + (have || clean(`${caveTop} - ${sv.code} ${sv.name}`));
+    if (!sv) return base;
+    const have = sub(base).map(d => d.split('/')[2]).filter(Boolean).find(n => n === sv.code || n.startsWith(sv.code + ' '));
+    return base + '/' + (have || clean(`${sv.code} ${sv.name}`.trim()));
   }
 
   // ── Attach ────────────────────────────────────────────────────────────────
@@ -200,11 +203,11 @@
     });
     return r;
   }
-  /** Generated files of a cave: its survey export (Caves/<cave>/Survey/). */
+  /** Generated files of a cave: its survey export (FLEX/Survey exports/<cave>/, or Caves/<cave>/Survey/ from before). */
   function generated(c) {
     if (c.level !== 'cave' || !c.cid || !T.files.length) return [];
     const cave = clean(caveNameOf(c.cid)).toLowerCase();
-    return T.files.filter(f => { const p = f.p.split('/'); return p.length === 4 && p[0] === 'Caves' && p[1].toLowerCase() === cave && p[2] === 'Survey'; })
+    return T.files.filter(f => { const p = f.p.split('/'); return (p.length === 4 && p[0] === 'FLEX' && p[1] === 'Survey exports' && p[2].toLowerCase() === cave) || (p.length === 4 && p[0] === 'Caves' && p[1].toLowerCase() === cave && p[2] === 'Survey'); })
       .sort((a, b) => a.p.localeCompare(b.p));
   }
   let lastGen = '';
