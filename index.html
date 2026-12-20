@@ -944,7 +944,7 @@
                   <label style="display:block; margin-top:4px;"><input type="radio" name="flex-look" value="classic" onchange="window._setLook(this.value)"> Classic (the look before the redesign)</label>
                   <div style="margin-top:4px; color:rgba(255,255,255,0.4);">Colours, type and corners only: every panel and button stays where it is.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="rail-rest-on" onchange="window._railRest &amp;&amp; window._railRest.set(this.checked)"> Fold the strip on a map click</label>
-                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">A click on the map closes the open panel and slides the icon strip away; move to the left edge to bring it back.</div>
+                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">Off at first. On: a click on the map also slides the icon strip (and the Coordinates box) away; move to the left edge to bring them back.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="anchor-card-on" onchange="window._anchorCard &amp;&amp; window._anchorCard.set(this.checked)"> Card beside the selection</label>
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The details of what you click sit beside it and follow it; drag the card's header to leave it somewhere. Off: the details stay on the right.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="ring-on" onchange="try { localStorage.setItem('flex.ring', this.checked ? '1' : '0'); } catch (e) {}"> Ring menu on right-click</label>
@@ -967,7 +967,7 @@
                 document.querySelectorAll('input[name="flex-look"]').forEach(function (r) { r.checked = r.value === v; });
               };
               window._setLook(document.documentElement.dataset.look);
-              try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') !== '0'; } catch (e) {}
+              try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') === '1'; } catch (e) {}
               try { document.getElementById('anchor-card-on').checked = localStorage.getItem('flex.ins.anchor') !== '0'; } catch (e) {}
               try { document.getElementById('ring-on').checked = localStorage.getItem('flex.ring') !== '0'; } catch (e) {}
               try { document.getElementById('mm-bar-on').checked = localStorage.getItem('flex.mm.bar') !== '0'; } catch (e) {}

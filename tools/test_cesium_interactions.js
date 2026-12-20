@@ -46,5 +46,13 @@ ok('wheel up saturates', m === 64);
 for (let i = 0; i < 100; i++) m = M.clampFlyMult(m / 1.15);
 ok('wheel down saturates', m === 0.1);
 
-console.log(`${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+// The name box for X, C and R (askPointName): Cancel → null (no point), a name → the name
+(async () => {
+  const dlg = answer => ({ _pjApi: { dialog: async o => (ok('dialog: title, preview, Cancel and Add', o.title === 'Name' && o.input.value === 'P 1' && o.buttons.map(b => b.label).join() === 'Cancel,Add'), answer) } });
+  ok('FLEX dialog, Add: the name', await M.askPointName('Name', 'P 1', dlg({ button: 'ok', value: 'Owl Hollow Cave pit' })) === 'Owl Hollow Cave pit');
+  ok('FLEX dialog, Cancel / Esc: null', await M.askPointName('Name', 'P 1', dlg(null)) === null);
+  ok('browser prompt, Cancel: null (not "null")', await M.askPointName('Name', 'P 1', { prompt: () => null }) === null);
+  ok('browser prompt, OK: the name', await M.askPointName('Name', 'P 1', { prompt: () => 'A' }) === 'A');
+  console.log(`${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

@@ -77,10 +77,15 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await pg.evaluate(() => window._rail.open('#offlineCollapsible')); await pg.waitForTimeout(50); s = await S();
   ok('Offline tab holds Offline maps', s.shown.join() === 'offlineCollapsible' && s.tabs.join() === 'Layers,Terrain,Offline*' && s.on.join() === 'Map' &&
     await pg.evaluate(() => !!document.querySelector('#offlineCollapsible #offline-cache-body') && document.querySelectorAll('#offline-cache-body').length === 1), s);
-  // At rest: a plain map click closes the panel and folds the strip; the left edge brings it back
+  // By default a plain map click closes the panel and the strip stays (Felipe: the icons should not hide)
   const rest = () => pg.evaluate(() => document.body.classList.contains('rail-rest'));
   await pg.mouse.click(800, 450); await pg.waitForTimeout(250); s = await S();
-  ok('map click closes the panel and folds the strip', s.shown.length === 0 && await rest(), s);
+  ok('default: map click closes the panel, the strip stays', s.shown.length === 0 && !(await rest()), s);
+  // Turned on (Settings › Look): the click folds the strip and the Coordinates box; the left edge brings them back
+  await pg.evaluate(() => window._railRest.set(true)); await pg.evaluate(() => window._rail.open('#offlineCollapsible'));
+  await pg.mouse.click(800, 450); await pg.waitForTimeout(250); s = await S();
+  ok('on: map click closes the panel and folds the strip', s.shown.length === 0 && await rest(), s);
+  ok('…the Coordinates box hides with it', await pg.evaluate(() => { const c = document.getElementById('coord_container'); return !c || getComputedStyle(c).display === 'none'; }));
   ok('…the strip is out of the way', await pg.evaluate(() => document.getElementById('flex-rail').getBoundingClientRect().right <= 0 || getComputedStyle(document.getElementById('flex-rail')).opacity === '0'));
   await pg.mouse.move(4, 450); await pg.waitForTimeout(250);
   ok('left edge brings it back', !(await rest()));
@@ -95,8 +100,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await pg.click('#rail-process').catch(() => pg.evaluate(() => document.getElementById('processCollapsible').classList.remove('show'))); await pg.waitForTimeout(50);
   await pg.evaluate(() => window._railRest.set(false)); await pg.evaluate(() => window._rail.open('#caveCollapsible'));
   await pg.mouse.click(800, 450); await pg.waitForTimeout(100); s = await S();
-  ok('setting off: the click closes the panel, the strip stays', s.shown.length === 0 && !(await rest()), s);
-  await pg.evaluate(() => window._railRest.set(true));
+  ok('setting off again: the click closes the panel, the strip stays', s.shown.length === 0 && !(await rest()), s);
   ok('no page errors', errs.length === 0, errs);
   await b.close(); srv.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })();
