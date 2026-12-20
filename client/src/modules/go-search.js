@@ -31,6 +31,7 @@ export const PANELS = [
   { sel: '#projectCollapsible', name: 'Project', words: 'projects open switch new folder stats open a project folder shared google drive dropbox' },
   { sel: '#mapLayersCollapsible', name: 'Layers', tab: 'Map', words: 'map layers base overlay imagery satellite opacity' },
   { sel: '#terrainCollapsible', name: 'Terrain', tab: 'Map', words: 'map dem ground elevation hillshade' },
+  { sel: '#offlineCollapsible', name: 'Offline maps', tab: 'Map', words: 'map offline cache save tiles point clouds browse no signal' },
   { sel: '#lidarCollapsible', name: 'LiDAR', words: 'point cloud classes incidence splat scene' },
   { sel: '#featuresCollapsible', name: 'Surface', words: 'points lines areas caltopo kml gpx geojson data files' },
   { sel: '#caveCollapsible', name: 'Caves', words: 'survey plt dat compass import stations' },
@@ -39,7 +40,7 @@ export const PANELS = [
   { sel: '#reviewCollapsible', name: 'Review', tab: 'Project', pj: true, words: 'suggestions segments approve' },
   { sel: '#processCollapsible', name: 'Process', words: 'area ground brush trees ridgewalking prospects phone map jobs' },
   { sel: '#perfCollapsible', name: 'Speed', dock: 'perf', words: 'performance frame rate slow fps' },
-  { sel: '#settingsCollapsible', name: 'Settings', dock: 'settings', words: 'units spacemouse offline maps preferences' },
+  { sel: '#settingsCollapsible', name: 'Settings', dock: 'settings', words: 'units spacemouse look classic preferences' },
   { sel: '#flex-guide', name: 'Help', dock: 'help', words: 'guide manual keys' },
 ];
 

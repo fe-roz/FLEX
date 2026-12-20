@@ -16,7 +16,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('G opens', await pg.evaluate(() => G.isOpen()));
   const cols = () => pg.evaluate(() => [...document.querySelectorAll('#go-search .go-col')].map(c => [...c.querySelectorAll('.go-i')].map(b => b.querySelector('.go-t').textContent + ':' + b.querySelector('.go-l').textContent)));
   let c = await cols();
-  ok('empty: panels listed', c[0].length === 13 && c[0].every(x => x.startsWith('Panel:')), c[0]);
+  ok('empty: panels listed', c[0].length === 14 && c[0].every(x => x.startsWith('Panel:')), c[0]);
   ok('empty: caves listed', c[1].join() === 'Cave:Owl Hollow Cave,Cave:Lantern Sink', c[1]);
   ok('typing g did not land in the box', await pg.inputValue('#go-search input') === '');
   await pg.keyboard.type('incidence');

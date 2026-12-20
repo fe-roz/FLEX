@@ -849,6 +849,7 @@
         <div class="rail-sep"></div>
         <button type="button" data-target="#mapLayersCollapsible" id="rail-map" title="Map: layers and terrain"><svg class="ico"><use href="#i-map"/></svg><small>Map</small></button>
         <button type="button" data-target="#terrainCollapsible" data-rail-member hidden title="Terrain: precise ground from a DEM or from the LiDAR"><svg class="ico"><use href="#i-mountain"/></svg><small>Terrain</small></button>
+        <button type="button" data-target="#offlineCollapsible" data-rail-member hidden title="Offline maps: save maps and point clouds as you browse"><svg class="ico"><use href="#i-mountain"/></svg><small>Offline</small></button>
         <button type="button" data-target="#lidarCollapsible" title="LiDAR: point clouds, scene, ground and height, incidence"><svg class="ico"><use href="#i-cloud"/></svg><small>LiDAR</small></button>
         <div class="rail-sep"></div>
         <button type="button" data-target="#featuresCollapsible" title="Surface: points, CalTopo, data files"><svg class="ico"><use href="#i-pin"/></svg><small>Surface</small></button>
@@ -919,6 +920,8 @@
                   <label style="display:block;"><input type="radio" name="flex-look" value="instrument" onchange="window._setLook(this.value)"> Instrument (graphite and flame, one monospace font)</label>
                   <label style="display:block; margin-top:4px;"><input type="radio" name="flex-look" value="classic" onchange="window._setLook(this.value)"> Classic (the look before the redesign)</label>
                   <div style="margin-top:4px; color:rgba(255,255,255,0.4);">Colours, type and corners only: every panel and button stays where it is.</div>
+                  <label style="display:block; margin-top:8px;"><input type="checkbox" id="rail-rest-on" onchange="window._railRest &amp;&amp; window._railRest.set(this.checked)"> Fold the strip on a map click</label>
+                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">A click on the map closes the open panel and slides the icon strip away; move to the left edge to bring it back.</div>
                 </div>
               </div>
             </div>
@@ -930,6 +933,7 @@
                 document.querySelectorAll('input[name="flex-look"]').forEach(function (r) { r.checked = r.value === v; });
               };
               window._setLook(document.documentElement.dataset.look);
+              try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') !== '0'; } catch (e) {}
             </script>
 
             <!-- Units (units.js): metric by default, imperial option; kept on this computer -->
@@ -946,12 +950,11 @@
               </div>
             </div>
 
-            <!-- Offline cache (offline-cache.js): saves tiles and point-cloud data as they load -->
+            <!-- Offline maps moved to the Map icon's Offline tab (#offlineCollapsible); this row points there -->
             <div class="lp-section">
-              <div class="lp-section-header" onclick="window._lpToggle(this)">
-                <span class="lp-section-arrow">▸</span> Offline maps
+              <div class="lp-section-header" onclick="window._rail &amp;&amp; window._rail.open('#offlineCollapsible')" title="Open Map › Offline">
+                <span class="lp-section-arrow">›</span> Offline maps: now under Map › Offline
               </div>
-              <div class="lp-section-body" id="offline-cache-body"></div>
             </div>
 
           </div>
@@ -1524,6 +1527,16 @@
         <div class="collapse" id="terrainCollapsible">
           <div class="lp-panel-wrap" id="terrain-panel"></div>
           <div class="lp-panel-wrap" id="areas-terrain-host" hidden></div>
+        </div>
+
+        <!-- Map › Offline: saves tiles and point-cloud data as they load (offline-cache.js fills #offline-cache-body) -->
+        <div class="collapse" id="offlineCollapsible">
+          <div class="lp-panel-wrap" id="offline-panel">
+            <div class="lp-section">
+              <div class="lp-section-header"><span class="lp-section-arrow">▾</span> Offline maps</div>
+              <div class="lp-section-body open" id="offline-cache-body"></div>
+            </div>
+          </div>
         </div>
 
         <!-- ══════════════ PROCESS: one flow ═══════════════════════════════
