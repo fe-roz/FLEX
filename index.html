@@ -93,6 +93,19 @@
         line-height: 1;
       }
       .lp-remove-btn:hover { color: rgba(255,80,80,1); }
+      /* a point cloud's own fix (pointcloud-frame.js) */
+      .lp-fix-btn {
+        background: none; border: 1px solid transparent; cursor: pointer; padding: 0 3px;
+        font-size: 11px; color: rgba(255,255,255,0.5); flex-shrink: 0; line-height: 1.2;
+      }
+      .lp-fix-btn:hover, .lp-fix-btn.open { color: #fff; border-color: rgba(255,255,255,0.25); }
+      .lp-fix-btn.on { color: var(--fx-accent, #ffb347); }
+      .lp-fix { margin: 0 0 6px 22px; font-size: 10px; color: rgba(255,255,255,0.75); }
+      .lp-fix-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 2px 0; }
+      .lp-fix select { font-size: 10px; max-width: 170px; }
+      .lp-fix input[type=number] { width: 52px; font-size: 10px; }
+      .lp-fix-reset { font-size: 10px; padding: 0 5px; cursor: pointer; }
+      .lp-fix-note { color: rgba(255,255,255,0.5); margin-top: 2px; }
       .lp-alpha {
         width: 70px; flex-shrink: 0;
       }

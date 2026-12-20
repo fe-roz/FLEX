@@ -10,10 +10,12 @@
 // flex.js starts it with requestAnimationFrame(loop) where it always did.
 
 // Camera Z correction mirrors the point cloud matrix: pcZscale is needed whenever
-// the cloud matrix uses it (usgsRef or egm96 ON). Original OFF mode uses scale=1 on
+// the cloud matrix uses it (usgsRef or egm96 ON, in a Web Mercator scene). Original OFF mode uses scale=1 on
 // the cloud, so the camera height is also left uncorrected for consistency.
-export function potreeCameraHeight(height, latRad, viewModel) {
-  if (viewModel.usgsRef || viewModel.egm96) return height / Math.cos(latRad);
+// merc: the scene frame is Web Mercator (pointcloud-frame.js); a true-scale frame (UTM ...) has no
+// stretch to match, so the height stays as it is.
+export function potreeCameraHeight(height, latRad, viewModel, merc = true) {
+  if ((viewModel.usgsRef || viewModel.egm96) && merc) return height / Math.cos(latRad);
   return height;
 }
 
@@ -84,7 +86,9 @@ function loop(timestamp){
     let cCamCenterObjectLat = cCamCenterObjectPosCart.latitude * (180 / Math.PI);
     let cCamCenterObjectHeight = cCamCenterObjectPosCart.height;
 
-    let cCamHeightCorrected = potreeCameraHeight(cCamHeight, cCamPosCart.latitude, viewModel);
+    const F = window._pcFrame;
+    if (F) F.tick(cCamCenterObjectLong, cCamCenterObjectLat);   // clouds in another projection: fit them where you look
+    let cCamHeightCorrected = potreeCameraHeight(cCamHeight, cCamPosCart.latitude, viewModel, F ? F.merc() : true);
     let pCamPos = toScene.forward([cCamLong, cCamLat, cCamHeightCorrected]);
 
     let pCamCenterObjectPos = toScene.forward([cCamCenterObjectLong, cCamCenterObjectLat, cCamCenterObjectHeight]);

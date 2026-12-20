@@ -169,7 +169,7 @@
     const done = () => { if (gen !== S.gen) return; if (--pending <= 0) { S.loading = false; finish(); } };
     S.loading = true; S.status = 'Reading the point cloud…';
     for (const pc of pcs) {
-      let conv; try { conv = w.proj4(pc.projection || 'EPSG:3857', 'WGS84'); } catch (_) { continue; }
+      let conv; try { conv = w.proj4((w._pcFrame && w._pcFrame.def()) || pc.projection || 'EPSG:3857', 'WGS84'); } catch (_) { continue; }
       const A = conv.inverse([S.a.lon, S.a.lat]), B = conv.inverse([S.b.lon, S.b.lat]), fr = m.frame(A, B, L);
       if (!fr || typeof pc.getPointsInProfile !== 'function') continue;
       const vec = (x, y) => (T && T.Vector3 ? new T.Vector3(x, y, 0) : { x, y, z: 0 });

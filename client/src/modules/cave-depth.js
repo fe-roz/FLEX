@@ -184,7 +184,7 @@ export function setupCaveDepth({
     const scaled = viewModel.egm96 || viewModel.usgsRef;     // applyPcMatrix scales z in these modes
     return _loadedClouds().map(pc => {
       let conv;
-      try { conv = proj4(pc.projection || 'EPSG:3857', 'WGS84'); } catch (_) { return null; }
+      try { conv = proj4((window._pcFrame && window._pcFrame.def()) || pc.projection || 'EPSG:3857', 'WGS84'); } catch (_) { return null; }
       const nodes = [];
       for (const node of pc.visibleNodes || []) {
         if (!node.sceneNode) continue;
