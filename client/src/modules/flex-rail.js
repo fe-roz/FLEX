@@ -15,7 +15,7 @@
 //   - the dock (bottom of the strip: Speed, Settings, Help): floating panels beside the strip, independent of the
 //     menu pane (see "The dock" below),
 //   - two icons that hold tabs (see "Tabs" below): 📁 Project holds Project / Docs / Review and Map holds
-//     Layers / Terrain. Those panels keep their ids and their own (hidden) buttons, so everything that opens or
+//     Layers / Terrain / Offline. Those panels keep their ids and their own (hidden) buttons, so everything that opens or
 //     watches them works as before; the tabs on top of the panel press the hidden buttons.
 (function () {
   'use strict';
@@ -53,14 +53,14 @@
     syncTabs(waiting);
   }
 
-  // ── Tabs: Project / Docs / Review under 📁, Layers / Terrain under Map ──
+  // ── Tabs: Project / Docs / Review under 📁, Layers / Terrain / Offline under Map ──
   // The first panel of a group is the one its icon opens (its data-target); the others have a hidden button
   // each (data-rail-member). Every panel of a group gets the same tab row on top. The icon is lit while any
   // of its panels is open. The icon opens the first tab; with a later tab open, the icon closes it; with the
   // first tab open it does what it did before (📁: the project picker; Map: closes).
   const GROUPS = [
     { icon: '#rail-pj', tabs: [['#projectCollapsible', 'Project'], ['#docsCollapsible', 'Docs'], ['#reviewCollapsible', 'Review']] },
-    { icon: '#rail-map', tabs: [['#mapLayersCollapsible', 'Layers'], ['#terrainCollapsible', 'Terrain']] },
+    { icon: '#rail-map', tabs: [['#mapLayersCollapsible', 'Layers'], ['#terrainCollapsible', 'Terrain'], ['#offlineCollapsible', 'Offline']] },
   ];
   const btnFor = sel => rail.querySelector(`[data-target="${sel}"]`);
   const shown = sel => { const t = document.querySelector(sel); return !!(t && t.classList.contains('show')); };
@@ -158,7 +158,24 @@
       const t = document.querySelector(b.dataset.target);
       if (t && t.classList.contains('show') && !KEEP_OPEN.has(b.dataset.target)) t.classList.remove('show');
     });
+    restMaybe();
   }, true);
+
+  // ── At rest: the same map click also folds the strip away for a clean map ──
+  // Only when nothing is left open (a kept-open panel such as Process, or a dock panel, keeps the strip out).
+  // The strip comes back when the pointer reaches the left edge, on a click there, when anything opens a
+  // panel (G, a stat tile, a link), or on keyboard focus. Settings › Look › "Fold the strip on a map click".
+  const REST_KEY = 'flex.rail.rest';
+  const restOn = () => { try { return localStorage.getItem(REST_KEY) !== '0'; } catch (_) { return true; } };
+  const anyOpen = () => [...rail.querySelectorAll('[data-target]')].some(b => { const t = document.querySelector(b.dataset.target); return !!(t && t.classList.contains('show')); });
+  const edge = document.createElement('div'); edge.id = 'rail-edge'; edge.title = 'Show the menu'; edge.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(edge);
+  function rest(on) { document.body.classList.toggle('rail-rest', !!on); }
+  function restMaybe() { if (restOn() && !anyOpen() && !dockOpenName()) rest(true); }
+  edge.addEventListener('mouseenter', () => rest(false));
+  edge.addEventListener('click', () => rest(false));
+  rail.addEventListener('focusin', () => rest(false));
+  window._railRest = { on: restOn, set: v => { try { localStorage.setItem(REST_KEY, v ? '1' : '0'); } catch (_) {} if (!v) rest(false); }, fold: () => rest(true), unfold: () => rest(false) };
 
   // ── The dock: Speed, Settings and Help (the three buttons at the bottom of the strip) ──
   // Each opens in #flex-dock, a floating panel at the bottom left beside the strip, over the map. It does not
@@ -243,19 +260,25 @@
 
   // Panels opened or closed by anything else; project switches (the hidden
   // old project button is relabelled on every switch).
-  const mo = new MutationObserver(() => sync());
+  const mo = new MutationObserver(() => { sync(); if (anyOpen()) rest(false); });
   panels().forEach(p => mo.observe(p, { attributes: true, attributeFilter: ['class'] }));
   const old = $('pj-top-btn');
   if (old) mo.observe(old, { childList: true, characterData: true, subtree: true });
   const st = document.createElement('style');
   st.textContent = `
+  #flex-rail { transition: transform .16s ease, opacity .16s ease; }
+  body.rail-rest #flex-rail { transform: translateX(-64px); opacity: 0; pointer-events: none; }
+  body.rail-rest .cesium-viewer-bottom { left: 8px; }
+  #rail-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 10px; z-index: 12; display: none; cursor: e-resize; }
+  body.rail-rest #rail-edge { display: block; }
+  body.rail-rest #rail-edge::after { content: ""; position: absolute; left: 2px; top: 50%; height: 48px; margin-top: -24px; width: 3px; border-radius: 2px; background: var(--fx-accent, #ff9a62); opacity: .7; }
   #rail-pick { position: fixed; z-index: 9950; min-width: 230px; max-height: 70vh; overflow: auto; background: rgba(20,22,30,.98); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.5); font: 12.5px system-ui, sans-serif; }
   #rail-pick .rp-t { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.5); font-weight: 700; padding: 3px 8px 5px; }
   #rail-pick .rp-i { display: flex; justify-content: space-between; gap: 10px; background: none; border: none; color: #e8ece9; text-align: left; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
   #rail-pick .rp-i:hover { background: rgba(255,255,255,.08); }
   #rail-pick .rp-i.on { color: #6fd39a; font-weight: 600; }
   #rail-pick .rp-i small { color: rgba(255,255,255,.45); }
-  /* Tabs on top of a grouped panel (Project / Docs / Review, Layers / Terrain) */
+  /* Tabs on top of a grouped panel (Project / Docs / Review, Layers / Terrain / Offline) */
   #toolbar .rail-tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid rgba(255,255,255,.12); background: rgba(32,34,38,.99); }
   #toolbar .rail-tab { position: relative; background: none; border: none; border-bottom: 2px solid transparent; color: rgba(255,255,255,.6); font: 600 12px system-ui, sans-serif; padding: 5px 10px 6px; cursor: pointer; }
   #toolbar .rail-tab:hover:not(:disabled) { color: #e8ece9; }

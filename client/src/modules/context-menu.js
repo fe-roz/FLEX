@@ -56,6 +56,41 @@ export function generateExternalMapUrls(lat, lng, zoom) {
   };
 }
 
+// ── The ring (menu redesign) ─────────────────────────────────────────────────
+// Right-click opens a ring of up to 8 actions around the spot; More… in its middle opens the full list
+// below (everything it had before). Settings › Look › "Ring menu on right-click" off = the list at once.
+export const RING_MAX = 8;
+/**
+ * The ring's buttons, in order (clockwise from the top), from what this spot offers.
+ *   sel   the spot's own items (window._selMenu: { label, run, lead?, inv? })
+ *   has   { project, section, measure } what is available
+ *   act   { copy, point, line, section, measure, caltopo } the fixed actions (functions)
+ * The spot's own leads / inventory / weather come first, then the fixed ones, then the spot's
+ * selection items while there is room. → [{ key, label, title, run }]
+ */
+export function ringItems({ sel = [], has = {}, act = {} } = {}) {
+  const out = [];
+  const push = (key, label, title, run) => { if (typeof run === 'function' && out.length < RING_MAX) out.push({ key, label, title: title || label, run }); };
+  const short = it => it.label.replace(/…$/, '').replace(/^Add inventory here \((.*)\)$/, 'Inventory at $1').replace(/^Add lead at /, 'Lead at ');
+  sel.filter(it => it && it.lead).slice(0, 1).forEach(it => push('lead', short(it) + '…', it.label, it.run));
+  sel.filter(it => it && it.inv).slice(0, 1).forEach(it => push('inv', short(it) + '…', it.label, it.run));
+  sel.filter(it => it && !it.lead && !it.inv && /^Weather here/.test(it.label)).slice(0, 1).forEach(it => push('weather', 'Weather', it.label, it.run));
+  push('copy', 'Copy coords', 'Copy the coordinates of this spot', act.copy);
+  if (has.project) push('point', '＋ Point…', 'Draw a point in the project (then click where it goes)', act.point);
+  if (has.project) push('line', '＋ Line…', 'Draw a line in the project', act.line);
+  if (has.section) push('section', 'Section…', 'A LiDAR section: click its two ends', act.section);
+  if (has.measure) push('measure', 'Depth', 'Depth measurement on or off (V)', act.measure);
+  push('caltopo', 'CalTopo ↗', 'Open this spot in CalTopo', act.caltopo);
+  const rest = sel.filter(it => it && !it.lead && !it.inv && !/^Weather here/.test(it.label));
+  rest.slice().reverse().forEach(it => push('sel', it.label, 'Select ' + it.label, it.run));   // the most precise (station) first
+  return out;
+}
+/** Where button k of n sits, around the centre (clockwise from the top), radius r. */
+export function ringSpot(k, n, r) {
+  const a = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(1, n);
+  return { x: Math.round(r * Math.cos(a)), y: Math.round(r * Math.sin(a)) };
+}
+
 // ── DOM factory ───────────────────────────────────────────────────────────────
 
 export function createContextMenuElement({ document: doc = document } = {}) {
@@ -257,9 +292,51 @@ export class ContextMenuController {
     try { if (typeof this.window._selMenu === 'function') this._selItems = this.window._selMenu(canvasPos) || []; } catch (e) { console.warn('[context-menu] select', e); }
 
     this._updateMenuContent();
+    if (this._ringOn()) { this.hide(); this._showRing(screenX, screenY); return; }
     this._positionMenu(screenX, screenY);
     this.menuElement.classList.add('visible');
   }
+
+  _ringOn() { try { return this.window.localStorage.getItem('flex.ring') !== '0'; } catch (_) { return true; } }
+  /** The ring around (x, y); More… in the middle opens the full list there. */
+  _showRing(x, y) {
+    const doc = this.document, win = this.window;
+    let ring = doc.getElementById('mapRing');
+    if (!ring) {
+      ring = doc.createElement('div'); ring.id = 'mapRing'; ring.className = 'map-ring'; ring.setAttribute('role', 'menu');
+      doc.body.appendChild(ring);
+      ring.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        e.stopPropagation();
+        if (b.dataset.more) { const r = ring._at; this.hideRing(); this._positionMenu(r.x, r.y); this.menuElement.classList.add('visible'); return; }
+        const it = (this._ring || [])[Number(b.dataset.i)];
+        this.hideRing();
+        if (it) { try { it.run(); } catch (err) { console.warn('[context-menu] ring', err); } }
+      });
+    }
+    const has = { project: !!(win._pj && win._pj.pid && win._pjf && win._pjf.startDraw), section: !!(win._lidarSection && win._lidarSection.start), measure: typeof win._toggleMeasure === 'function' };
+    const { lat, lng } = this.currentCoords, zoom = altitudeToZoom(this.currentAltitude, lat);
+    const act = {
+      copy: () => this._copyCoordinates(),
+      point: () => win._pjf.startDraw('point', ''),
+      line: () => win._pjf.startDraw('line', ''),
+      section: () => win._lidarSection.start(),
+      measure: () => win._toggleMeasure(),
+      caltopo: () => win.open(generateExternalMapUrls(lat, lng, zoom).calTopo.url, '_blank', 'noopener'),
+    };
+    this._ring = ringItems({ sel: this._selItems || [], has, act });
+    const R = 78, n = this._ring.length;
+    // Keep the whole ring inside the window.
+    const cx = Math.max(R + 70, Math.min(win.innerWidth - R - 70, x)), cy = Math.max(R + 24, Math.min(win.innerHeight - R - 24, y));
+    ring._at = { x, y };
+    ring.style.left = cx + 'px'; ring.style.top = cy + 'px';
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    ring.innerHTML = '<span class="map-ring-dot" style="left:' + (x - cx) + 'px;top:' + (y - cy) + 'px"></span>' +
+      '<button type="button" class="map-ring-more" data-more="1" title="Everything for this spot (the full menu)">More…</button>' +
+      this._ring.map((it, k) => { const p = ringSpot(k, n, R); return `<button type="button" class="map-ring-i" role="menuitem" data-i="${k}" data-key="${it.key}" title="${esc(it.title)}" style="left:${p.x}px;top:${p.y}px">${esc(it.label)}</button>`; }).join('');
+    ring.classList.add('visible');
+  }
+  hideRing() { const r = this.document.getElementById('mapRing'); if (r) r.classList.remove('visible'); }
 
   _updateMenuContent() {
     const { lat, lng } = this.currentCoords;
@@ -326,10 +403,12 @@ export class ContextMenuController {
 
   _handleClickOutside(e) {
     if (this.menuElement && !this.menuElement.contains(e.target)) this.hide();
+    const r = this.document.getElementById('mapRing');
+    if (r && !r.contains(e.target)) this.hideRing();
   }
 
   _handleKeydown(e) {
-    if (e.key === 'Escape') this.hide();
+    if (e.key === 'Escape') { this.hide(); this.hideRing(); }
   }
 
   _handleMenuClick(e) {
@@ -383,6 +462,7 @@ export class ContextMenuController {
       this.menuElement.remove();
     }
     this.document.getElementById('contextMenuToast')?.remove();
+    this.document.getElementById('mapRing')?.remove();
   }
 }
 

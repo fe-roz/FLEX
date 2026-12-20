@@ -37,6 +37,7 @@
             '#caveCollapsible',
             '#lidarCollapsible',
             '#terrainCollapsible',
+            '#offlineCollapsible',
             '#processCollapsible',
             '#projectCollapsible',
             '#docsCollapsible',

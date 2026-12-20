@@ -74,6 +74,14 @@ vendored copies are missing.
 - The context menu (`context-menu.js`) and the precise EGM96 geoid lookup (the EGM96 option in
   🗺 Layers) were adapted from a contributor's FLEX branch. (Credit wording to be confirmed with them.)
 
+## Fonts
+
+| Font | Version | Licence | Source | Files |
+|---|---|---|---|---|
+| JetBrains Mono (latin, 400 and 600) | Google Fonts v24, from @fontsource/jetbrains-mono 5.3.1 | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono | `client/fonts/jetbrains-mono-latin-*.woff2` (licence: `client/fonts/JetBrainsMono-OFL.txt`) |
+
+Used by the Instrument look (`flex_look.css`); kept in the repo so FLEX needs no font service.
+
 ## Icons
 
 `icons.js` holds FLEX's line icons. They follow the style of Lucide
