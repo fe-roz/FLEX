@@ -58,7 +58,7 @@ const FILES = {
 const IMPORT_MAX = 2048 * 1048576;    // an area package (zip) for POST /api/areas/import
 const MIME = { '.png': 'image/png', '.json': 'application/json', '.geojson': 'application/json', '.tif': 'image/tiff', '.kml': 'application/vnd.google-earth.kml+xml', '.csv': 'text/csv; charset=utf-8' };
 
-module.exports = function areasApi({ python, groundScript, vegScript, lidarScript, prospectScript, mapsScript, ridgeScript, ridgeAreaScript, root, terrainGen, pollMs, fetchTimeoutMs }) {
+module.exports = function areasApi({ python, groundScript, vegScript, lidarScript, prospectScript, mapsScript, ridgeScript, ridgeAreaScript, root, terrainGen, pollMs, fetchTimeoutMs, localCloudsOnWorker }) {
   const jobs = {};
   const tiles = require('./area_tiles.js')({ root });     // the area's maps as coloured tiles (GET tiles/…, maps/…)
   const eptCache = new Map();
@@ -765,6 +765,10 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
   // which the asker's FLEX imports (collectPack). The point cache and logs stay on the worker.
   async function workerJob(params, ctx) {
     const o = Object.assign({}, params || {});
+    // A point cloud served by the asker's own FLEX (localhost) cannot be read here, and its address should not
+    // travel into the project's area package: say so instead of failing three times.
+    const local = (Array.isArray(o.lidar) ? o.lidar : []).find(u => { try { return /^(localhost|127\.|0\.0\.0\.0$|\[::1\]$)/i.test(new URL(String(u)).hostname); } catch (_) { return false; } });
+    if (local && !localCloudsOnWorker) throw Object.assign(new Error('This point cloud is on the computer that asked (a local copy); run it there, or use the cloud online.'), { final: true });
     if (o.id != null && o.id !== '' && !readArea(o.id)) {
       if (!ID_RE.test(String(o.id))) throw new Error('bad area id');
       const r = cleanRing(o.ring); if (r.error) throw new Error(r.error);
