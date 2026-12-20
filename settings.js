@@ -36,10 +36,6 @@ const serverConfig = {
             'b.tile.openstreetmap.org',
             'c.tile.openstreetmap.org',
         ]
-    },
-    backend: {
-        baseUrl: 'http://127.0.0.1:8083',   // a backend elsewhere: set window.FLEX_BACKEND_URL in Tokens.js (this computer only)
-        autoLoadCatalog: true
     }
 };
 

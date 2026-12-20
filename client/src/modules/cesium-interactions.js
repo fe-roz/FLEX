@@ -11,8 +11,8 @@
 //   downloadBlob(filename, blob)   (browser helper; uses document only when called)
 // Setup (Cesium passed in, never imported):
 //   setupCesiumInteractions({ Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer,
-//     workflowState, state, initSpaceMouse, sampleHeightAboveGround, otHandleClick, globeGroundNow,
-//     stopAoiDrawMode, renderPcList, renderPoiList, cycleCompassStyle, toggleMeasureMode })
+//     state, initSpaceMouse, sampleHeightAboveGround, otHandleClick, globeGroundNow,
+//     renderPcList, renderPoiList, cycleCompassStyle, toggleMeasureMode })
 //     -> { handler, spaceMouse, getFlyMultiplier, setCameraButtons }
 //   state (accessor object, variables stay in flex.js): miniMapUserHidden (get/set); miniMapMap (get).
 //   pointCounter, creatingRoute, routePoints and currentEntity are only used here, so they live in
@@ -109,9 +109,9 @@ if (window.navigator.msSaveOrOpenBlob) {
 
 
 export function setupCesiumInteractions({
-  Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer, workflowState, state,
+  Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer, state,
   initSpaceMouse, sampleHeightAboveGround, otHandleClick, globeGroundNow,
-  stopAoiDrawMode, renderPcList, renderPoiList, cycleCompassStyle, toggleMeasureMode,
+  renderPcList, renderPoiList, cycleCompassStyle, toggleMeasureMode,
 }) {
 const route = { pointCounter: 0, creatingRoute: "", routePoints: [], currentEntity: new Cesium.Entity() };
 
@@ -450,10 +450,6 @@ function (e) {
   const tag = document.activeElement && document.activeElement.tagName;
   const isTyping = tag === "INPUT" || tag === "TEXTAREA" || document.activeElement.isContentEditable;
   if (isTyping) {
-    return;
-  }
-  if (workflowState.drawModeActive && e.key === "Escape") {
-    stopAoiDrawMode("AOI draw canceled.");
     return;
   }
   const flagName = getFlagForKeyCode(e.keyCode);

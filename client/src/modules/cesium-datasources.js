@@ -1,12 +1,12 @@
 // Map data sources of FLEX: the LiDAR footprint layers (USGS boundaries GeoJSON,
-// the backend EPT catalog, the OpenTopography WMS layer with its click-to-query
+// the OpenTopography WMS layer with its click-to-query
 // popup) and the Data Files list (KML / KMZ / GeoJSON overlays). Moved out of
 // flex.js unchanged (the flex.js split, wave 2; see client/src/README.md).
 //
 // Setup:
 //   setupCesiumDatasources({ Cesium, cesiumViewer, viewModel, ProxyUrlGenerator,
-//                            getBackendBaseUrl, toAbsoluteUrl, notifyDataFilesChanged })
-//     -> { setLidarFootprintsVisible, setOtFootprintsVisible, loadBackendCatalog,
+//                            notifyDataFilesChanged })
+//     -> { setLidarFootprintsVisible, setOtFootprintsVisible,
 //          _otHandleClick, loadedDataFiles, renderDataFileList, addDataFile, removeDataFile }
 //
 // Hooks defined here: window._addDataFile, window.addKMZ.
@@ -14,22 +14,18 @@
 
 export function setupCesiumDatasources({
   Cesium, cesiumViewer, viewModel, ProxyUrlGenerator,
-  getBackendBaseUrl, toAbsoluteUrl, notifyDataFilesChanged,
+  notifyDataFilesChanged,
 } = {}) {
   if (!Cesium) throw new Error('cesium-datasources: Cesium missing');
 
 const lidarFootprintSources = {
   usgs: null,
-  backend: null,
   noaa: null
 };
 
 function setLidarFootprintsVisible(visible) {
   if (lidarFootprintSources.usgs) {
     lidarFootprintSources.usgs.show = !!visible;
-  }
-  if (lidarFootprintSources.backend) {
-    lidarFootprintSources.backend.show = !!visible;
   }
   if (lidarFootprintSources.noaa) {
     lidarFootprintSources.noaa.show = !!visible;
@@ -78,40 +74,6 @@ promise
     //Display any errrors encountered while loading.
     window.alert(error);
   });
-
-function loadBackendCatalog() {
-  const backendCatalogUrl = `${getBackendBaseUrl()}/api/v1/catalog/ept_datasets.geojson`;
-  const backendCatalogPromise = Cesium.GeoJsonDataSource.load(backendCatalogUrl);
-  backendCatalogPromise
-    .then(function (dataSource) {
-      dataSource.name = "Backend EPT Catalog";
-      cesiumViewer.dataSources.add(dataSource);
-      lidarFootprintSources.backend = dataSource;
-      dataSource.show = !!viewModel.showlidar;
-      const entities = dataSource.entities.values;
-      for (let i = 0; i < entities.length; i++) {
-        const entity = entities[i];
-        const properties = entity.properties;
-        if (properties && properties.ept_url && properties.ept_url._value) {
-          const absoluteEptUrl = toAbsoluteUrl(properties.ept_url._value);
-          if (absoluteEptUrl) {
-            entity.properties.addProperty("_url");
-            entity.properties._url = absoluteEptUrl;
-          }
-        }
-        if (entity.polygon) {
-          entity.polygon.material = Cesium.Color.CYAN.withAlpha(0.35);
-          entity.polygon.outline = false;
-          entity.polygon.extrudedHeight = undefined;
-        }
-      }
-      console.log(`Loaded backend EPT catalog with ${entities.length} feature(s).`);
-
-    })
-    .catch(function (error) {
-      console.warn("Failed to load backend EPT catalog:", error);
-    });
-}
 
 // ── OpenTopography WMS imagery layer ─────────────────────────────────────────
 
@@ -399,7 +361,7 @@ window.addKMZ = function() { window._addDataFile(); };
 
 
   return {
-    setLidarFootprintsVisible, setOtFootprintsVisible, loadBackendCatalog, _otHandleClick,
+    setLidarFootprintsVisible, setOtFootprintsVisible, _otHandleClick,
     loadedDataFiles, renderDataFileList, addDataFile, removeDataFile,
   };
 }

@@ -19,7 +19,7 @@ const kind = (u, o) => SW.classify(u, Object.assign({ origin: O, method: 'GET' }
 const enc = encodeURIComponent;
 
 // the app's own files: network first
-for (const f of ['/', '/index.html', '/flex.js', '/help.html', '/client/src/modules/api.js', '/ui_kit.css', '/PotreeCopied/build/potree/potree.js', '/flex.js?v=3'])
+for (const f of ['/', '/index.html', '/flex.js', '/help.html', '/ui_kit.css', '/PotreeCopied/build/potree/potree.js', '/flex.js?v=3'])
   ok('app file is "shell" (network first): ' + f, kind(O + f) === 'shell', kind(O + f));
 // the FLEX API and friends: never
 for (const f of ['/api/lib/state', '/api/entwine/status', '/api/caltopo/map', '/api/updates/check', '/caltopo/status', '/user_files/library/x.json'])

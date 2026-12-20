@@ -2,7 +2,7 @@
 //
 //   1 Area · 2 LiDAR · 3 What to make   what was the Analyze pane (analyze-area.js builds it in #areas-host; the tools
 //                                        that work on an area and are not products sit under it: Surface route, the look
-//                                        of the trees, Weather, the LAN server row)
+//                                        of the trees, Weather)
 //   4 Send to phone                     what was the Export pane (export-ui.js): What to include, Maps, Advanced, the
 //                                        estimate, Make the map, the download and Send to phone (USB)
 //
