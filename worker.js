@@ -40,8 +40,9 @@ const MAX_ATTEMPTS = 3;
 const BACKOFF_MS = [60e3, 10 * 60e3];
 const BEAT_MS = 60e3;
 const POLL_MS = 15e3;
-const CLAIM_SETTLE_MS = 30e3;          // wait this long after claiming, so a claim from another worker can sync in
+const CLAIM_SETTLE_MS = 120e3;         // wait this long after claiming, so a claim from another worker can sync in (Drive: a minute or two)
 const ONLINE_MS = 5 * 60e3;            // a heartbeat this recent counts as online (sync services take a minute or two)
+const TAKEOVER_MS = 15 * 60e3;         // a job whose worker has been silent this long (or switched off) may be taken over by another worker
 const MAX_PARAMS = 64 << 10;
 const VERSION = 1;
 
@@ -76,7 +77,10 @@ function jobView(dir, id, nowMs) {
     if (m) { const s = readJson(path.join(dir, n)); if (s && s.dev === m[1]) states[m[1]] = s; }
   }
   claims.sort((a, b) => a.at - b.at || (a.dev < b.dev ? -1 : a.dev > b.dev ? 1 : 0));
-  const winner = claims.length ? claims[0].dev : null;
+  // A worker that went silent mid-job can be taken over: the later claim names it (takeover), and its claim stops counting.
+  const gone = new Set(claims.filter(c => DEV_RE.test(c.takeover || '') && c.takeover !== c.dev).map(c => c.takeover));
+  const live = claims.filter(c => !gone.has(c.dev));
+  const winner = live.length ? live[0].dev : null;
   const st = winner ? states[winner] || null : null;
   const cancelled = fs.existsSync(path.join(dir, 'cancel.json'));
   let status = st ? st.status : 'waiting';
@@ -87,7 +91,7 @@ function jobView(dir, id, nowMs) {
     attempts: st ? st.attempts || 0 : 0, nextTry: st ? st.nextTry || null : null, error: st ? st.error || null : null,
     results: st && Array.isArray(st.results) ? st.results : [], summary: st ? st.summary || '' : '',
     started: st ? st.started || null : null, ended: st ? st.ended || null : null, eta: st ? st.eta || null : null,
-    cancelRequested: cancelled, claims: claims.map(c => c.dev), now: nowMs,
+    cancelRequested: cancelled, claims: live.map(c => c.dev), takenFrom: [...gone], now: nowMs,
   };
 }
 
@@ -237,11 +241,16 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
       if (busy) {                                                           // asked to stop it?
         const bd = served().find(p => p.pid === busy.pid);
         if (bd && fs.existsSync(path.join(jobsDir(bd.dir), busy.id, 'cancel.json'))) busy.abort.abort();
+        else if (bd) {                                                      // an earlier claim synced in late: step back
+          const jv = jobView(path.join(jobsDir(bd.dir), busy.id), busy.id, now());
+          if (jv && jv.worker && jv.worker !== me()) { busy.yielded = true; busy.abort.abort(); log(`[worker] ${busy.id}: ${jv.worker} claimed it first; stepping back`); }
+        }
         return;
       }
       const t = now();
       for (const { pid, dir } of served()) {
         const jobs = listJobs(dir).filter(j => handlers[j.kind]).sort((a, b) => (a.requestedAt || 0) - (b.requestedAt || 0));
+        const workersOf = new Map(); try { fs.readdirSync(workersDir(dir)).forEach(n => { const b = readJson(path.join(workersDir(dir), n)); if (b && b.dev && Number.isFinite(b.at)) workersOf.set(b.dev, b); }); } catch (_) {}
         for (const j of jobs) {
           const jd = path.join(jobsDir(dir), j.id);
           const mine = j.claims.includes(me());
@@ -249,7 +258,20 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
             if (j.worker === me() && !['done', 'failed', 'cancelled'].includes(j.status)) writeState(dir, j.id, Object.assign(readJson(statePath(dir, j.id)) || {}, { status: 'cancelled', ended: t, message: 'Cancelled.' }));
             continue;
           }
-          if (j.worker && j.worker !== me()) continue;                         // another worker won the claim
+          if (j.worker && j.worker !== me()) {                                  // another worker won the claim…
+            if (mine) { const sp = statePath(dir, j.id); try { if ((readJson(sp) || {}).status === 'claimed') fs.unlinkSync(sp); } catch (_) {} continue; }   // lost the claim: tidy up
+            if (!['claimed', 'running', 'retrying'].includes(j.status)) continue;
+            const w = workersOf.get(j.worker);                                   // …but has it gone silent (or been switched off)?
+            if (w && w.state !== 'off' && t - w.at < TAKEOVER_MS) continue;
+            if (!w && t - (j.requestedAt || 0) < TAKEOVER_MS) continue;
+            const prev = readJson(path.join(jd, 'state-' + j.worker + '.json')) || {};
+            const tries = Math.max(prev.attempts || 0, j.status === 'running' ? 1 : 0);            // a run cut off counts as a try
+            writeJson(path.join(jd, 'claim-' + me() + '.json'), { id: j.id, dev: me(), at: t, takeover: j.worker });
+            if (tries >= MAX_ATTEMPTS) writeState(dir, j.id, { status: 'failed', attempts: tries, ended: t, error: prev.error || 'The worker running it stopped answering.', message: `Gave up after ${tries} tries.` });
+            else writeState(dir, j.id, { status: 'claimed', attempts: tries, claimedAt: t, message: `Taken over from a worker that stopped answering${tries ? ` (try ${tries} counted)` : ''}.` });
+            log(`[worker] took over ${j.id} from ${j.worker}`);
+            continue;
+          }
           if (j.status === 'waiting' && !mine) {
             writeJson(path.join(jd, 'claim-' + me() + '.json'), { id: j.id, dev: me(), at: t });
             writeState(dir, j.id, { status: 'claimed', attempts: 0, claimedAt: t, message: 'Claimed; starting shortly.' });
@@ -288,7 +310,9 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
         const results = (Array.isArray(r.results) ? r.results : []).map(p => path.relative(dir, path.resolve(dir, p)).split(path.sep).join('/')).filter(p => p && !p.startsWith('..'));
         writeState(dir, j.id, { status: 'done', attempts, started: t, ended: now(), pct: 100, message: 'Done.', results, summary: String(r.summary || '').slice(0, 500), log: lines.slice(-50) });
       } catch (e) {
-        if (busy.stopping) {
+        if (busy.yielded) {                                                  // another worker's earlier claim won: leave it to that one
+          try { fs.unlinkSync(path.join(jobsDir(dir), j.id, 'state-' + me() + '.json')); } catch (_) {}
+        } else if (busy.stopping) {
           // Switched off mid-job: not the job's fault. Hand it back (drop this worker's claim and state) so it waits for
           // this or another worker, without counting a try.
           for (const f of ['claim-' + me() + '.json', 'state-' + me() + '.json']) try { fs.unlinkSync(path.join(jobsDir(dir), j.id, f)); } catch (_) {}
