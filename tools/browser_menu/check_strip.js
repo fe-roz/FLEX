@@ -56,6 +56,23 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await pg.waitForTimeout(50);
   await pg.evaluate(() => { window._pj.pid = null; }); await pg.waitForTimeout(3200); s = await S();
   ok('project closed: review panel closed', !s.shown.includes('reviewCollapsible'), s);
+  // the look: Instrument (Carbide) by default, Classic with the attribute off
+  const look = () => pg.evaluate(async () => {
+    await document.fonts.ready;
+    const cs = sel => getComputedStyle(document.querySelector(sel));
+    return { rail: cs('#flex-rail').backgroundColor, font: cs('#flex-rail button small').fontFamily, mono: document.fonts.check('12px "JetBrains Mono"'),
+      bar: getComputedStyle(document.querySelector('#flex-rail button.on') || document.body, '::before').backgroundColor, radius: cs('#toolbar').borderTopLeftRadius };
+  });
+  await pg.click('#rail-map'); await pg.waitForTimeout(50);
+  let L = await look();
+  ok('Instrument: graphite strip', L.rail === 'rgb(17, 19, 23)', L);
+  ok('Instrument: JetBrains Mono, from the repo', /JetBrains Mono/.test(L.font) && L.mono, L);
+  ok('Instrument: flame bar on the open icon', L.bar === 'rgb(255, 107, 61)', L);
+  ok('Instrument: 2 px corners', L.radius === '2px', L);
+  await pg.evaluate(() => { document.documentElement.dataset.look = 'classic'; });
+  L = await look();
+  ok('Classic: the old strip and bar', L.rail === 'rgba(12, 15, 21, 0.9)' && L.bar === 'rgb(255, 154, 98)' && !/JetBrains/.test(L.font), L);
+  await pg.evaluate(() => { document.documentElement.dataset.look = 'instrument'; });
   ok('no page errors', errs.length === 0, errs);
   await b.close(); srv.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })();

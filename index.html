@@ -17,6 +17,9 @@
     <script src="settings.js"></script>
     <!-- UI kit: switches, row eyes, their tokens (switch = takes effect now; .keep-box = tick to act later) -->
     <link rel="stylesheet" href="ui_kit.css">
+    <!-- The look (Settings → Look): Instrument in the Carbide palette, or Classic. Set before anything draws. -->
+    <link rel="stylesheet" href="flex_look.css">
+    <script>try { document.documentElement.dataset.look = localStorage.getItem('flex.look') === 'classic' ? 'classic' : 'instrument'; } catch (e) { document.documentElement.dataset.look = 'instrument'; }</script>
     <script src="client/src/modules/ui-kit.js"></script>
     <script src="client/src/modules/perf-probe.js"></script>  <!-- frame timing for the Performance panel (window._perfProbe); render-loop.js calls it -->
     <script src="client/src/modules/icons.js"></script>  <!-- line icons: inline sprite, window.icon() -->
@@ -905,6 +908,29 @@
                 </div>
               </div>
             </div>
+
+            <!-- Look (flex_look.css): Instrument in the Carbide palette (new), or Classic; kept on this computer -->
+            <div class="lp-section">
+              <div class="lp-section-header" onclick="window._lpToggle(this)">
+                <span class="lp-section-arrow">▸</span> Look
+              </div>
+              <div class="lp-section-body" id="look-body">
+                <div style="padding:2px 0; font-size:11px;">
+                  <label style="display:block;"><input type="radio" name="flex-look" value="instrument" onchange="window._setLook(this.value)"> Instrument (graphite and flame, one monospace font)</label>
+                  <label style="display:block; margin-top:4px;"><input type="radio" name="flex-look" value="classic" onchange="window._setLook(this.value)"> Classic (the look before the redesign)</label>
+                  <div style="margin-top:4px; color:rgba(255,255,255,0.4);">Colours, type and corners only: every panel and button stays where it is.</div>
+                </div>
+              </div>
+            </div>
+            <script>
+              window._setLook = function (v) {
+                v = v === 'classic' ? 'classic' : 'instrument';
+                document.documentElement.dataset.look = v;
+                try { localStorage.setItem('flex.look', v); } catch (e) {}
+                document.querySelectorAll('input[name="flex-look"]').forEach(function (r) { r.checked = r.value === v; });
+              };
+              window._setLook(document.documentElement.dataset.look);
+            </script>
 
             <!-- Units (units.js): metric by default, imperial option; kept on this computer -->
             <div class="lp-section">
