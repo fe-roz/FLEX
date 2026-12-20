@@ -65,6 +65,18 @@ function writeJson(f, d) {
   const tmp = path.join(path.dirname(f), '.' + path.basename(f) + '.' + process.pid + '.part');
   fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, f);
 }
+// Text a job writes into the shared folder (its log, message, error, summary) must not carry this computer's
+// details: folder paths name the account and where FLEX is installed. Known folders become short labels, and any
+// other home folder loses its user name.
+const os = require('os');
+function makeScrub(dirs) {
+  const pairs = dirs.filter(([d]) => d && d.length > 3).sort((a, b) => b[0].length - a[0].length);
+  return text => {
+    let t = String(text == null ? '' : text);
+    for (const [d, label] of pairs) t = t.split(d).join(label);
+    return t.replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~').replace(/[A-Za-z]:\\Users\\[^\\\s'"]+/g, '~');
+  };
+}
 const cleanName = s => String(s == null ? '' : s).replace(/[\x00-\x1f<>]/g, '').trim().slice(0, 60);
 
 /** One job's files → what everyone sees: the request, and the state written by the worker whose claim won. */
@@ -204,7 +216,14 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
   // ── Being a worker ───────────────────────────────────────────────────────────
   const served = () => { const c = config(); return c.enabled ? c.projects.map(pid => ({ pid, dir: projectDir(pid) })).filter(p => p.dir) : []; };
   const statePath = (d, id) => path.join(jobsDir(d), id, 'state-' + me() + '.json');
-  const writeState = (d, id, s) => writeJson(statePath(d, id), Object.assign({ v: VERSION, id, dev: me() }, s));
+  const scrub = makeScrub([[path.resolve(__dirname), '<FLEX>'], [path.resolve(userFiles), '<user files>'], [os.tmpdir(), '<tmp>'], [os.homedir(), '~']]);
+  const scrubState = (d, s) => {
+    const o = Object.assign({}, s);
+    for (const k of ['message', 'error', 'summary']) if (typeof o[k] === 'string') o[k] = scrub(o[k].split(d).join('<project>'));
+    if (Array.isArray(o.log)) o.log = o.log.map(l => scrub(String(l).split(d).join('<project>')));
+    return o;
+  };
+  const writeState = (d, id, s) => writeJson(statePath(d, id), Object.assign({ v: VERSION, id, dev: me() }, scrubState(d, s)));
 
   function beat(force) {
     if (!running) return;
@@ -214,9 +233,9 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     const c = config();
     for (const { pid, dir } of served()) {
       const queued = listJobs(dir).filter(j => handlers[j.kind] && ['waiting', 'claimed', 'retrying'].includes(j.status)).length;
-      const job = busy && busy.pid === pid ? { id: busy.id, kind: busy.kind, label: busy.label, pct: busy.pct, message: busy.message, started: busy.started, eta: etaOf(busy) } : null;
+      const job = busy && busy.pid === pid ? { id: busy.id, kind: busy.kind, label: busy.label, pct: busy.pct, message: scrub(String(busy.message).split(dir).join('<project>')), started: busy.started, eta: etaOf(busy) } : null;
       const ran = readJson(PERIODIC) || {}, tasks = {};
-      Object.keys(periodic).filter(k => c.tasks[k]).forEach(k => { const r = ran[k + '|' + pid] || {}; tasks[k] = { label: periodic[k].label || k, every: Math.round(periodic[k].everyMs / 1000), at: r.at || null, ok: r.ok !== false, note: r.note || '' }; });
+      Object.keys(periodic).filter(k => c.tasks[k]).forEach(k => { const r = ran[k + '|' + pid] || {}; tasks[k] = { label: periodic[k].label || k, every: Math.round(periodic[k].everyMs / 1000), at: r.at || null, ok: r.ok !== false, note: scrub(String(r.note || '').split(dir).join('<project>')) }; });
       writeJson(path.join(workersDir(dir), me() + '.json'), { v: VERSION, dev: me(), name: c.name, at: t, every: Math.round(beatMs / 1000), state: c.enabled ? 'on' : 'off',
         kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued, tasks });
     }
@@ -236,9 +255,10 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
         failed(dir, j, s, Math.max(1, s.attempts || 0), 'FLEX stopped while the job was running.');
       }
   }
-  function failed(dir, j, s, attempts, error) {
+  function failed(dir, j, s, attempts, error, final) {
     const t = now();
-    if (attempts >= MAX_ATTEMPTS) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: `Gave up after ${attempts} tries.` }));
+    if (final) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: 'Stopped: trying again would not help.' }));
+    else if (attempts >= MAX_ATTEMPTS) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: `Gave up after ${attempts} tries.` }));
     else writeState(dir, j.id, Object.assign({}, s, { status: 'retrying', attempts, error, ended: t, nextTry: t + backoffMs[Math.min(attempts - 1, backoffMs.length - 1)],
       message: `Try ${attempts} of ${MAX_ATTEMPTS} failed; trying again later.` }));
   }
@@ -348,7 +368,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
           // this or another worker, without counting a try.
           for (const f of ['claim-' + me() + '.json', 'state-' + me() + '.json']) try { fs.unlinkSync(path.join(jobsDir(dir), j.id, f)); } catch (_) {}
         } else if (abort.signal.aborted || (e && e.cancelled)) writeState(dir, j.id, { status: 'cancelled', attempts, started: t, ended: now(), pct: busy.pct, message: 'Cancelled.', log: lines.slice(-50) });
-        else failed(dir, j, { started: t, claimedAt: s.claimedAt, log: lines.slice(-50) }, attempts, String(e && e.message || e).slice(0, 500));
+        else failed(dir, j, { started: t, claimedAt: s.claimedAt, log: lines.slice(-50) }, attempts, String(e && e.message || e).slice(0, 500), !!(e && e.final));
       } finally { busy = null; beat(true); }
     })();
     return done;
@@ -409,5 +429,6 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
   return { handle, config, setConfig, submit, cancel, status, collect, tick, runTasks, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
 };
 module.exports.keyOf = keyOf;
+module.exports.makeScrub = makeScrub;
 module.exports.stable = stable;
 module.exports.jobView = jobView;
