@@ -154,13 +154,13 @@ export function setupMinimapSync({ Cesium, ol, cesiumViewer, scene, state, mm })
       const center = ol.proj.fromLonLat([lonDeg, latDeg]);
       const zoom = Cesium.Math.clamp(17 - Math.log2(Math.max(200, minimapHeight) / 75) + mm.miniMapZoomOffset, 3, 18);
       mm.miniMapView.setCenter(center);
-      mm.miniMapView.setRotation(-heading);
+      mm.miniMapView.setRotation(mm.miniMapNorthUp ? 0 : -heading);   // North up (the top bar's picker) or heading up
       mm.miniMapView.setZoom(zoom);
       mm.miniMapCenterFeature.getGeometry().setCoordinates(center);
       miniMapLastRenderAt = timestampMs;
     }
     // throttled inside: returns at once unless ~120 ms passed and the camera moved
-    if (window._minimapView) window._minimapView.update(timestampMs, heightAboveGround, heading);
+    if (window._minimapView) window._minimapView.update(timestampMs, heightAboveGround, mm.miniMapNorthUp ? 0 : heading);
 
     mm.saveAttentionGrid(false);
     miniMapLastCameraPosition = Cesium.Cartesian3.clone(cesiumViewer.camera.positionWC, miniMapLastCameraPosition || new Cesium.Cartesian3());
