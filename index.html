@@ -339,6 +339,19 @@
         background: rgba(255,255,255,0.15);
       }
 
+      /* The minimap's top bar (minimap.js initMiniMapBar): base name · Layers · − + · ✕, and its picker */
+      #mini_map_container.mm-bar #mini_map_controls { display: none; }
+      #mini_map_titlebar .mm-tools { display: flex; gap: 2px; margin-left: auto; margin-right: 4px; }
+      #mini_map_titlebar .mm-tools button { background: none; border: 1px solid transparent; color: rgba(255,255,255,0.7); font: inherit; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: var(--fx-r, 3px); cursor: pointer; }
+      #mini_map_titlebar .mm-tools button:hover, #mini_map_titlebar .mm-tools button.on { color: #fff; border-color: rgba(255,255,255,0.25); }
+      #mini_map_picker { position: absolute; top: 25px; right: 0; z-index: 4; min-width: 190px; max-height: calc(100% - 25px); overflow: auto; padding: 6px 8px;
+        background: var(--fx-panel, rgba(22,25,35,0.97)); border: 1px solid var(--fx-line, rgba(255,255,255,0.18)); color: var(--fx-text, #e8ece9); font-size: 11px; }
+      #mini_map_picker[hidden] { display: none; }
+      #mini_map_picker label { display: block; margin: 2px 0; cursor: pointer; }
+      #mini_map_picker .mm-pk-t { font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; opacity: .55; margin: 6px 0 2px; }
+      #mini_map_picker .mm-pk-t:first-child { margin-top: 0; }
+      #mini_map_picker .mm-pk-f { display: flex; gap: 10px; border-top: 1px solid var(--fx-line, rgba(255,255,255,0.15)); margin-top: 6px; padding-top: 5px; }
+
       #mini_map_canvas {
         position: absolute;
         top: 25px; left: 0; right: 0; bottom: 0;
