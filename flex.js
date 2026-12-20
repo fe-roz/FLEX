@@ -502,6 +502,7 @@ const { incidenceState, updateIncidenceLines } = setupPointcloudIncidence({ THRE
 // Moved to client/src/modules/measure-mode.js (depth / distance measurement, V) and
 // html-labels.js (screen-space label overlay); loop() calls the two update functions.
 const { toggleMeasureMode, updateMeasureDisplay } = setupMeasureMode({ Cesium, cesiumViewer, ic: _ic });
+window._toggleMeasure = () => toggleMeasureMode();   // the ring menu's Depth (context-menu.js); the same as V
 const { updateHtmlLabels } = setupHtmlLabels({ Cesium, cesiumViewer, notifyPoiVisibilityChanged });
 // Moved to client/src/modules/render-loop.js: the per-frame loop (Cesium render, Cesium -> Potree camera sync,
 // Potree update + render, incidence / compass / labels / measure updates).

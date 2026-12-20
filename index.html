@@ -156,6 +156,15 @@
         font-size: 11px; overflow: hidden;
       }
       .map-context-menu.visible { display: block; }
+      /* The ring (context-menu.js): up to 8 actions around the right-clicked spot, More… in the middle */
+      .map-ring { position: fixed; z-index: 10001; width: 0; height: 0; display: none; }
+      .map-ring.visible { display: block; }
+      .map-ring button { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+        background: var(--fx-panel, rgba(20,22,30,.97)); color: var(--fx-text, #e8ece9); border: 1px solid var(--fx-line, rgba(255,255,255,.18));
+        border-radius: var(--fx-r, 14px); padding: 5px 10px; font: 12px var(--fx-font, system-ui, sans-serif); cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+      .map-ring button:hover, .map-ring button:focus-visible { border-color: var(--fx-accent, #ff9a62); color: #fff; outline: none; }
+      .map-ring .map-ring-more { left: 0; top: 0; border-color: var(--fx-accent, #ff9a62); font-weight: 600; }
+      .map-ring .map-ring-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 2px solid var(--fx-accent, #ff9a62); pointer-events: none; }
       .context-menu-coords {
         padding: 6px 10px; color: #4ade80; cursor: pointer;
         transition: background 0.1s; user-select: none;
@@ -924,6 +933,8 @@
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">A click on the map closes the open panel and slides the icon strip away; move to the left edge to bring it back.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="anchor-card-on" onchange="window._anchorCard &amp;&amp; window._anchorCard.set(this.checked)"> Card beside the selection</label>
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The details of what you click sit beside it and follow it; drag the card's header to leave it somewhere. Off: the details stay on the right.</div>
+                  <label style="display:block; margin-top:8px;"><input type="checkbox" id="ring-on" onchange="try { localStorage.setItem('flex.ring', this.checked ? '1' : '0'); } catch (e) {}"> Ring menu on right-click</label>
+                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The common actions around the spot, More… in the middle for the full menu. Off: the full menu at once.</div>
                   <div style="margin-top:8px;">On screen (the pill at the top of the map):
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="folded" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> folded</label>
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="open" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> always open</label>
@@ -942,6 +953,7 @@
               window._setLook(document.documentElement.dataset.look);
               try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') !== '0'; } catch (e) {}
               try { document.getElementById('anchor-card-on').checked = localStorage.getItem('flex.ins.anchor') !== '0'; } catch (e) {}
+              try { document.getElementById('ring-on').checked = localStorage.getItem('flex.ring') !== '0'; } catch (e) {}
               try { var osm = localStorage.getItem('flex.onScreen') || 'folded'; document.querySelectorAll('input[name="on-screen-mode"]').forEach(function (r) { r.checked = r.value === osm || (osm !== 'open' && osm !== 'hidden' && r.value === 'folded'); }); } catch (e) {}
             </script>
 
