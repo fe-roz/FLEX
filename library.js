@@ -709,7 +709,7 @@ function makeDir(pid, rel) {
 // Rewritten a moment after any change to the project's records (or to documents), only when its content
 // changed. Not for My data. FLEX_PROJECT_INDEX=0 turns it off (tests that count files).
 const PIX = require('./project_index');
-const _ixTimers = new Map();
+const _ixTimers = new Map(), _stamps = new Map();
 function writeIndex(pid) {
   const p = projects().find(x => x.id === pid);
   if (!p || !p.dir || p.private) return null;
@@ -767,7 +767,12 @@ async function handle(req, res, rest, query) {
     if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
     if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
     if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.id) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
-    if (req.method === 'GET' && rest === 'stamp') return json(res, { stamp: stamp(pidOf(q)) });
+    if (req.method === 'GET' && rest === 'stamp') {             // another computer wrote (a shared folder): the index follows too
+      const st = stamp(pidOf(q)), k = pidOf(q) || '';
+      if (pidOf(q) && _stamps.has(k) && _stamps.get(k) !== st) scheduleIndex(pidOf(q));
+      _stamps.set(k, st);
+      return json(res, { stamp: st });
+    }
     if (req.method === 'POST' && rest === 'projects') { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); setProject(o.id, o.name); return json(res, projectsOut()); }
     // A project's card numbers and footprint (computed by the page from its
     // survey files, kept so the Projects list needn't read them every time).
