@@ -119,6 +119,9 @@ const server = http.createServer((req, res) => {
     // ── The Jobs panel: running and recent server jobs, their log, Cancel (jobs_api.js) ──
     } else if (sanitizedPath === '/api/jobs' || sanitizedPath.startsWith('/api/jobs/')) {
         if (!jobsApi.handle(req, res, sanitizedPath.slice('/api/jobs'.length).replace(/^\//, ''))) jsonResponse(res, { ok: false, error: 'not found' }, 404);
+    // ── Jobs for a worker, as files in the shared project folder; this computer as a worker (worker.js) ──
+    } else if (sanitizedPath.startsWith('/api/worker/')) {
+        flexWorker.handle(req, res, sanitizedPath.slice('/api/worker/'.length), parsedUrl.query);
     // ── Surface routes (route_api.js) ────────────────────────────────────────
     } else if (sanitizedPath.startsWith('/api/route/')) {
         routeGen.handle(req, res, sanitizedPath.slice('/api/route/'.length), parsedUrl.query);
@@ -985,4 +988,10 @@ const jobsApi = require('./jobs_api')({ sources: {
     area:    { jobs: areaGen.jobs, pct: areaGen.pctOf },
     lidar:   { jobs: lidarLocal.jobs, pct: lidarLocal.pctOf },
 } });
+// Any FLEX can be a worker for a shared project (worker.js): off until switched on here (user_files/worker.json).
+// The job kinds it can run; more come as each kind of job learns to run from a request.
+const flexWorker = require('./worker')({ library, userFiles: path.dirname(library.ROOT), log: m => console.log(m), handlers: {
+    check: { label: 'Worker check', run: async ctx => { ctx.progress(50, 'Checking'); await new Promise(r => setTimeout(r, 1000)); return { summary: 'The worker is running and can write to this project.' }; } },
+} });
+try { flexWorker.start(); } catch (e) { console.warn('[worker] not started:', e.message); }
 
