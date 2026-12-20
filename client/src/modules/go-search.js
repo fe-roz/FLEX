@@ -20,18 +20,19 @@
 import { utmToLatLon } from './compass-plt.js';
 
 // ── The menu tree as the strip shows it today ───────────────────────────────
-// sel: the panel's element (what window._rail.open takes); dock: opens in the dock at the bottom left.
+// sel: the panel's element (what window._rail.open takes); dock: opens in the dock at the bottom left;
+// tab: a tab of the icon named (📁 Project holds Project / Docs / Review, Map holds Layers / Terrain; flex-rail.js).
 // words: other names people look for it by. pj: needs a project open.
 export const PANELS = [
   { sel: '#projectCollapsible', name: 'Project', words: 'projects open switch new folder stats' },
-  { sel: '#mapLayersCollapsible', name: 'Layers', words: 'map layers base overlay imagery satellite opacity' },
-  { sel: '#terrainCollapsible', name: 'Terrain', words: 'dem ground elevation hillshade' },
+  { sel: '#mapLayersCollapsible', name: 'Layers', tab: 'Map', words: 'map layers base overlay imagery satellite opacity' },
+  { sel: '#terrainCollapsible', name: 'Terrain', tab: 'Map', words: 'map dem ground elevation hillshade' },
   { sel: '#lidarCollapsible', name: 'LiDAR', words: 'point cloud classes incidence splat scene' },
   { sel: '#featuresCollapsible', name: 'Surface', words: 'points lines areas caltopo kml gpx geojson data files' },
   { sel: '#caveCollapsible', name: 'Caves', words: 'survey plt dat compass import stations' },
-  { sel: '#docsCollapsible', name: 'Docs', pj: true, words: 'documents files folder scans sketches photos inbox' },
+  { sel: '#docsCollapsible', name: 'Docs', tab: 'Project', pj: true, words: 'documents files folder scans sketches photos inbox' },
   { sel: '#leadsCollapsible', name: 'Leads', words: 'leads inventory' },
-  { sel: '#reviewCollapsible', name: 'Review', pj: true, words: 'suggestions segments approve' },
+  { sel: '#reviewCollapsible', name: 'Review', tab: 'Project', pj: true, words: 'suggestions segments approve' },
   { sel: '#processCollapsible', name: 'Process', words: 'area ground brush trees ridgewalking prospects phone map jobs' },
   { sel: '#perfCollapsible', name: 'Speed', dock: 'perf', words: 'performance frame rate slow fps' },
   { sel: '#settingsCollapsible', name: 'Settings', dock: 'settings', words: 'units spacemouse offline maps preferences' },
@@ -149,19 +150,20 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
       const panel = doc.querySelector(p.sel);
       if (!panel) return;
       const off = p.pj && !pjOpen;
-      out.push({ type: 'Panel', label: p.name, sub: off ? 'needs a project open' : (p.dock ? 'bottom of the strip' : 'the strip'), words: p.words, run: () => openPanel(p), off });
+      const home = p.tab ? p.tab + ' › ' + p.name : p.name;
+      out.push({ type: 'Panel', label: p.name, sub: off ? 'needs a project open' : (p.dock ? 'bottom of the strip' : p.tab ? 'a tab of ' + p.tab : 'the strip'), words: p.words + (p.tab ? ' ' + p.tab : ''), run: () => openPanel(p), off });
       if (off) return;
       const seen = new Set();
       panel.querySelectorAll('.lp-section-header').forEach(h => {
         const t = clean(h.textContent); if (!t || seen.has('s' + t)) return; seen.add('s' + t);
-        out.push({ type: 'Section', label: t, sub: p.name, run: () => reveal(p, h) });
+        out.push({ type: 'Section', label: t, sub: home, run: () => reveal(p, h) });
       });
       panel.querySelectorAll('button, [role="button"], label.lp-toggle, a.btn').forEach(b => {
         const t = clean(b.getAttribute('aria-label') || b.textContent || b.title);
-        if (!t || t.length < 2 || t.length > 70 || /^[×✕+\-−]$/.test(t) || b.closest('#go-search')) return;
+        if (!t || t.length < 2 || t.length > 70 || /^[×✕+\-−]$/.test(t) || b.closest('#go-search, .rail-tabs')) return;
         const sec = headerOf(b, panel), k = sec + '|' + t;
         if (seen.has(k)) return; seen.add(k);
-        out.push({ type: 'Button', label: t, sub: sectionPath(p.name, sec), words: b.title || '', run: () => reveal(p, b) });
+        out.push({ type: 'Button', label: t, sub: sectionPath(home, sec), words: b.title || '', run: () => reveal(p, b) });
       });
     });
     KEYS.forEach(k => out.push({ type: 'Key', label: k.name, sub: 'press ' + k.key, words: k.words + ' key ' + k.key, run: () => toast('Press ' + k.key + ' on the map') }));

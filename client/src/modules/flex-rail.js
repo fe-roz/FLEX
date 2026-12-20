@@ -13,7 +13,10 @@
 //     (data-rail-later would grey one that is not built yet),
 //   - a dot on Review when suggestions are waiting,
 //   - the dock (bottom of the strip: Speed, Settings, Help): floating panels beside the strip, independent of the
-//     menu pane (see "The dock" below).
+//     menu pane (see "The dock" below),
+//   - two icons that hold tabs (see "Tabs" below): 📁 Project holds Project / Docs / Review and Map holds
+//     Layers / Terrain. Those panels keep their ids and their own (hidden) buttons, so everything that opens or
+//     watches them works as before; the tabs on top of the panel press the hidden buttons.
 (function () {
   'use strict';
   const rail = document.getElementById('flex-rail');
@@ -45,6 +48,64 @@
     try { if (open && window._pjApi && pj.P) waiting = window._pjApi.FL.reviewQueue(pj.P, pj.D).length; } catch (_) {}
     const dot = $('rail-review-dot');
     if (dot) { dot.hidden = !waiting; dot.title = waiting ? waiting + ' waiting' : ''; }
+    const pdot = $('rail-pj-dot');                     // Review is a tab of Project: its dot shows on 📁 too
+    if (pdot) { pdot.hidden = !waiting; pdot.title = waiting ? waiting + ' to review' : ''; }
+    syncTabs(waiting);
+  }
+
+  // ── Tabs: Project / Docs / Review under 📁, Layers / Terrain under Map ──
+  // The first panel of a group is the one its icon opens (its data-target); the others have a hidden button
+  // each (data-rail-member). Every panel of a group gets the same tab row on top. The icon is lit while any
+  // of its panels is open. The icon opens the first tab; with a later tab open, the icon closes it; with the
+  // first tab open it does what it did before (📁: the project picker; Map: closes).
+  const GROUPS = [
+    { icon: '#rail-pj', tabs: [['#projectCollapsible', 'Project'], ['#docsCollapsible', 'Docs'], ['#reviewCollapsible', 'Review']] },
+    { icon: '#rail-map', tabs: [['#mapLayersCollapsible', 'Layers'], ['#terrainCollapsible', 'Terrain']] },
+  ];
+  const btnFor = sel => rail.querySelector(`[data-target="${sel}"]`);
+  const shown = sel => { const t = document.querySelector(sel); return !!(t && t.classList.contains('show')); };
+  let viaTab = false;
+  function openTab(g, sel) {
+    const b = btnFor(sel); if (!b || b.disabled || shown(sel)) return;
+    viaTab = true;                                     // the first tab's button is the icon itself: skip the icon's own rule
+    try { b.click(); } finally { viaTab = false; }     // the accordion, render-on-open and sync, as for any icon
+  }
+  GROUPS.forEach(g => {
+    g.tabs.forEach(([sel]) => {
+      const panel = document.querySelector(sel); if (!panel) return;
+      const row = document.createElement('div'); row.className = 'rail-tabs'; row.setAttribute('role', 'tablist');
+      g.tabs.forEach(([s2, name]) => {
+        const t = document.createElement('button'); t.type = 'button'; t.className = 'rail-tab'; t.dataset.tab = s2; t.setAttribute('role', 'tab');
+        t.innerHTML = '<span></span><i class="rail-tab-dot" hidden></i>'; t.firstChild.textContent = name;
+        t.addEventListener('click', () => openTab(g, s2));
+        row.appendChild(t);
+      });
+      panel.insertBefore(row, panel.firstChild);
+    });
+    const icon = rail.querySelector(g.icon); if (!icon) return;
+    icon.addEventListener('click', e => {
+      if (viaTab) return;
+      const open = g.tabs.map(([sel]) => sel).filter(shown);
+      if (open.length && open[0] !== g.tabs[0][0]) {   // a later tab is open: the icon closes it
+        e.stopImmediatePropagation(); e.preventDefault();
+        open.forEach(sel => document.querySelector(sel).classList.remove('show'));
+        setTimeout(sync, 0);
+      }
+    }, true);
+  });
+  function syncTabs(waiting) {
+    GROUPS.forEach(g => {
+      const icon = rail.querySelector(g.icon);
+      const cur = g.tabs.map(([sel]) => sel).find(shown);
+      if (icon) icon.classList.toggle('on', !!cur);
+      document.querySelectorAll(g.tabs.map(([sel]) => sel + ' > .rail-tabs .rail-tab').join(',')).forEach(t => {
+        const b = btnFor(t.dataset.tab);
+        t.classList.toggle('on', t.dataset.tab === cur); t.setAttribute('aria-selected', String(t.dataset.tab === cur));
+        t.disabled = !b || b.disabled;
+        t.title = t.disabled ? 'Open a project first' : '';
+        const d = t.querySelector('.rail-tab-dot'); if (d) d.hidden = !(t.dataset.tab === '#reviewCollapsible' && waiting);
+      });
+    });
   }
 
   // 📁 while its panel is open: a project picker (instead of closing it).
@@ -193,6 +254,13 @@
   #rail-pick .rp-i:hover { background: rgba(255,255,255,.08); }
   #rail-pick .rp-i.on { color: #6fd39a; font-weight: 600; }
   #rail-pick .rp-i small { color: rgba(255,255,255,.45); }
+  /* Tabs on top of a grouped panel (Project / Docs / Review, Layers / Terrain) */
+  #toolbar .rail-tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid rgba(255,255,255,.12); background: rgba(32,34,38,.99); }
+  #toolbar .rail-tab { position: relative; background: none; border: none; border-bottom: 2px solid transparent; color: rgba(255,255,255,.6); font: 600 12px system-ui, sans-serif; padding: 5px 10px 6px; cursor: pointer; }
+  #toolbar .rail-tab:hover:not(:disabled) { color: #e8ece9; }
+  #toolbar .rail-tab.on { color: #e8ece9; border-bottom-color: #ff9a62; }
+  #toolbar .rail-tab:disabled { opacity: .35; cursor: not-allowed; }
+  #toolbar .rail-tab-dot { position: absolute; top: 3px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: #f2c24e; }
   /* The dock: one style for Speed, Settings and Help. Switches inside come from ui_kit.css (its scope includes #flex-dock). */
   #flex-dock { position: absolute; left: 73px; bottom: 13px; z-index: 12; display: none; max-width: calc(100% - 86px); }
   #flex-dock.open { display: block; }
