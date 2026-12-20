@@ -14,7 +14,8 @@
 //               Map column or a click. Picking a place or coordinates drops a search pin there and flies in, as
 //               that box does (search-pins.js).
 // Every result says what it is (Panel, Button, Key, Cave, Lead, Place …). ↑ ↓ move, Tab / Shift+Tab change
-// column, Enter picks, Esc closes. With nothing typed, Functions lists the panels (a way to browse) and
+// column, Enter picks, Esc closes. The online row is never selected for you (not by typing, not by Tab): it
+// takes ↓ in the Map column, then Enter, or a click. With nothing typed, Functions lists the panels (a way to browse) and
 // Project lists the caves.
 //
 // Pure exports (node-testable): PANELS, KEYS, normalize, scoreText, searchItems, parseCoordinates, mapRows, sectionPath.
@@ -396,7 +397,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
     lists[0] = normalize(q) ? searchItems(fns, q, 40) : fns.filter(f => f.type === 'Panel');
     lists[1] = normalize(q) ? searchItems(pjs, q, 40) : pjs.filter(f => f.type === 'Cave').slice(0, 40);
     lists[2] = mapItems(q);
-    at = lists.map(l => (l.length ? 0 : -1));
+    at = lists.map(l => (l.length && !l[0].online ? 0 : -1));   // the online row is never chosen for you: ↓ or a click
     // Stay in the column you are in. Otherwise the first column with results, but never the online row
     // alone: Enter must not send what you typed out unless you went to the Map column yourself.
     const local = i => lists[i].some(it => !it.online);
@@ -407,7 +408,8 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key === 'Tab') {
       e.preventDefault();
-      for (let k = 1; k <= 3; k++) { const n = (col + (e.shiftKey ? 3 - k : k)) % 3; if (lists[n].length) { col = n; break; } }
+      col = (col + (e.shiftKey ? 2 : 1)) % 3;            // every column, empty ones too: Tab, Enter never reaches the online row
+      if (lists[col].length && lists[col][0].online) at[col] = -1;
       mark(); return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

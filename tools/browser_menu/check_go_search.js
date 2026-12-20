@@ -40,7 +40,8 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   // map: coordinates and places
   await pg.keyboard.press('g'); await pg.keyboard.type('14T 500000 5000000'); c = await cols();
   ok('utm parsed', c[2][0] && c[2][0].startsWith('Coordinates:UTM 14T'), c[2]);
-  await pg.keyboard.press('Tab'); await pg.keyboard.press('Enter');
+  ok('coordinates (local) are chosen by themselves', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) === '2');
+  await pg.keyboard.press('Enter');
   const pins = await pg.evaluate(() => pins);
   ok('pin dropped at utm', pins.length === 1 && Math.abs(pins[0][2] + 99) < 0.01 && Math.abs(pins[0][1] - 45.15) < 0.02, pins);
   // nothing typed goes online: words typed (a cave name, function names) make no geocoder call
@@ -54,10 +55,24 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await pg.keyboard.press('g'); await pg.keyboard.type('mount ex'); c = await cols();
   ok('Map shows the online row', c[2].length === 1 && c[2][0].startsWith('Online:Search places online for'), c[2]);
   ok('the online row is not selected by itself', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) !== '2');
-  await pg.keyboard.press('Tab'); await pg.keyboard.press('Tab');
-  ok('Tab reaches Map', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) === '2');
+  // Tab stops on every column, empty ones too, so "Tab, Enter" never reaches the online row
+  await pg.keyboard.press('Tab');
+  ok('one Tab with no matches stops on the empty Project column', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) === '1');
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+  ok('Tab, Enter sends nothing', (await pg.evaluate(() => geoCalls)).length === 0 && await pg.evaluate(() => G.isOpen()), await pg.evaluate(() => geoCalls));
+  await pg.keyboard.press('Tab');
+  ok('second Tab reaches Map', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) === '2');
+  ok('the online row is not chosen on arrival', await pg.evaluate(() => !document.querySelector('#go-search .go-col.cur .go-i.on')));
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(400);
+  ok('Tab, Tab, Enter sends nothing', (await pg.evaluate(() => geoCalls)).length === 0, await pg.evaluate(() => geoCalls));
+  await pg.keyboard.press('Shift+Tab'); await pg.keyboard.press('Shift+Tab'); await pg.keyboard.press('Shift+Tab');
+  ok('Shift+Tab wraps back to Map', await pg.evaluate(() => document.querySelector('#go-search .go-col.cur').dataset.col) === '2');
+  await pg.keyboard.press('Enter'); await pg.waitForTimeout(300);
+  ok('Shift+Tab, Enter sends nothing', (await pg.evaluate(() => geoCalls)).length === 0, await pg.evaluate(() => geoCalls));
+  await pg.keyboard.press('ArrowDown');
+  ok('↓ chooses the online row', await pg.evaluate(() => /Search places online/.test((document.querySelector('#go-search .go-col.cur .go-i.on') || {}).textContent || '')));
   await pg.keyboard.press('Enter'); await pg.waitForTimeout(200); c = await cols();
-  ok('one geocoder call, only on Enter in Map', (await pg.evaluate(() => geoCalls)).join('|') === 'mount ex', await pg.evaluate(() => geoCalls));
+  ok('one geocoder call, only on ↓ Enter in Map', (await pg.evaluate(() => geoCalls)).join('|') === 'mount ex', await pg.evaluate(() => geoCalls));
   ok('place found', c[2][0] === 'Place:Mount Example, California', c[2]);
     await pg.keyboard.press('Enter'); await pg.waitForTimeout(100);
   ok('picking a place drops a pin', (await pg.evaluate(() => pins)).length === 2, await pg.evaluate(() => pins));
