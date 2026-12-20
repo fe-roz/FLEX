@@ -211,6 +211,24 @@
   }
   let openedPid = null;
   setInterval(() => { if (pj.pid !== openedPid) { openedPid = pj.pid; markOpened(pj.pid); } }, 1000);
+  /** The scans bar: how many scan pages there are, how many are read into survey data, how many a person
+   *  confirmed (FlexLib.scanStatus); TopoDroid surveys apart. A click opens Docs. */
+  function scanBar() {
+    let S = null; try { S = FL.scanStatus(FL.docsOf(pj.D, pj.P)); } catch (_) {}
+    const box = el('button', 'pjx-scans'); box.type = 'button'; box.title = 'Open Docs';
+    box.addEventListener('click', () => go('docs', 'all'));
+    if (!S) { box.appendChild(el('span', 'pj-sub', 'scans: counting…')); return box; }
+    const t = el('div', 'pjx-scans-t');
+    t.append(el('span', 'pjx-scans-h', 'Survey data'), el('span', '', `${S.scans} scan${S.scans === 1 ? '' : 's'} · ${S.digitized} digitized · ${S.confirmed} confirmed`));
+    const bar = el('div', 'pjx-scans-bar');
+    const pc = n => (S.scans ? (100 * n / S.scans).toFixed(2) : 0) + '%';
+    const c = el('i', 'pjx-sc-ok'); c.style.width = pc(S.confirmed);
+    const d = el('i', 'pjx-sc-dig'); d.style.width = pc(S.digitized - S.confirmed);
+    bar.append(c, d);
+    box.append(t, bar);
+    if (S.topodroid) box.appendChild(el('div', 'pj-sub', `+ ${S.topodroid} TopoDroid survey${S.topodroid === 1 ? '' : 's'} (digital, nothing to digitize)`));
+    return box;
+  }
   function top(root, section) {
     if (!pj.pid) {
       section(root, 'Projects', true, b => {
@@ -279,8 +297,11 @@
       ensureInfos();
       return;
     }
-    // A project open: header, unsaved changes, numbers, what is connected,
-    // the folder. Field survey, Sync files and History follow (project.js).
+    // A project open (menu redesign: four rows under one card). The card: name, rename, Switch…, the
+    // description, unsaved changes with Save, the numbers (each opens where it comes from) and the scans bar.
+    // Then folded rows: Files and index (the folder path, the Inbox), Connected (CalTopo, map layers, point
+    // clouds); History and Share and more (field survey, sync files, archive, snapshot, footprint, features)
+    // follow from project.js. Everything that was here before is still here, one fold down.
     const p = (pj.projects || []).find(x => x.id === pj.pid) || { id: pj.pid, name: pj.P.name };
     const pane = el('div', 'pjx-pane');
     const head = el('div', 'pjx-head');
@@ -293,19 +314,24 @@
     const dr = el('div', 'pj-row pj-sub pjx-desc-row');
     dr.append(pj.P.desc ? pj.P.desc + ' ' : '', btn(pj.P.desc ? 'edit' : ['plus', 'description'], () => A.editDescription(), 'link'));
     pane.appendChild(dr);
-    if (p.folder) {
-      const fr = el('div', 'pjx-pathrow');
-      const path = el('span', 'pjx-path', p.folder); path.title = p.folder;
-      const cp = btn('⧉', () => copy(p.folder, 'Folder path copied'), 'small pjx-copy'); cp.title = 'Copy the folder path';
-      fr.append(path, cp);
-      pane.appendChild(fr);
-    }
     const live = { unsaved: el('div', 'pjx-live'), conn: el('div', 'pjx-live'), folder: el('div', 'pjx-live'), sig: {} };
     pane.appendChild(live.unsaved);
     const I = X.info[pj.pid];
     pane.appendChild(I ? statGrid(I) : el('div', 'pj-sub', 'counting…'));
-    pane.append(block('Connected', live.conn), block('Folder', live.folder), block('Manage', manage(p)));
+    pane.appendChild(scanBar());
     root.appendChild(pane);
+    section(root, 'Files and index', false, b => {
+      if (p.folder) {
+        const fr = el('div', 'pjx-pathrow');
+        const path = el('span', 'pjx-path', p.folder); path.title = p.folder;
+        const cp = btn('⧉', () => copy(p.folder, 'Folder path copied'), 'small pjx-copy'); cp.title = 'Copy the folder path';
+        fr.append(path, cp);
+        b.appendChild(fr);
+      }
+      b.appendChild(live.folder);
+    });
+    section(root, 'Connected', false, b => b.appendChild(live.conn));
+    X.manageEl = manage(p);                              // into Share and more (project-panel.js)
     X.live = live;
     paintLive();
     if (!X.info[pj.pid] && !X.busy.has(pj.pid)) {
@@ -624,6 +650,13 @@
   #pjx-fp-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 9600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px);
     padding: 6px 12px; border-radius: 10px; background: rgba(18,22,30,.96); border: 1px solid #6fd39a; color: #e8ece9; font: 12px system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
   #pjx-fp-bar b { color: #6fd39a; } #pjx-fp-bar small { color: rgba(255,255,255,.6); } #pjx-fp-bar .pj-btn { margin: 0; }
+  .pjx-scans { display: block; width: 100%; text-align: left; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.1); border-radius: 6px; padding: 5px 7px; margin: 4px 0 2px; color: inherit; font: inherit; cursor: pointer; }
+  .pjx-scans:hover { border-color: #6fd39a; }
+  .pjx-scans-t { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+  .pjx-scans-h { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.45); }
+  .pjx-scans-bar { display: flex; height: 6px; margin-top: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .pjx-scans-bar i { display: block; height: 100%; }
+  .pjx-sc-ok { background: #6fd39a; } .pjx-sc-dig { background: #f2c24e; }
   .pjx-flash > .lp-section-header { background: rgba(111,211,154,.25); transition: background .3s; }`;
   document.head.appendChild(st);
 

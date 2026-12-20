@@ -1086,5 +1086,26 @@ const pid = 'proj1', cid = 'cave1', cid2 = 'cave2';
   ok('the four kinds, their names and colours', L.RMARK_KINDS.join() === 'cave,pit,nothing,unreached' && L.RMARK_LABELS.unreached === 'Not reached' && L.RMARK_KINDS.every(k => /^#[0-9a-f]{6}$/.test(L.RMARK_COLOURS[k])));
 }
 
+{ // scanStatus: scans (Survey notes and Sketches pages), digitized, confirmed; TopoDroid apart
+  const docs = [
+    { id: 'a', kind: 'shot-table', pages: [{ h: '1', scan: 'confirmed' }, { h: '2', scan: 'digitized' }, { h: '3' }] },
+    { id: 'b', kind: 'sketch-plan', pages: [{ h: '4' }, { h: '5', scan: 'digitized' }] },
+    { id: 'c', kind: 'photo', pages: [{ h: '6', scan: 'digitized' }] },
+    { id: 'd', kind: 'topodroid', pages: [{ h: '7' }] },
+    { id: 'e', kind: 'notes', deleted: true, pages: [{ h: '8' }] },
+    { id: 'f', kind: 'other', pages: [{ h: '9', kind: 'cross-sections' }, { h: '10' }] },
+  ];
+  const S = L.scanStatus(docs);
+  ok('scanStatus counts', S.scans === 6 && S.digitized === 3 && S.confirmed === 1 && S.topodroid === 1, S);
+  const E = (seq, x) => Object.assign({ id: 'pc.' + seq, dev: 'pc', seq, t: '2026-01-01T00:00:0' + seq + 'Z', who: 'T', doc: 'q' }, x);
+  const D = L.replayDocs([E(1, { op: 'doc.add', kind: 'shot-table', pages: [{ h: 'p1' }, { h: 'p2' }] }),
+    E(2, { op: 'doc.page', h: 'p1', fields: { scan: 'digitized' } }), E(3, { op: 'doc.page', h: 'p2', fields: { scan: 'confirmed' } }),
+    E(4, { op: 'doc.page', h: 'p2', fields: { scan: 'bogus' } }), E(5, { op: 'doc.page', h: 'p1', fields: { scan: '' } })]);
+  const pq = D.docs.q.pages;
+  ok('doc.page sets and clears a page\'s scan status, ignores other values', pq[0].scan === undefined && pq[1].scan === 'confirmed', pq);
+  ok('a TopoDroid export kind counts apart', L.scanStatus([{ kind: 'topodroid-export', pages: [{ h: 'z' }] }]).topodroid === 1);
+  ok('scanStatus empty', JSON.stringify(L.scanStatus([])) === '{"scans":0,"digitized":0,"confirmed":0,"topodroid":0}' && L.scanStatus(null).scans === 0);
+}
+
 console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

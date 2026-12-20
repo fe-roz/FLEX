@@ -114,6 +114,10 @@ export function setupMinimap({ Cesium, ol, cesiumViewer, state }) {
   let miniMapAttentionEnabled = true;
   let miniMapHoverLabelElement = null;
   let miniMapZoomOffset = 0;  // scroll-wheel baseline adjustment (integer zoom steps)
+  // The top bar (menu redesign): base map, overlays, heading or north up; kept on this computer.
+  const MM_KEY = 'flex.mm.v1';
+  const mmPrefs = (() => { try { return Object.assign({ base: 'Bing Maps Aerial', northUp: false, caltopo: true, fov: true, outlines: true }, JSON.parse(localStorage.getItem(MM_KEY)) || {}); } catch (_) { return { base: 'Bing Maps Aerial', northUp: false, caltopo: true, fov: true, outlines: true }; } })();
+  const mmSave = () => { try { localStorage.setItem(MM_KEY, JSON.stringify(mmPrefs)); } catch (_) {} };
   let miniMapLastSavedAt = 0;
   const ATTENTION_SAVE_INTERVAL_MS = 10000;
   const ATTENTION_MAX_POINTS_RENDER = 320;
@@ -260,9 +264,9 @@ export function setupMinimap({ Cesium, ol, cesiumViewer, state }) {
       option.innerText = layerDef.name;
       layerSelect.appendChild(option);
     }
-    layerSelect.value = "Bing Maps Aerial";
+    layerSelect.value = miniMapLayerDefs.some(d => d.name === mmPrefs.base) ? mmPrefs.base : "Bing Maps Aerial";
     layerSelect.addEventListener("change", () => {
-      applyMiniMapLayer(layerSelect.value);
+      setBase(layerSelect.value);
     });
     if (!ENABLE_MINIMAP_HEATMAP) {
       miniMapAttentionEnabled = false;
@@ -465,8 +469,81 @@ export function setupMinimap({ Cesium, ol, cesiumViewer, state }) {
     if (window._minimapView) window._minimapView.attach(state.miniMapMap);
     initMiniMapLayerControls();
     initMiniMapHover();
-    applyMiniMapLayer("Bing Maps Aerial");
+    applyMiniMapLayer(miniMapLayerDefs.some(d => d.name === mmPrefs.base) ? mmPrefs.base : "Bing Maps Aerial");
     initMiniMapWindow();
+    initMiniMapBar();
+  }
+
+  // ── The top bar: base map name · Layers · − + · ✕ (the title bar still drags the window) ──
+  const SHORT = { 'Bing Maps Aerial': 'Aerial', 'OpenStreetMaps': 'OSM', 'Slope Angle': 'Slope', 'US Karst Map': 'US karst', 'NGMDB Mosaic': 'NGMDB' };
+  const shortName = n => SHORT[n] || n;
+  function setBase(name) {
+    if (!miniMapLayerDefs.some(d => d.name === name)) return;
+    mmPrefs.base = name; mmSave();
+    const sel = document.getElementById('mini_map_layer_select'); if (sel && sel.value !== name) sel.value = name;
+    const t = document.getElementById('mini_map_title_text'); if (t) t.textContent = shortName(name);
+    applyMiniMapLayer(name);
+    paintPicker();
+  }
+  function zoomBy(d) { miniMapZoomOffset = Cesium.Math.clamp(miniMapZoomOffset + d, -6, 6); }
+  function setOverlay(k, on) {
+    if (!['caltopo', 'fov', 'outlines'].includes(k)) return;
+    mmPrefs[k] = !!on; mmSave();
+    if (k === 'caltopo' && miniMapCaltopoLayer) miniMapCaltopoLayer.setVisible(!!on);
+    if ((k === 'fov' || k === 'outlines') && window._minimapView && window._minimapView.show) window._minimapView.show(k, !!on);
+    paintPicker();
+  }
+  function setNorthUp(on) { mmPrefs.northUp = !!on; mmSave(); paintPicker(); }
+  // Settings › Look › "Minimap top bar" off: the window as before the redesign (title, select row), heading up.
+  const barOn = () => { try { return localStorage.getItem('flex.mm.bar') !== '0'; } catch (_) { return true; } };
+  function setBar(on) {
+    try { localStorage.setItem('flex.mm.bar', on ? '1' : '0'); } catch (_) {}
+    const box = document.getElementById('mini_map_container'); if (!box) return;
+    box.classList.toggle('mm-bar', !!on);
+    const tools = box.querySelector('.mm-tools'), pk = document.getElementById('mini_map_picker'), t = document.getElementById('mini_map_title_text');
+    if (tools) tools.hidden = !on;
+    if (pk && !on) pk.hidden = true;
+    if (t) t.textContent = on ? shortName(mmPrefs.base) : 'Minimap';
+    if (!on) { ['caltopo', 'fov', 'outlines'].forEach(k => { if (k === 'caltopo' && miniMapCaltopoLayer) miniMapCaltopoLayer.setVisible(true); if (k !== 'caltopo' && window._minimapView && window._minimapView.show) window._minimapView.show(k, true); }); }
+    else ['caltopo', 'fov', 'outlines'].forEach(k => setOverlay(k, mmPrefs[k]));
+  }
+  function paintPicker() {
+    const pk = document.getElementById('mini_map_picker'); if (!pk) return;
+    pk.querySelectorAll('input[name="mm-base"]').forEach(i => { i.checked = i.value === mmPrefs.base; });
+    pk.querySelectorAll('input[data-ov]').forEach(i => { i.checked = !!mmPrefs[i.dataset.ov]; });
+    pk.querySelectorAll('input[name="mm-up"]').forEach(i => { i.checked = (i.value === 'north') === !!mmPrefs.northUp; });
+  }
+  function initMiniMapBar() {
+    const box = document.getElementById('mini_map_container'), bar = document.getElementById('mini_map_titlebar'), closeBtn = document.getElementById('mini_map_close_btn');
+    if (!box || !bar || !closeBtn || document.getElementById('mini_map_picker')) return;
+    box.classList.add('mm-bar');
+    const t = document.getElementById('mini_map_title_text'); if (t) t.textContent = shortName(mmPrefs.base);
+    const tools = document.createElement('span'); tools.className = 'mm-tools';
+    const mk = (cls, txt, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = txt; b.title = title; b.addEventListener('click', e => { e.stopPropagation(); fn(); }); return b; };
+    const pk = document.createElement('div'); pk.id = 'mini_map_picker'; pk.hidden = true;
+    const layersBtn = mk('mm-layers', 'Layers ▾', 'Base map and what is drawn over it', () => { pk.hidden = !pk.hidden; layersBtn.classList.toggle('on', !pk.hidden); paintPicker(); });
+    tools.append(layersBtn, mk('mm-zoom-out', '−', 'Zoom out (or the wheel)', () => zoomBy(-1)), mk('mm-zoom-in', '+', 'Zoom in (or the wheel)', () => zoomBy(1)));
+    bar.insertBefore(tools, closeBtn);
+    const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    pk.innerHTML = '<div class="mm-pk-t">Base</div>' +
+      miniMapLayerDefs.map(d => `<label><input type="radio" name="mm-base" value="${esc(d.name)}"> ${esc(shortName(d.name))}</label>`).join('') +
+      '<div class="mm-pk-t">On top</div>' +
+      [['caltopo', 'CalTopo features'], ['fov', 'What the camera sees'], ['outlines', 'Terrain and point-cloud outlines']].map(([k, l]) => `<label><input type="checkbox" data-ov="${k}"> ${l}</label>`).join('') +
+      '<div class="mm-pk-f"><label><input type="radio" name="mm-up" value="heading"> Heading up</label><label><input type="radio" name="mm-up" value="north"> North up</label></div>';
+    pk.addEventListener('change', e => {
+      const i = e.target;
+      if (i.name === 'mm-base') setBase(i.value);
+      else if (i.dataset.ov) setOverlay(i.dataset.ov, i.checked);
+      else if (i.name === 'mm-up') setNorthUp(i.value === 'north');
+    });
+    pk.addEventListener('mousedown', e => e.stopPropagation());
+    pk.addEventListener('wheel', e => e.stopPropagation());
+    box.appendChild(pk);
+    document.addEventListener('mousedown', e => { if (!pk.hidden && !pk.contains(e.target) && e.target !== layersBtn) { pk.hidden = true; layersBtn.classList.remove('on'); } });
+    // the saved overlays
+    ['caltopo', 'fov', 'outlines'].forEach(k => { if (!mmPrefs[k]) setOverlay(k, false); });
+    paintPicker();
+    if (!barOn()) setBar(false);
   }
 
   function initMiniMapWindow() {
@@ -516,7 +593,7 @@ export function setupMinimap({ Cesium, ol, cesiumViewer, state }) {
 
     // --- Drag (titlebar) ---
     titlebar.addEventListener('mousedown', (e) => {
-      if (e.target === closeBtn) return;
+      if (e.target === closeBtn || (e.target.closest && e.target.closest('button'))) return;
       e.preventDefault();
       const startX = e.clientX, startY = e.clientY;
       const startLeft = geo.left, startTop = geo.top;
@@ -601,9 +678,11 @@ export function setupMinimap({ Cesium, ol, cesiumViewer, state }) {
     get miniMapCenterFeature() { return miniMapCenterFeature; },
     get miniMapLabelSource() { return miniMapLabelSource; },
     get miniMapZoomOffset() { return miniMapZoomOffset; },
+    get miniMapNorthUp() { return !!mmPrefs.northUp && barOn(); },
     get miniMapCurrentRadiusMeters() { return miniMapCurrentRadiusMeters; },
     set miniMapCurrentRadiusMeters(v) { miniMapCurrentRadiusMeters = v; },
     addAttentionAt, renderMiniMapAttention, saveAttentionGrid,
   };
+  window._minimapBar = { setBase, zoomBy, setOverlay, setNorthUp, setBar, barOn, prefs: () => ({ ...mmPrefs }), zoomOffset: () => miniMapZoomOffset };
   return { initMiniMap, loadAttentionGrid, saveAttentionGrid, addAttentionAt, renderMiniMapAttention, syncMinimapCaltopoFeatures, shared };
 }

@@ -43,7 +43,15 @@
       cloud: new S.Style({ stroke: new S.Stroke({ color: 'rgba(230,120,255,0.9)', width: 1.5, lineDash: [6, 3] }) })
     };
   }
-  let ST = null;
+  let ST = null, HIDE = null;
+  const vis = { fov: true, outlines: true };   // the minimap's Layers picker (minimap.js) turns these off
+  /** Show or hide the view footprint ('fov') or the terrain / point-cloud outlines ('outlines'). */
+  function show(kind, on) {
+    if (!(kind in vis)) return; vis[kind] = !!on;
+    if (!ST) return;
+    if (kind === 'fov' && fovFeature) fovFeature.setStyle(on ? ST.fov : HIDE);
+    if (kind === 'outlines') { patchFeatures.forEach(f => f.setStyle(on ? ST.patch : HIDE)); cloudFeatures.forEach(f => f.setStyle(on ? ST.cloud : HIDE)); }
+  }
 
   function rectRing(w, s, e, n) {
     const a = merc([0, 0], w, s), b = merc([0, 0], e, s), c = merc([0, 0], e, n), d = merc([0, 0], w, n);
@@ -53,10 +61,10 @@
   // ── attach ────────────────────────────────────────────────────────────────
   function attach(olMap) {
     if (map || !olMap || !window.ol) return;
-    map = olMap; ST = styles();
+    map = olMap; ST = styles(); HIDE = new ol.style.Style({});
     source = new ol.source.Vector();
     fovFeature = new ol.Feature({ geometry: new ol.geom.Polygon(quadCoords) });
-    fovFeature.setStyle(ST.fov); fovFeature.set('mmKind', 'fov');
+    fovFeature.setStyle(vis.fov ? ST.fov : HIDE); fovFeature.set('mmKind', 'fov');
     source.addFeature(fovFeature);
     layer = new ol.layer.Vector({ source });
     // under the labels and the camera dot (the last two layers)
@@ -151,7 +159,7 @@
       const p = tp._p; seen.add(p);
       if (!patchFeatures.has(p)) {
         const f = new ol.Feature({ geometry: new ol.geom.Polygon(rectRing(p.west, p.south, p.east, p.north)) });
-        f.setStyle(ST.patch); f.set('mmKind', 'patch'); f.set('labelText', 'Terrain patch' + (p.name ? ': ' + p.name : ''));
+        f.setStyle(vis.outlines ? ST.patch : HIDE); f.set('mmKind', 'patch'); f.set('labelText', 'Terrain patch' + (p.name ? ': ' + p.name : ''));
         source.addFeature(f); patchFeatures.set(p, f);
       }
       tp = tp._base;
@@ -171,7 +179,7 @@
         const c = [[bb.min.x, bb.min.y], [bb.max.x, bb.min.y], [bb.max.x, bb.max.y], [bb.min.x, bb.max.y]].map(q => merc([0, 0], ...conv.forward(q)));
         c.push(c[0].slice());
         const f = new ol.Feature({ geometry: new ol.geom.Polygon([c]) });
-        f.setStyle(ST.cloud); f.set('mmKind', 'cloud'); f.set('labelText', 'Point cloud' + (pc.name ? ': ' + pc.name : ''));
+        f.setStyle(vis.outlines ? ST.cloud : HIDE); f.set('mmKind', 'cloud'); f.set('labelText', 'Point cloud' + (pc.name ? ': ' + pc.name : ''));
         source.addFeature(f); cloudFeatures.set(pc, f);
       } catch (_) { cloudFeatures.set(pc, null); }   // no projection: don't try again every second
     }
@@ -213,6 +221,6 @@
   /** Force the next update to redo everything (tests, or after a big change). */
   function refresh() { lastFovAt = lastOutlineAt = -1e9; last.fill(NaN); }
 
-  window._minimapView = { attach, update, state, refresh };
+  window._minimapView = { attach, update, state, refresh, show };
   if (window._miniMapOl) attach(window._miniMapOl);
 })();

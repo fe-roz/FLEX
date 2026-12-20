@@ -60,11 +60,13 @@ function buildLayerCatalog() {
     // ── Base maps ──────────────────────────────────────────────────────────
     {
       name:  "Bing Maps Aerial",
+      base:  true,   // a base map (what is under everything), not an overlay: the On screen pill (on-screen.js)
       alpha: 1.0,
       createProvider: () => Cesium.createWorldImageryAsync()
     },
     {
       name:  "Bing Maps Road",
+      base:  true,   // a base map (what is under everything), not an overlay: the On screen pill (on-screen.js)
       alpha: 1.0,
       createProvider: () =>
         Cesium.createWorldImageryAsync({
@@ -73,6 +75,7 @@ function buildLayerCatalog() {
     },
     {
       name:  "ArcGIS World Street Maps",
+      base:  true,   // a base map (what is under everything), not an overlay: the On screen pill (on-screen.js)
       alpha: 1.0,
       createProvider: () =>
         Cesium.ArcGisMapServerImageryProvider.fromUrl(
@@ -81,11 +84,13 @@ function buildLayerCatalog() {
     },
     {
       name:  "OpenStreetMaps",
+      base:  true,   // a base map (what is under everything), not an overlay: the On screen pill (on-screen.js)
       alpha: 1.0,
       createProvider: () => new Cesium.OpenStreetMapImageryProvider()
     },
     {
       name:  "USGS Shaded Relief",
+      base:  true,   // a base map (what is under everything), not an overlay: the On screen pill (on-screen.js)
       alpha: 1.0,
       createProvider: () =>
         new Cesium.WebMapTileServiceImageryProvider({
