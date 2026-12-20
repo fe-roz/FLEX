@@ -1,6 +1,9 @@
 /**
  * api.js — Shared backend communication, URL helpers, workflow state, and logging utilities.
  *
+ * Today only the URL helpers are used (the LAN point-cloud catalog in cesium-datasources.js); the rest serves the
+ * parked LAN server panel (client/src/parked/lan-server/).
+ *
  * Extracted from flex.js so that future modules can import these without
  * depending on the monolithic file.
  */
@@ -12,6 +15,8 @@
 export function getBackendBaseUrl() {
   // This computer's own backend (Tokens.js, gitignored) wins over the shared default in settings.js.
   if (typeof window.FLEX_BACKEND_URL === "string" && window.FLEX_BACKEND_URL) return window.FLEX_BACKEND_URL.replace(/\/$/, "");
+  // The address typed under "Point clouds on a LAN server" (lidar-local.js), kept on this computer only.
+  try { const typed = localStorage.getItem("flex.lanServer"); if (typed) return typed.replace(/\/$/, ""); } catch (_) {}
   if (window.serverConfig && window.serverConfig.backend && window.serverConfig.backend.baseUrl) {
     return window.serverConfig.backend.baseUrl.replace(/\/$/, "");
   }

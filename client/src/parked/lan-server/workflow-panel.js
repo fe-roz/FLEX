@@ -1,3 +1,5 @@
+// PARKED (Dec 2026): not loaded by the page. Kept, unchanged, for the day a LAN server comes back; see README.md here.
+//
 // AOI drawing, the LAN-server connection, the processing queue and the workflow panel (Areas Of Interest,
 // process areas, download / integrity / EPT actions, queue manager). Moved out of flex.js (flex.js split, wave 4).
 // The workflow state object, the backend api and the log / status helpers live in api.js and come in as arguments.

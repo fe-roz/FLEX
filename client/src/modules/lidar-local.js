@@ -435,6 +435,26 @@
     ob.addEventListener('click', () => { if (w._entwineBtn) w._entwineBtn(); });
     b.appendChild(ob);
     try { if (w._entwineRender) w._entwineRender(); } catch (_) {}
+
+    // Point clouds a LiDAR server on the network serves (the old LAN server's catalog): its footprints on the map,
+    // "Add Point Cloud" on one loads it (flex.js window._lanPointClouds → cesium-datasources.js). The address is kept
+    // on this computer only (localStorage flex.lanServer; Tokens.js FLEX_BACKEND_URL wins).
+    b.appendChild(h('Point clouds on a LAN server', 'A LiDAR server on your network that lists the point clouds it serves'));
+    const lr = el('div', 'll-row'); const li = el('input', 'll-in'); li.id = 'll-lan'; li.type = 'text'; li.maxLength = 200; li.placeholder = 'http://<address>:8083'; li.setAttribute('aria-label', 'Address of the LAN server');
+    try { li.value = localStorage.getItem('flex.lanServer') || ''; } catch (_) {}
+    const lm = el('div', 'll-msg'); lm.id = 'll-lan-msg';
+    const lsay = (t, bad) => { lm.textContent = t; lm.classList.toggle('bad', !!bad); };
+    const lb = el('button', 'll-btn', 'Show on the map'); lb.type = 'button'; lb.id = 'll-lan-show';
+    lb.addEventListener('click', async () => {
+      const v = li.value.trim();
+      if (v && !/^https?:\/\/[^\s/]+/i.test(v)) { lsay('The address starts with http:// or https://', true); return; }
+      try { if (v) localStorage.setItem('flex.lanServer', v); else localStorage.removeItem('flex.lanServer'); } catch (_) {}
+      if (!w._lanPointClouds) { lsay('Not ready yet: try again in a moment.', true); return; }
+      lb.disabled = true; lsay('Asking ' + w._lanPointClouds.base() + ' for its point clouds…');
+      const r = await w._lanPointClouds.load(); lb.disabled = false;
+      lsay(r && r.ok ? (r.count ? `${r.count} point cloud${r.count === 1 ? '' : 's'} on the map (cyan): pick one and press Add Point Cloud.` : 'The server lists no point clouds.') : 'No answer from ' + w._lanPointClouds.base() + '. Is it on, and is the address right?', !(r && r.ok));
+    });
+    lr.append(li, lb); b.append(lr, lm);
     paintList(); paintFind(); paintServer();
   }
   function opened() {

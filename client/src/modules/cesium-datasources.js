@@ -79,15 +79,19 @@ promise
     window.alert(error);
   });
 
-function loadBackendCatalog() {
+// The point clouds a LiDAR server on the network lists (its /api/v1/catalog/ept_datasets.geojson): cyan footprints;
+// picking one offers "Add Point Cloud" (selection-monitor.js). Asked for by "Point clouds on a LAN server" in the
+// LiDAR pane (lidar-local.js, window._lanPointClouds); a second call replaces the first. → Promise<{ ok, count, error }>
+function loadBackendCatalog(opts) {
   const backendCatalogUrl = `${getBackendBaseUrl()}/api/v1/catalog/ept_datasets.geojson`;
   const backendCatalogPromise = Cesium.GeoJsonDataSource.load(backendCatalogUrl);
-  backendCatalogPromise
+  return backendCatalogPromise
     .then(function (dataSource) {
       dataSource.name = "Backend EPT Catalog";
+      if (lidarFootprintSources.backend) { try { cesiumViewer.dataSources.remove(lidarFootprintSources.backend, true); } catch (_) {} }
       cesiumViewer.dataSources.add(dataSource);
       lidarFootprintSources.backend = dataSource;
-      dataSource.show = !!viewModel.showlidar;
+      dataSource.show = !!(opts && opts.show) || !!viewModel.showlidar;
       const entities = dataSource.entities.values;
       for (let i = 0; i < entities.length; i++) {
         const entity = entities[i];
@@ -106,10 +110,11 @@ function loadBackendCatalog() {
         }
       }
       console.log(`Loaded backend EPT catalog with ${entities.length} feature(s).`);
-
+      return { ok: true, count: entities.length };
     })
     .catch(function (error) {
       console.warn("Failed to load backend EPT catalog:", error);
+      return { ok: false, count: 0, error: String((error && error.message) || error || 'no answer') };
     });
 }
 

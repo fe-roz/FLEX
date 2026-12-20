@@ -1,7 +1,7 @@
-// Node test for the pure parts of client/src/modules/workflow-panel.js (synthetic data only).
+// Node test for the pure parts of client/src/parked/lan-server/workflow-panel.js (synthetic data only).
 const path = require('path');
 const { isAoiGeometry, escapeHtml, formatDownloadStatus, formatIntegrityStatus, formatEptStatus } =
-  require(path.join(__dirname, '..', 'client', 'src', 'modules', 'workflow-panel.js'));
+  require(path.join(__dirname, '..', 'client', 'src', 'parked', 'lan-server', 'workflow-panel.js'));
 let pass = 0, fail = 0;
 function ok(label, cond, info) {
   if (cond) pass++; else { fail++; console.log('FAIL', label, info === undefined ? '' : JSON.stringify(info)); }

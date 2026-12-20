@@ -1,0 +1,92 @@
+<!-- The LAN server panel as it was in index.html (Dec 2026), parked: see README.md. -->
+<!-- 1. the workflow panel (in the map area) -->
+      <div id="workflow_panel">
+        <h3>LAN server: workflow</h3>
+        <div id="wf_selection_section" class="workflow_section">
+          <div><strong>Selected AOI:</strong> <span id="wf_selected_aoi">None</span></div>
+          <div><strong>Selected Process Area:</strong> <span id="wf_selected_process_area">None</span></div>
+        </div>
+        <div id="wf_aoi_create_section" class="workflow_section" style="display:none;">
+          <div class="workflow_row">
+            <input id="wf_aoi_name" type="text" placeholder="AOI name">
+          </div>
+          <div class="workflow_row">
+            <textarea id="wf_aoi_geojson" placeholder='GeoJSON Polygon, e.g. {"type":"Polygon","coordinates":[[...]]}'></textarea>
+          </div>
+          <div class="workflow_btn_row">
+            <button id="wf_create_aoi_btn">Create AOI</button>
+            <button id="wf_reload_aoi_btn">Reload AOIs</button>
+          </div>
+        </div>
+        <div id="wf_aoi_ops_section" class="workflow_section">
+          <div class="workflow_btn_row">
+            <button id="wf_create_process_areas_btn" disabled>Create / Update Process Areas</button>
+            <button id="wf_show_process_areas_btn" disabled>Show Process Areas</button>
+            <button id="wf_rename_aoi_btn" disabled>Rename AOI</button>
+            <button id="wf_delete_aoi_btn" disabled>Delete AOI</button>
+          </div>
+          <div id="wf_action_status" class="workflow_card">Idle</div>
+        </div>
+        <div id="wf_pa_ops_section" class="workflow_section">
+          <div class="workflow_btn_row">
+            <button id="wf_download_primary_btn" disabled>Start Download</button>
+            <button id="wf_download_toggle_btn" disabled>Pause Download</button>
+            <button id="wf_integrity_btn" disabled>Integrity Check</button>
+            <button id="wf_ept_build_btn" disabled>Process EPT</button>
+          </div>
+          <div id="wf_download_status" class="workflow_card">Download: n/a</div>
+          <div id="wf_integrity_status" class="workflow_card">Integrity: n/a</div>
+          <div id="wf_ept_status" class="workflow_card">EPT: n/a</div>
+        </div>
+        <div id="wf_activity_section" class="workflow_section">
+          <strong>Recent activity</strong>
+          <div id="workflow_log" class="workflow_card">No events yet.</div>
+        </div>
+      </div>
+
+<!-- 2. the LAN server section (was folded under Process step 3) -->
+            <!-- LAN server: a FLEX processing server on the network. Its tools (areas of interest, downloads, the queue)
+                 are only on the page while one is connected (workflow-panel.js). -->
+            <div class="lp-section" id="lan_section">
+              <div class="lp-section-header" onclick="window._lpToggle(this)">
+                <span class="lp-section-arrow">▸</span> LAN server
+              </div>
+              <div class="lp-section-body" id="serverCollapsible">
+                <div style="font-size:10px; color:rgba(255,255,255,0.4); margin-bottom:5px;">
+                  A FLEX processing server on your network that downloads LiDAR and builds point clouds. Nothing else in FLEX needs one.
+                </div>
+                <button id="top_server_status_btn" class="btn btn-sm btn-secondary" type="button" style="width:100%;">Connect to LAN Server</button>
+                <div id="server_connected_controls" style="display:none; margin-top:8px;">
+                  <div class="workflow_btn_row">
+                    <button id="top_toggle_aois_btn" class="btn btn-primary" type="button">Hide Areas Of Interest</button>
+                    <button id="top_draw_aoi_btn"    class="btn btn-primary" type="button">Draw AOI</button>
+                    <button id="top_upload_aoi_btn"  class="btn btn-primary" type="button">Upload AOIs</button>
+                    <button id="top_queue_manager_btn" class="btn btn-primary" type="button">Queue Manager</button>
+                  </div>
+                  <div id="top_draw_status">AOI draw mode inactive.</div>
+                  <div id="top_server_status_panel">
+                    <div><strong>Connection:</strong> <span id="sv_connection_status">Not connected</span></div>
+                    <div><strong>Tasks:</strong> <span id="sv_task_summary">—</span></div>
+                  </div>
+                  <button id="top_server_disconnect_btn" class="btn btn-secondary btn-sm" type="button">Disconnect</button>
+                </div>
+              </div>
+            </div>
+
+
+<!-- 3. the queue manager window -->
+      <div id="queue_manager_window">
+        <div id="queue_manager_header">
+          <strong>Queue Manager</strong>
+          <button id="qm_close_btn" type="button">Close</button>
+        </div>
+        <div id="queue_manager_controls">
+          <button id="qm_generate_btn" type="button">Generate Missing PAs</button>
+          <button id="qm_start_btn" type="button">Start Auto Queue</button>
+          <button id="qm_stop_btn" type="button">Stop Auto Queue</button>
+          <button id="qm_refresh_btn" type="button">Refresh</button>
+        </div>
+        <div id="qm_status">Queue not loaded.</div>
+        <div id="qm_generation_log">PA generation log: no runs yet.</div>
+        <div id="qm_table_container"></div>
+      </div>

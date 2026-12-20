@@ -3,17 +3,9 @@ import { meanSeaLevel } from 'https://esm.sh/egm96-universal@1.1.1';
 
 import "../Tokens.js";
 
-import {
-  getBackendBaseUrl,
-  toAbsoluteUrl,
-  workflowState,
-  backendApi,
-  setText,
-  appendWorkflowLog,
-  setWorkflowActionStatus,
-  setWorkflowBusy,
-  registerUpdateWorkflowButtons
-} from "./client/src/modules/api.js";
+// The address of a LiDAR server on the network, for its point-cloud catalog (api.js; the panel that used the rest of
+// api.js is parked in client/src/parked/lan-server/).
+import { getBackendBaseUrl, toAbsoluteUrl } from "./client/src/modules/api.js";
 
 import { viewModel, loadLayers, updateLayerList, LAYER_CATALOG, addCatalogLayer, removeCatalogLayer } from "./client/src/modules/layers.js";
 import { initializeContextMenu } from "./client/src/modules/context-menu.js";
@@ -37,8 +29,6 @@ import { levelFrame, planGroundGrid, pushFootLine, sampleGroundGrid, gridCovers,
 // A line icon (icons.js) in front of a label in HTML built here: `${_ic('pin')}Label`.
 const _ic = name => (window.icon ? window.icon(name, '1.15em', 'ico-l') : '');
 
-import { setupWorkflowPanel } from "./client/src/modules/workflow-panel.js";
-
 // Moved to client/src/modules/cesium-viewer.js: creates window.cesiumViewer (options, 90 degree FOV). The world
 // terrain call stays here as text: the browser tests rewrite it to a flat terrain.
 setupCesiumViewer({ Cesium, terrainProvider: await Cesium.createWorldTerrainAsync() });
@@ -48,16 +38,6 @@ const _savedSession = loadSession();
 if (_savedSession) restoreCamera(_savedSession, cesiumViewer);
 
 setupInfoBox({ cesiumViewer });   // cesium-viewer.js: drops the InfoBox iframe sandbox
-
-// Moved to client/src/modules/workflow-panel.js (wave 4): AOI drawing, server connection, queue, workflow panel.
-// Set up as soon as cesiumViewer exists (selection-monitor below and the Escape key reach into it);
-// loadBackendCatalog is set up later, hence the lazy wrapper.
-const { initWorkflowPanel, updateWorkflowButtons, stopAoiDrawMode, stopWorkflowPolling, refreshServerMonitor,
-        onWorkflowEntitySelected, hideProcessAreaLayer, updateWorkflowSelectionLabels, updateWorkflowPanelVisibility,
-        updateStatusCards } = setupWorkflowPanel({
-  Cesium, cesiumViewer, workflowState, backendApi, setText, appendWorkflowLog, setWorkflowActionStatus,
-  setWorkflowBusy, registerUpdateWorkflowButtons, loadBackendCatalog: (...a) => loadBackendCatalog(...a),
-});
 
 import { setupCesiumViewer, setupInfoBox, setupCesiumScene, setupCameraController, addPhotorealisticTileset,
          setupLayerActivation } from "./client/src/modules/cesium-viewer.js";
@@ -83,11 +63,7 @@ const { renderPoiList } = setupPoiList({ Cesium, cesiumViewer, downloadBlob });
 
 // Moved to client/src/modules/selection-monitor.js: the floating "Add Point Cloud" button and the
 // 100 ms watcher of the selected entity.
-setupSelectionMonitor({
-  cesiumViewer, workflowState, ic: _ic, onWorkflowEntitySelected, hideProcessAreaLayer, stopWorkflowPolling,
-  updateWorkflowSelectionLabels, updateWorkflowPanelVisibility, updateStatusCards, updateWorkflowButtons,
-  refreshServerMonitor,
-});
+setupSelectionMonitor({ cesiumViewer, ic: _ic });
 
 // Add fog at the distance so we don't see the other side of the world?
 // Make a way to toggle this map.
@@ -167,13 +143,15 @@ setupPotreeViewer({ Potree, flags });
 
 
 Cesium.Math.setRandomNumberSeed(0);
-// ── LiDAR footprints, backend catalog, OpenTopography, Data Files ─────────────
+// ── LiDAR footprints, a LAN server's point-cloud catalog, OpenTopography, Data Files ─────────────
 // Moved to client/src/modules/cesium-datasources.js (setupCesiumDatasources).
 import { setupCesiumDatasources } from "./client/src/modules/cesium-datasources.js";
 const { setLidarFootprintsVisible, setOtFootprintsVisible, loadBackendCatalog, _otHandleClick,
         loadedDataFiles, renderDataFileList, addDataFile, removeDataFile } = setupCesiumDatasources({
   Cesium, cesiumViewer, viewModel, ProxyUrlGenerator, getBackendBaseUrl, toAbsoluteUrl, notifyDataFilesChanged,
 });
+// "Point clouds on a LAN server" (lidar-local.js): the server's catalog on the map, its clouds added from there.
+window._lanPointClouds = { base: getBackendBaseUrl, load: () => loadBackendCatalog({ show: true }) };
 
 
 
@@ -278,14 +256,7 @@ setupSessionRestore({
 window.addEventListener("beforeunload", () => {
   saveSession();
   saveAttentionGrid(true);
-  stopWorkflowPolling();
-  if (workflowState.serverMonitorTimer) {
-    clearInterval(workflowState.serverMonitorTimer);
-    workflowState.serverMonitorTimer = null;
-  }
-  stopAoiDrawMode("AOI draw mode ended.");
 });
-initWorkflowPanel();
 
 // Moved to client/src/modules/update-checker.js (window._checkForUpdates).
 setupUpdateChecker();
@@ -489,12 +460,11 @@ const interactionState = {
   get miniMapMap() { return miniMapMap; },
 };
 const { handler, spaceMouse: _spaceMouse, getFlyMultiplier } = setupCesiumInteractions({
-  Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer, workflowState,
+  Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer,
   state: interactionState,
   initSpaceMouse, sampleHeightAboveGround: (...a) => sampleHeightAboveGround(...a),
   otHandleClick: (...a) => _otHandleClick(...a),
   globeGroundNow: (...a) => _globeGroundNow(...a),
-  stopAoiDrawMode: (...a) => stopAoiDrawMode(...a),
   renderPcList: (...a) => renderPcList(...a),
   renderPoiList: (...a) => renderPoiList(...a),
   cycleCompassStyle: (...a) => cycleCompassStyle(...a),

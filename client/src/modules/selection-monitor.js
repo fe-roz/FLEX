@@ -1,14 +1,11 @@
 // The floating "Add Point Cloud" button and the 100 ms watcher of the selected
-// entity (workflow selection / deselection). Moved out of flex.js unchanged
-// (flex.js split, wave 2; see client/src/README.md).
+// entity (a footprint of a LAN server's point-cloud catalog has the cloud's link). Moved out of flex.js (flex.js split,
+// wave 2; see client/src/README.md); the LAN server panel's area-of-interest selection is parked with that panel
+// (client/src/parked/lan-server/, Dec 2026).
 //
-// Setup: setupSelectionMonitor({ cesiumViewer, workflowState, ic, onWorkflowEntitySelected, hideProcessAreaLayer,
-//   stopWorkflowPolling, updateWorkflowSelectionLabels, updateWorkflowPanelVisibility, updateStatusCards,
-//   updateWorkflowButtons, refreshServerMonitor })
+// Setup: setupSelectionMonitor({ cesiumViewer, ic })
 
-export function setupSelectionMonitor({ cesiumViewer, workflowState, ic: _ic, onWorkflowEntitySelected, hideProcessAreaLayer,
-    stopWorkflowPolling, updateWorkflowSelectionLabels, updateWorkflowPanelVisibility, updateStatusCards,
-    updateWorkflowButtons, refreshServerMonitor }) {
+export function setupSelectionMonitor({ cesiumViewer, ic: _ic }) {
   // Add a floating action button that appears when an entity is selected
   let floatingButton = null;
 
@@ -65,9 +62,6 @@ export function setupSelectionMonitor({ cesiumViewer, workflowState, ic: _ic, on
   let lastSelectedEntity = null;
 
   setInterval(() => {
-    if (workflowState.drawModeActive) {
-      return;
-    }
     const currentEntity = cesiumViewer.selectedEntity;
   
     // Entity selection changed
@@ -76,31 +70,8 @@ export function setupSelectionMonitor({ cesiumViewer, workflowState, ic: _ic, on
       // outlines); it shows in the details panel (inspector.js).
       const pcUrl = currentEntity && currentEntity.properties && currentEntity.properties._url && currentEntity.properties._url._value;
       if (currentEntity && pcUrl) showFloatingButton(); else hideFloatingButton();
-      if (currentEntity && !lastSelectedEntity) {
-        // Entity was selected
-        console.log('Entity selected:', currentEntity.id);
-        onWorkflowEntitySelected(currentEntity);
-      } else if (currentEntity && lastSelectedEntity) {
-        onWorkflowEntitySelected(currentEntity);
-      } else if (!currentEntity && lastSelectedEntity) {
-        // Entity was deselected
-        console.log('Entity deselected');
-        hideFloatingButton();
-        workflowState.selectedAoiId = null;
-        workflowState.selectedAoiName = null;
-        workflowState.selectedProcessAreaId = null;
-        workflowState.selectedProcessAreaName = null;
-        hideProcessAreaLayer();
-        workflowState.latestDownloadStatus = null;
-        workflowState.latestIntegrityStatus = null;
-        workflowState.latestEptStatus = null;
-        stopWorkflowPolling();
-        updateWorkflowSelectionLabels();
-        updateWorkflowPanelVisibility();
-        updateStatusCards();
-        updateWorkflowButtons();
-        refreshServerMonitor().catch(() => {});
-      }
+      if (currentEntity && !lastSelectedEntity) console.log('Entity selected:', currentEntity.id);
+      else if (!currentEntity && lastSelectedEntity) { console.log('Entity deselected'); hideFloatingButton(); }
       lastSelectedEntity = currentEntity;
     }
   }, 100);
