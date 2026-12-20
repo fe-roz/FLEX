@@ -62,12 +62,8 @@ switch (keyCode) {
     return "route";
   case "B".charCodeAt(0):
     return "routePoint";
-  case "K".charCodeAt(0):
-    return "downloadPoints";
   case "H".charCodeAt(0):
     return "hideCesium";
-  case "P".charCodeAt(0):
-    return "displayPC";
   case "I".charCodeAt(0):
     return "displayCave";
   case "O".charCodeAt(0):
@@ -84,7 +80,7 @@ switch (keyCode) {
 
 // Keys that toggle on key-down: key-up leaves their flag alone.
 const LATCHED_FLAGS = new Set(["Fly", "TouchFly", "hideCesium", "showlidar", "removePC", "toggleOther",
-  "toggleGround", "toggleVeg", "toggleLowNoise", "toggleAll", "displayPC", "displayCave", "showOpenTopo",
+  "toggleGround", "toggleVeg", "toggleLowNoise", "toggleAll", "displayCave", "showOpenTopo",
   "cycleCompassStyle", "measureDepth", "toggleMiniMap"]);
 export const isLatchedFlag = name => LATCHED_FLAGS.has(name);
 
@@ -430,8 +426,6 @@ function (e) {
       cesiumViewer.scene.globe.show = !flags[flagName];
       cesiumViewer.scene.skyAtmosphere.show = !flags[flagName];
       // cesiumViewer.scene.skyBox.show = !flags[flagName];
-    }else if (flagName == "displayPC" ){ // Toggle Flags
-      flags[flagName] = !flags[flagName];
     }else if (flagName == "displayCave" ){ // Toggle Flags
       flags[flagName] = !flags[flagName];
     }else if (flagName == "showOpenTopo" ){ // Toggle Flags
@@ -558,16 +552,6 @@ function (e) {
         });
         console.log(cesiumViewer.entities);
       }
-    }else if (flagName == "downloadPoints"){ // download all points added
-      Cesium.exportKml({
-        entities: cesiumViewer.entities,
-        kmz: true,
-        // modelCallback: modelCallback,
-      }).then(function (result) {
-          downloadBlob("TestExport.kmz", result.kmz);
-        })
-        .catch(console.error);
-      // flags[flagName] = !flags[flagName];
     }else{
       flags[flagName] = true;
     }

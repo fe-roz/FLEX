@@ -263,16 +263,8 @@
     if (host) host.hidden = !on;
     if (on) hideOld();
   }
-  /** veg-panel's own Area / LiDAR / Detail / Build and Keep rows; lidar-derive's Area and Point cloud sections and its button. */
+  /** lidar-derive's Area and Point cloud sections and its button (veg-panel has no build rows of its own since Dec 2026). */
   function hideOld() {
-    const pk = $('vg-picker');
-    if (pk) {
-      let e = pk.previousElementSibling;                                           // the "Area" heading
-      while (e && e.id !== 'vg-bar') { e.classList.add('areas-old'); e = e.nextElementSibling; }
-      const note = $('vg-body') && $('vg-body').querySelector('.vg-note');
-      if (note && !note.dataset.areas) { note.dataset.areas = '1'; note.textContent = 'The look of the vegetation shown on the map (made in Tools to run in this area, above).'; }
-      const kb = $('vg-keep'); if (kb && kb.parentElement) { kb.parentElement.classList.add('areas-old'); if (kb.parentElement.previousElementSibling) kb.parentElement.previousElementSibling.classList.add('areas-old'); }
-    }
     doc.querySelectorAll('[data-areas-old]').forEach(e => e.classList.add('areas-old'));
   }
 

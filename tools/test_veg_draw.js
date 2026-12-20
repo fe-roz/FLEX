@@ -1,6 +1,6 @@
-// veg-draw.js, the pure parts: parsing shapes.bin (version 1 and 2) / shell.bin / ground.bin, crown outlines, the batched
+// veg-draw.js, the pure parts: parsing shapes.bin (version 1 and 2) / ground.bin, crown outlines, the batched
 // crown mesh (counts by size, near and far levels, blocks, winding, heights, measured radii, variation), brush under
-// crowns, the ranges drawn per frame, the shell mesh, the terrain-difference grid and its bilinear interpolation, settings clamp.
+// crowns, the ranges drawn per frame, the terrain-difference grid and its bilinear interpolation, settings clamp.
 // Made-up data only (tools/veg_fixture.js). Run: node tools/test_veg_draw.js
 'use strict';
 const path = require('path');
@@ -225,27 +225,19 @@ const veg = F.veg;
   ok('ranges: tiles out of view are not drawn', M.pickRanges(Bm, [0, 0, z], () => false, 1).near.length === 0);
 }
 
-// ── the shell mesh ──
-{
-  const sh = M.parseShell(F.shell, veg.shell.vertices, veg.shell.triangles);
-  const m = M.buildShell(sh, { shift: () => -1000, h0: 0, curvature: false });
-  ok('shell mesh: same counts', m.vertices === sh.V && m.triangles === sh.T);
-  ok('shell mesh: z shifted, hag kept (cm), shell flag', near(m.pos[2], sh.v[2] - 1000, 1e-3) && near(m.aux[0] / 100, sh.v[3], 0.006) && m.meta[3] === 255);
-  ok('shell mesh: normals set', Math.hypot(m.nrm[0], m.nrm[1], m.nrm[2]) > 110);
-}
-
 // ── settings ──
 {
   const d = M.clampSettings({});
   ok('settings: defaults', d.look === 'shapes' && near(d.opacity, 0.35) && d.tint === 'height' && d.onTerrain === true && d.trees && d.brush);
-  const s = M.clampSettings({ look: 'shell', opacity: 3, edge: -1, fill: '0.4', minHeight: 1e6, trees: 0, tint: 'plain', colourLow: '#ABCDEF', colourHigh: 'green', bogus: 1 });
-  ok('settings: clamped', s.look === 'shell' && s.opacity === 1 && s.edge === 0 && near(s.fill, 0.4) && s.minHeight === 200 && s.trees === false && s.tint === 'plain');
+  const s = M.clampSettings({ look: 'off', opacity: 3, edge: -1, fill: '0.4', minHeight: 1e6, trees: 0, tint: 'plain', colourLow: '#ABCDEF', colourHigh: 'green', bogus: 1 });
+  ok('settings: clamped', s.look === 'off' && s.opacity === 1 && s.edge === 0 && near(s.fill, 0.4) && s.minHeight === 200 && s.trees === false && s.tint === 'plain');
   ok('settings: colours only as #rrggbb', s.colourLow === '#abcdef' && s.colourHigh === M.DEFAULTS.colourHigh);
   ok('settings: unknown fields dropped', !('bogus' in s));
   ok('settings: lod 1 by default, 0.25..4', d.lod === 1 && M.clampSettings({ lod: 9 }).lod === 4 && M.clampSettings({ lod: 0 }).lod === 0.25);
   const k = M.clampSettings({ look: 'nope', opacity: 'x', minHeight: NaN }, s);
-  ok('settings: bad values keep the previous', k.look === 'shell' && k.opacity === 1 && k.minHeight === 200);
-  ok('settings: all four looks', ['shapes', 'shell', 'both', 'off'].every(l => M.clampSettings({ look: l }).look === l));
+  ok('settings: bad values keep the previous', k.look === 'off' && k.opacity === 1 && k.minHeight === 200);
+  ok('settings: the two looks', ['shapes', 'off'].every(l => M.clampSettings({ look: l }).look === l));
+  ok('settings: a Canopy cloud look saved earlier becomes Tree shapes', ['shell', 'both'].every(l => M.clampSettings({ look: l }).look === 'shapes'));
   ok('hexRgb', M.hexRgb('#ff8000').map(x => Math.round(x * 255)).join() === '255,128,0');
 }
 

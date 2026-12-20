@@ -4,8 +4,10 @@
 // user_files/mine/, so it gets the same logs, history and stored files.
 //
 // The Caves panel's Recent list (/api/recents, /api/plt-cache) reads and
-// writes My data once it exists; until then it uses recents.json and
-// plt_cache/ as before. Migrate with tools/migrate_my_data.js.
+// writes My data. server.js moves recents.json and plt_cache/ in when it
+// starts on a computer that has no My data yet (copies only); the old
+// fallback that read those files went in Dec 2026. tools/migrate_my_data.js
+// does the same move by hand (with a dry run).
 //
 //   cavefile.set { file, h, ext:'plt', place, display, lastUsed, removed }   a cave (removed = forgotten)
 //   group.set    { group, name, kind:'caveset', caves, savedAt, removed }    a saved cave set

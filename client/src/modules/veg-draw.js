@@ -1,7 +1,9 @@
-// veg-draw.js — draws a vegetation-shapes result (veg_shapes.py: veg.json + shapes.bin / shell.bin / ground.bin, see the
+// veg-draw.js — draws a vegetation-shapes result (veg_shapes.py: veg.json + shapes.bin / ground.bin, see the
 // vegetation contract) on the Cesium globe, green and mostly see-through, and exposes window._vegDraw.
+// (The second look, "Canopy cloud" (shell.bin), was dropped in December 2026: older results that still carry a
+// shell.bin draw their tree shapes and ignore it.)
 //
-// Two looks to compare:
+// The look:
 //   shapes  one crown per tree, a surface of revolution through the outline the job measured from the tree's own returns
 //           (shapes.bin version 2: radius at 10/35/60/85 % of the crown; version 1: an outline by kind; kind 3, tall
 //           brush, is drawn as a dome), closed by a
@@ -9,7 +11,6 @@
 //           little per-shape variation (turn, slight oval, lumps) from a hash of the position, kept small enough that
 //           the measured outline shows. Two levels of detail in that mesh (see "Level of detail" below): near shapes
 //           20-80 triangles by size, far shapes 12, switched per shape by distance with a dissolve.
-//   shell   the job's blobby skin around the vegetation points (shell.bin), as it is.
 //
 // How it is drawn (custom DrawCommands through one primitive in scene.primitives):
 //   1. pre-pass   (Cesium OPAQUE pass, into FLEX's own target, not the scene) every visible mesh writes the distance
@@ -26,18 +27,18 @@
 //   The behind pass is drawn for near shapes only. Per frame the CPU picks index ranges by tile and size class (frustum
 //   and distance), so a frame is a handful of draw calls per pass.
 //   All sliders are uniforms (no rebuild); minHeight / trees / brush are tested per shape in the vertex shader
-//   (the shape collapses) and per fragment for the shell (its hag). Not pickable (clicks go to the ground).
+//   (the shape collapses). Not pickable (clicks go to the ground).
 //   Positions are local east-north-up metres (float32) around veg.json's origin, placed with the ENU frame as the
 //   command's modelMatrix: czm_modelView is built in doubles on the CPU, so there is no jitter far from (0,0,0).
 //
 // Heights. onTerrain (default): the terrain shown is sampled once on a coarse grid over the bbox (<= 64 x 64, through
 //   window._groundH.measureMany when present, else sampleTerrainMostDetailed), ground.bin is subtracted (bilinear),
-//   and every shape (at its centre) / shell vertex is moved by the interpolated difference; rebuilt on
+//   and every shape (at its centre) is moved by the interpolated difference; rebuilt on
 //   'flex-terrain-changed' or a new terrain provider. Off: the file's heights plus FLEX's point-cloud datum shift
 //   (window._pcDatumDz at the origin, else 0). The tangent plane's drop with distance (x^2+y^2)/2R is taken off too.
 //
-// window._vegDraw = { load(baseUrl), loadData({veg, shapes, shell, ground}), set(opts), get(), stats(), clear(), flyTo(),
-//   loaded(), bench(frames) }   — set(): look shapes|shell|both|off, opacity, edge, fill, minHeight, trees, brush,
+// window._vegDraw = { load(baseUrl), loadData({veg, shapes, ground}), set(opts), get(), stats(), clear(), flyTo(),
+//   loaded(), bench(frames) }   — set(): look shapes|off, opacity, edge, fill, minHeight, trees, brush,
 //   tint height|plain, colourLow, colourHigh, brushColour, onTerrain, behind (0..1, rims behind the nearest layer),
 //   lod (0.25..4, where shapes turn into their far form, x the default distances).
 //   Settings in localStorage flex.veg.settings. Event 'flex-veg-changed' { loaded } after load / clear.
@@ -51,7 +52,7 @@
     look: 'shapes', opacity: 0.35, edge: 0.6, fill: 0.5, minHeight: 0, trees: true, brush: true,
     tint: 'height', colourLow: '#1a5e28', colourHigh: '#a9d65e', brushColour: '#6f8530', onTerrain: true, behind: 0.3, lod: 1,
   };
-  const LOOKS = ['shapes', 'shell', 'both', 'off'], TINTS = ['height', 'plain'];
+  const LOOKS = ['shapes', 'off'], TINTS = ['height', 'plain'];
   const HEX = /^#[0-9a-f]{6}$/i;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const num = (v, d) => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && isFinite(n) ? n : d; };
@@ -61,6 +62,7 @@
     const b = Object.assign({}, DEFAULTS, base || {}), s = Object.assign({}, b);
     o = o || {};
     if (LOOKS.includes(o.look)) s.look = o.look;
+    else if (o.look === 'shell' || o.look === 'both') s.look = 'shapes';    // a setting saved before Canopy cloud went
     if (TINTS.includes(o.tint)) s.tint = o.tint;
     for (const k of ['opacity', 'edge', 'fill', 'behind']) if (k in o) s[k] = clamp(num(o[k], b[k]), 0, 1);
     if ('minHeight' in o) s.minHeight = clamp(num(o.minHeight, b.minHeight), 0, 200);
@@ -82,15 +84,6 @@
     const have = Math.floor(buf.byteLength / bytes);
     const n = Math.max(0, Math.min(have, count == null ? have : count | 0));
     return { rec: new Float32Array(buf, 0, n * stride), n, stride };
-  }
-  /** shell.bin -> { v: Float32Array (V x 4: x, y, z, hag), t: Uint32Array (T x 3) }; throws on a short file or a bad index. */
-  function parseShell(buf, V, T) {
-    buf = asAB(buf);
-    if (!buf || !V || !T) return { v: new Float32Array(0), t: new Uint32Array(0), V: 0, T: 0 };
-    if (buf.byteLength < V * 16 + T * 12) throw new Error('shell.bin is shorter than ' + V + ' vertices + ' + T + ' triangles');
-    const v = new Float32Array(buf, 0, V * 4), t = new Uint32Array(buf, V * 16, T * 3);
-    for (let i = 0; i < t.length; i++) if (t[i] >= V) throw new Error('shell.bin: triangle corner ' + t[i] + ' >= ' + V);
-    return { v, t, V, T };
   }
   /** ground.bin -> Float32Array ny x nx (row 0 = south); null when missing or short. */
   function parseGround(buf, nx, ny) {
@@ -437,24 +430,6 @@
     return out;
   }
 
-  /** The "shell" look as one mesh (same layout as buildShapes; aux = hag, hag; meta.w = 255 marks the shell). */
-  function buildShell(sh, opts) {
-    opts = opts || {};
-    const shift = opts.shift || (() => 0), h0 = opts.h0 || 0, curv = opts.curvature !== false;
-    const m = newMesh(sh.V, sh.T);
-    for (let i = 0; i < sh.V; i++) {
-      const x = sh.v[i * 4], y = sh.v[i * 4 + 1], z = sh.v[i * 4 + 2], hag = sh.v[i * 4 + 3];
-      const hz = z + shift(x, y) - h0 - (curv ? (x * x + y * y) / (2 * EARTH_R) : 0);
-      m.pos[i * 3] = x; m.pos[i * 3 + 1] = y; m.pos[i * 3 + 2] = hz;
-      m.aux[i * 2] = cm(hag); m.aux[i * 2 + 1] = cm(hag);
-      m.meta[i * 4] = 0; m.meta[i * 4 + 1] = 255; m.meta[i * 4 + 2] = 128; m.meta[i * 4 + 3] = 255;
-      boxAdd(m, x, y, hz);
-    }
-    m.idx.set(sh.t);
-    normalsFor(m, 0, sh.V, 0, sh.T);
-    return m;
-  }
-
   /** The height the tint reaches its top colour at: the 95th percentile of the tree heights (one 60 m giant does not
    *  leave the rest of the forest dark), else stats.max_height, else 20 m. */
   function tintTop(rec, n, veg, stride) {
@@ -465,8 +440,8 @@
     return Number(veg && veg.stats && veg.stats.max_height) || 20;
   }
 
-  const pure = { tintTop, DEFAULTS, LOOKS, PROFILE_T, KIND_OUTLINE, CAP_MIN, SIZE_R, SEG, SWITCH_M, RINGS, EARTH_R, clampSettings, hexRgb, parseShapes, parseShell, parseGround, bilinear,
-    terrainGridSpec, makeShift, hash01, outlineOf, outlineFn, sizeClass, ringsFor, shapeCounts, tileGrid, brushCaps, buildShapes, pickRanges, buildShell, VERTEX_BYTES };
+  const pure = { tintTop, DEFAULTS, LOOKS, PROFILE_T, KIND_OUTLINE, CAP_MIN, SIZE_R, SEG, SWITCH_M, RINGS, EARTH_R, clampSettings, hexRgb, parseShapes, parseGround, bilinear,
+    terrainGridSpec, makeShift, hash01, outlineOf, outlineFn, sizeClass, ringsFor, shapeCounts, tileGrid, brushCaps, buildShapes, pickRanges, VERTEX_BYTES };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (typeof window === 'undefined') return;
 
@@ -492,15 +467,14 @@ out float v_fade;
 out float v_lodm;
 out vec3 v_lp;
 void main() {
-  bool shell = meta.w > 0.9;
   bool brushy = meta.x > 0.75;
   float hTop = aux.y * 655.35;
-  bool hide = !shell && (hTop < u_minH || (brushy && u_brush < 0.5) || (!brushy && u_trees < 0.5));
+  bool hide = (hTop < u_minH || (brushy && u_brush < 0.5) || (!brushy && u_trees < 0.5));
   // level of detail, per shape: its middle's distance against its switch distance; near shapes go at the band's far
   // end, far ones before its near end, and inside the band both are drawn and dissolve into each other (fragment shader)
-  float lodm = shell ? 0.0 : (meta.w > 0.3 ? 2.0 : 1.0);
+  float lodm = meta.w > 0.3 ? 2.0 : 1.0;
   float f = 0.0;
-  if (!shell) {
+  {
     float c = mod(floor(meta.w * 255.0 + 0.5), 128.0);
     float sw = (c < 0.5 ? ${SWITCH_M[0].toFixed(1)} : c < 1.5 ? ${SWITCH_M[1].toFixed(1)} : c < 2.5 ? ${SWITCH_M[2].toFixed(1)} : ${SWITCH_M[3].toFixed(1)}) * u_lod;
     float d = length((czm_modelView * vec4(position + ctr.xyz * 0.01, 1.0)).xyz);
@@ -530,16 +504,10 @@ in vec3 v_lp;
 uniform float u_minH;
 uniform float u_trees;
 uniform float u_brush;
-uniform float u_brushTop;
-// true when this fragment is hidden: behind the terrain (the globe's depth), a shell part filtered out by height, or
+// true when this fragment is hidden: behind the terrain (the globe's depth), or
 // the share of a shape that has dissolved into its other level of detail (a fixed screen pattern, the same in every pass)
 bool vegHidden() {
-  if (v_meta.w > 0.9) {
-    if (v_hag < u_minH) return true;
-    bool brushy = v_hag < u_brushTop;
-    if (brushy && u_brush < 0.5) return true;
-    if (!brushy && u_trees < 0.5) return true;
-  } else if (v_fade > 0.0 && v_fade < 1.0) {
+  if (v_fade > 0.0 && v_fade < 1.0) {
     float dn = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
     if (v_lodm > 1.5 ? dn >= v_fade : dn < v_fade) return true;
   }
@@ -548,7 +516,7 @@ bool vegHidden() {
     vec4 e = czm_windowToEyeCoordinates(gl_FragCoord.xy, d);
     float gz = e.z / e.w;
     // brush is low: the terrain shown is often a metre or two off the LiDAR ground on rough slopes, so it gets more slack
-    float slack = (v_meta.w < 0.9 && v_meta.x > 0.75) ? 1.5 : 0.3;
+    float slack = v_meta.x > 0.75 ? 1.5 : 0.3;
     if (v_pEC.z < gz - (slack + 0.002 * abs(gz))) return true;
   }
   return false;
@@ -601,8 +569,7 @@ void main() {
   rim *= mix(1.0, 0.35, far);
   vec3 up = normalize(czm_normal * vec3(0.0, 0.0, 1.0));
   vec3 L = normalize(czm_normal * vec3(-0.45, 0.55, 0.7));
-  bool shell = v_meta.w > 0.9;
-  bool brushy = shell ? v_hag < u_brushTop : v_meta.x > 0.75;
+  bool brushy = v_meta.x > 0.75;
   float t = clamp(v_hag / max(u_hMax, 1.0), 0.0, 1.0);
   vec3 base = brushy ? u_cBrush : (u_tint > 0.5 ? mix(u_cLow, u_cHigh, smoothstep(0.0, 1.0, t)) : mix(u_cLow, u_cHigh, 0.45));
   base *= 0.88 + 0.24 * v_meta.z;
@@ -612,9 +579,9 @@ void main() {
   float topF = smoothstep(0.35, 0.95, nup);
   float dens = 0.55 + 0.45 * v_meta.y;
   float leaf = 1.0;
-  if (!shell && mpp < 0.12) leaf = mix(0.8 + 0.4 * (0.65 * vnoise(v_lp * 1.4) + 0.35 * vnoise(v_lp * 3.7)), 1.0, smoothstep(0.03, 0.12, mpp));
+  if (mpp < 0.12) leaf = mix(0.8 + 0.4 * (0.65 * vnoise(v_lp * 1.4) + 0.35 * vnoise(v_lp * 3.7)), 1.0, smoothstep(0.03, 0.12, mpp));
   float a;
-  if (brushy && !shell) {
+  if (brushy) {
     // brush: more solid than crowns, lumps lit harder with a lighter top, darker at the foot (it sits on the ground)
     // and a darker rim: scrub reads as low solid clumps, crowns as light shells
     float foot = 1.0 - smoothstep(0.0, 0.8, v_hag);
@@ -648,7 +615,7 @@ void main() {
   const lget = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
   const lset = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
   let S = clampSettings((() => { try { return JSON.parse(lget(KEY) || '{}'); } catch (_) { return {}; } })());
-  let D = null;            // the loaded result: { veg, sh, shell, ground, gspec, bytes, shift, h0, meshes: { shapes, shell }, gen }
+  let D = null;            // the loaded result: { veg, sh, ground, gspec, bytes, shift, h0, meshes: { shapes }, gen }
   let prim = null, gen = 0, lastDrawMs = null;
   const V = () => window.cesiumViewer;
   const Ces = () => window.Cesium;
@@ -666,7 +633,7 @@ void main() {
   // but vanishes. The overlay pass sees the finished ground and still has the globe's depth, so the hill test works.
   function makePrimitive() {
     const C = Ces();
-    const gpu = { shapes: null, shell: null };           // { va, sphere, triangles, blocks?, tileSpheres?, inv? }
+    const gpu = { shapes: null };           // { va, sphere, triangles, blocks?, tileSpheres?, inv? }
     let progPre = null, progCol = null, progColLog = null, rsPre = null, rsCol = null, destroyed = false;
     let fbo = null, nearTex = null, fboW = 0, fboH = 0, clearCmd = null;
     const ATTR = { position: 0, normal: 1, aux: 2, meta: 3, ctr: 4 };
@@ -674,7 +641,7 @@ void main() {
     const setRgb = (c, h) => { const a = hexRgb(h); c.x = a[0]; c.y = a[1]; c.z = a[2]; return c; };
     const common = {
       u_minH: () => S.minHeight, u_trees: () => (S.trees ? 1 : 0), u_brush: () => (S.brush ? 1 : 0),
-      u_brushTop: () => (D && D.brushTop) || 2, u_overlay: () => 0, u_lod: () => S.lod,
+      u_overlay: () => 0, u_lod: () => S.lod,
     };
     const colMap = mode => Object.assign({}, common, {
       u_overlay: () => 1, u_near: () => nearTex,
@@ -702,7 +669,7 @@ void main() {
       fbo = new C.Framebuffer({ context, colorTextures: [nearTex], depthRenderbuffer, destroyAttachments: true });
       fboW = w; fboH = h;
       clearCmd = new C.ClearCommand({ color: new C.Color(1, 1, 1, 1), depth: 1, framebuffer: fbo, renderState: C.RenderState.fromCache() });
-      for (const k of ['shapes', 'shell']) if (gpu[k]) for (const c of gpu[k].pool.pre) c.framebuffer = fbo;
+      for (const k of ['shapes']) if (gpu[k]) for (const c of gpu[k].pool.pre) c.framebuffer = fbo;
     }
     function upload(context, mesh, modelMatrix) {
       const vb = (a, n, type, norm) => ({ vertexBuffer: C.Buffer.createVertexBuffer({ context, typedArray: a, usage: C.BufferUsage.STATIC_DRAW }), componentsPerAttribute: n, componentDatatype: type, normalize: !!norm });
@@ -739,7 +706,7 @@ void main() {
     const camLocal = new C.Cartesian3();
     const api = {
       show: true,
-      pending: null,              // { modelMatrix, shapes: mesh|null, shell: mesh|null } waiting for a context
+      pending: null,              // { modelMatrix, shapes: mesh|null } waiting for a context
       frames: 0,
       drawn: 0,                   // triangles handed to the GPU in the last frame (colour pass; collapsed shapes included)
       passTris: 0,                // the same over all three passes
@@ -751,14 +718,12 @@ void main() {
         ensure(context);
         if (this.pending) {
           const p = this.pending; this.pending = null;
-          free('shapes'); free('shell');
+          free('shapes');
           ensureTarget(context);
           if (p.shapes) gpu.shapes = upload(context, p.shapes, p.modelMatrix);
-          if (p.shell) gpu.shell = upload(context, p.shell, p.modelMatrix);
         }
         const on = [];
-        if ((S.look === 'shapes' || S.look === 'both') && gpu.shapes) on.push(gpu.shapes);
-        if ((S.look === 'shell' || S.look === 'both') && gpu.shell) on.push(gpu.shell);
+        if (S.look === 'shapes' && gpu.shapes) on.push(gpu.shapes);
         const cv = frameState.cullingVolume;
         const vis = on.filter(g => !cv || cv.computeVisibility(g.sphere) !== C.Intersect.OUTSIDE);
         this.drawn = 0; this.ranges = 0; this.passTris = 0;
@@ -794,11 +759,11 @@ void main() {
       },
       uploaded: k => !!gpu[k],
       triangles: k => (gpu[k] ? gpu[k].triangles : 0),
-      sphere: () => (gpu.shapes || gpu.shell || {}).sphere,
-      release() { free('shapes'); free('shell'); this.pending = null; },
+      sphere: () => (gpu.shapes || {}).sphere,
+      release() { free('shapes'); this.pending = null; },
       isDestroyed: () => destroyed,
       destroy() {
-        free('shapes'); free('shell');
+        free('shapes');
         if (progPre) { progPre.destroy(); progCol.destroy(); progColLog.destroy(); }
         if (fbo) fbo.destroy();
         destroyed = true; return undefined;
@@ -859,13 +824,12 @@ void main() {
     const t0 = performance.now();
     const meshes = {
       shapes: D.sh.n ? buildShapes(D.sh.rec, D.sh.n, { shift: shift.at, h0, stride: D.sh.stride, groundAt: D.ground ? (x, y) => bilinear(D.ground, D.gspec.nx, D.gspec.ny, D.gspec.x0, D.gspec.y0, D.gspec.cell, D.gspec.cell, x, y) : null }) : null,
-      shell: D.shell.T ? buildShell(D.shell, { shift: shift.at, h0 }) : null,
     };
     D.buildMs = performance.now() - t0;
     D.meshes = meshes;
     D.modelMatrix = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(o.lon, o.lat, h0));
     if (!prim || prim.isDestroyed()) { prim = makePrimitive(); v.scene.primitives.add(prim); }
-    prim.pending = { modelMatrix: D.modelMatrix, shapes: meshes.shapes, shell: meshes.shell };
+    prim.pending = { modelMatrix: D.modelMatrix, shapes: meshes.shapes };
     redraw();
   }
 
@@ -878,14 +842,13 @@ void main() {
       const rec = veg.shapes ? Number(veg.shapes.record) || (Number(veg.version) >= 2 ? 48 : 32) : 32;
       if (rec !== 32 && rec !== 48) throw new Error('shapes.bin record ' + rec + ' is not one this FLEX reads (32 or 48)');
       const sh = veg.shapes ? parseShapes(o.shapes, veg.shapes.count, rec) : parseShapes(null);
-      const shell = veg.shell ? parseShell(o.shell, veg.shell.vertices, veg.shell.triangles) : parseShell(null);
       const g = veg.ground || null;
       const ground = g ? parseGround(o.ground, g.nx, g.ny) : null;
       const hMax = tintTop(sh.rec, sh.n, veg, sh.stride);
-      const bytes = ['shapes', 'shell', 'ground'].reduce((a, k) => a + ((asAB(o[k]) || {}).byteLength || 0), 0);
+      const bytes = ['shapes', 'ground'].reduce((a, k) => a + ((asAB(o[k]) || {}).byteLength || 0), 0);
       clear(true);
-      D = { veg, sh, shell, ground, gspec: g ? { nx: g.nx, ny: g.ny, x0: Number(g.x0) || 0, y0: Number(g.y0) || 0, cell: Number(g.cell) || 10 } : null,
-        bytes, hMax: hMax || 20, brushTop: Number(veg.params && veg.params.brush_top) || 2 };
+      D = { veg, sh, ground, gspec: g ? { nx: g.nx, ny: g.ny, x0: Number(g.x0) || 0, y0: Number(g.y0) || 0, cell: Number(g.cell) || 10 } : null,
+        bytes, hMax: hMax || 20 };
       await rebuild();
       fire();
       return { ok: true, veg, stats: stats() };
@@ -899,8 +862,8 @@ void main() {
       const get = async (name, json) => { const r = await fetch(b + name); if (!r.ok) throw new Error(name + ': ' + r.status); return json ? r.json() : r.arrayBuffer(); };
       const veg = await get('veg.json', true);
       const want = k => (veg[k] && veg[k].file ? get(veg[k].file).catch(() => null) : Promise.resolve(null));
-      const [shapes, shell, ground] = await Promise.all([want('shapes'), want('shell'), want('ground')]);
-      const r = await loadData({ veg, shapes, shell, ground });
+      const [shapes, ground] = await Promise.all([want('shapes'), want('ground')]);
+      const r = await loadData({ veg, shapes, ground });
       if (r.ok) D.base = b;
       return r;
     } catch (e) {
@@ -918,15 +881,15 @@ void main() {
   const get = () => Object.assign({}, S);
   function stats() {
     if (!D) return { loaded: false, shapes: 0, triangles: 0, bytes: 0 };
-    const tS = D.meshes && D.meshes.shapes ? D.meshes.shapes.triangles : 0, tH = D.meshes && D.meshes.shell ? D.meshes.shell.triangles : 0;
-    const tri = S.look === 'shapes' ? tS : S.look === 'shell' ? tH : S.look === 'both' ? tS + tH : 0;
-    const vert = m => (m ? m.vertices : 0), gpuBytes = ['shapes', 'shell'].reduce((a, k) => { const m = D.meshes && D.meshes[k]; return a + (m ? m.vertices * VERTEX_BYTES + m.triangles * 12 : 0); }, 0);
+    const tS = D.meshes && D.meshes.shapes ? D.meshes.shapes.triangles : 0;
+    const tri = S.look === 'shapes' ? tS : 0;
+    const vert = m => (m ? m.vertices : 0), gpuBytes = ['shapes'].reduce((a, k) => { const m = D.meshes && D.meshes[k]; return a + (m ? m.vertices * VERTEX_BYTES + m.triangles * 12 : 0); }, 0);
     const ms = D.meshes && D.meshes.shapes;
     return {
-      loaded: true, shapes: D.sh.n, triangles: tri, trianglesShapes: tS, trianglesShell: tH, vertices: vert(D.meshes && D.meshes.shapes) + vert(D.meshes && D.meshes.shell),
+      loaded: true, shapes: D.sh.n, triangles: tri, trianglesShapes: tS, vertices: vert(D.meshes && D.meshes.shapes),
       counts: D.meshes && D.meshes.shapes ? Object.assign({}, D.meshes.shapes.counts) : { dome: 0, cone: 0, brush: 0 },
       bytes: D.bytes, gpuBytes, buildMs: D.buildMs != null ? Math.round(D.buildMs) : null, drawMs: lastDrawMs, heights: D.mode, h0: D.h0,
-      uploaded: !!(prim && (prim.uploaded('shapes') || prim.uploaded('shell'))),
+      uploaded: !!(prim && prim.uploaded('shapes')),
       // shapes: near and far meshes both live on the GPU; each frame draws the near ones close by and the far ones beyond
       trianglesNear: ms ? ms.trianglesNear : 0, trianglesFar: ms ? ms.trianglesFar : 0, record: D.sh.stride * 4,
       drawnTriangles: prim ? Math.round(prim.drawn) : 0, ranges: prim ? prim.ranges : 0,

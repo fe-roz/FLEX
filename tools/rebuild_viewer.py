@@ -10,8 +10,8 @@ an export without running the terrain pipeline again. Standard library only:
     python tools/rebuild_viewer.py FLEX-Name.zip            -> FLEX-Name-rebuilt.zip
     python tools/rebuild_viewer.py FLEX-Name.zip -o out.zip
 
-Every other entry is copied unchanged. (The Android build already reads the
-template itself: re-run android/tools/assemble_assets.py instead.)
+Every other entry is copied unchanged. (The Android app already reads the
+template itself.)
 """
 import argparse, base64, json, os, sys, zipfile
 from pathlib import Path

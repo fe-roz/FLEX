@@ -257,5 +257,5 @@ handing it out. Gradle puts its caches in `~/.gradle`.
 Build `assembleDebug`, connect USB, open `chrome://inspect` on the desktop and
 attach to the WebView.
 
-`tools/assemble_assets.py` is the old per-cave build (one APK per export); the
-app no longer uses it.
+(The old per-cave build, `tools/assemble_assets.py`, one APK per export, went in
+December 2026: the app loads exports itself.)
