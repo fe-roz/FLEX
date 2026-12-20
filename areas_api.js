@@ -521,8 +521,7 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
         res = { coarse: false, known: kn.length, counts: { A: c.A || 0, B: c.B || 0, C: c.C || 0, isolated: (iso.B || 0) + (iso.C || 0) } };
       } else if (key === 'veg') {
         const o = (options.veg || {}), s = settingsOf('veg', options);
-        const looks = (Array.isArray(o.looks) ? o.looks : ['shapes', 'shell']).filter((x, i, a) => ['shapes', 'shell'].includes(x) && a.indexOf(x) === i);
-        const params = { source: sources(lidar), area: area.ring, looks: looks.length ? looks : ['shapes', 'shell'], detail: s.detail,
+        const params = { source: sources(lidar), area: area.ring, looks: ['shapes'], detail: s.detail,      // tree shapes only (Canopy cloud went in Dec 2026)
           min_height: num(o.min_height) ? Math.min(20, Math.max(0, o.min_height)) : 0.5, brush_top: num(o.brush_top) ? Math.min(50, Math.max(0.2, o.brush_top)) : 2,
           max_triangles: Math.round(num(o.max_triangles) ? Math.min(1e6, Math.max(2e4, o.max_triangles)) : 3e5) };
         if (!(params.brush_top > params.min_height)) params.brush_top = Math.min(50, params.min_height + 1.5);
@@ -534,7 +533,7 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
         const v = readJson(path.join(DIR, 'veg', 'veg.json'));
         if (r.code !== 0 || !v) throw new Error(whyFailed(r.errLines, r.code));
         const sh = v.shapes || {};
-        res = { coarse: s.coarse, detail: s.detail, summary: { trees: sh.trees || 0, brush: sh.brush || 0, triangles: v.shell && v.shell.triangles ? v.shell.triangles : 0 } };
+        res = { coarse: s.coarse, detail: s.detail, summary: { trees: sh.trees || 0, brush: sh.brush || 0 } };
         fs.rmSync(pf, { force: true });
       } else if (key === 'bush') {
         const s = settingsOf('bush', options);

@@ -9,6 +9,8 @@
 //                  box; or the area handed over by Process), a name, Find → the projects found, each with a tick, its
 //                  files and size, the total against the limit and the free disk → Download ("then check and build" ticked)
 //   Status         the folder in use, used / limit, free disk, whether Entwine was found; Settings (limit, downloads at once)
+//   Your own scans point clouds built elsewhere with Entwine: link the folder, serve it (start / stop), load its datasets
+//                  (the button #entwine-btn; entwine-local.js does the rest)
 //
 // Everything is asked of ONE base (BASE, the same origin today) under /api/lidar-local/, so a later round can point the
 // section at a FLEX server on another computer by changing that one value.
@@ -363,6 +365,15 @@
     const nt = el('div', 'll-dim'); nt.id = 'll-notool'; nt.hidden = true; nt.textContent = 'Entwine was not found, so the copy will be downloaded and checked but not built.';
     const db = el('button', 'll-btn pri ll-wide', 'Download'); db.type = 'button'; db.id = 'll-download'; db.addEventListener('click', () => { create(); });
     tk.append(tl, ov, al, nt, db); b.appendChild(tk);
+
+    // Your own scans: point clouds you built yourself with Entwine, served from their folder (entwine-local.js; it was
+    // "Link Entwine" under Point Clouds).
+    b.appendChild(h('Your own scans', 'Point clouds you built yourself (an Entwine output folder on this computer)'));
+    b.appendChild(el('div', 'll-note', 'Point clouds you built yourself with Entwine: link their folder once, then serve it and load them like any other cloud.'));
+    const ob = el('button', 'll-btn ll-wide', 'Add my own scans…'); ob.type = 'button'; ob.id = 'entwine-btn';
+    ob.addEventListener('click', () => { if (w._entwineBtn) w._entwineBtn(); });
+    b.appendChild(ob);
+    try { if (w._entwineRender) w._entwineRender(); } catch (_) {}
     paintList(); paintFind();
   }
   function opened() {

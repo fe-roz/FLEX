@@ -38,5 +38,21 @@ const a = P.areaOf(rect(1000, 1000).concat([rect(1000, 1000)[0]]), 'drawn');
 ok('areaOf: closed ring is opened, label, bbox, km²', a.polygon.length === 4 && a.label === 'drawn' && near(a.km2, 1, 0.01) && !a.crossing && a.bbox.length === 4, a);
 const b = P.areaOfBox([lon0, lat0, lon0 + 1000 / mLon(lat0), lat0 + 1000 / mLat]);
 ok('areaOfBox: no polygon, 1 km²', b.polygon === null && near(b.km2, 1, 0.01) && b.label === 'box', b);
+
+// KML polygons (made-up shapes)
+const kml = body => `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>${body}</Document></kml>`;
+const pg = (name, c, holes) => `<Placemark><name>${name}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${c}</coordinates></LinearRing></outerBoundaryIs>${holes ? '<innerBoundaryIs><LinearRing><coordinates>0,0 1,1 1,0</coordinates></LinearRing></innerBoundaryIs>' : ''}</Polygon></Placemark>`;
+const small = '-100.57,45.12,0 -100.56,45.12,0 -100.56,45.13,0 -100.57,45.12,0', big = '-100.6,45.1 -100.5,45.1 -100.5,45.2 -100.6,45.1';
+let k = P.kmlPolygon(kml(pg('Small one', small)));
+ok('kml: one polygon, name, heights dropped', k.points.length === 4 && k.points[0].join() === '-100.57,45.12' && k.name === 'Small one' && k.note === '', k);
+k = P.kmlPolygon(kml(pg('Small one', small) + pg('Big &amp; wide', big, true)));
+ok('kml: the largest of several, holes ignored, entity decoded', k.name === 'Big & wide' && /2 shapes in the file: using the largest \(Big & wide\)\./.test(k.note) && /holes are ignored/.test(k.note), k);
+k = P.kmlPolygon(kml(`<Placemark><name><![CDATA[A path]]></name><LineString><coordinates>${small}</coordinates></LineString></Placemark>`));
+ok('kml: no polygon → a path closed into one', k.name === 'A path' && /path was closed/.test(k.note) && k.points.length === 4, k);
+k = P.kmlPolygon(`<kml:kml xmlns:kml="http://www.opengis.net/kml/2.2"><kml:Placemark><kml:Polygon><kml:outerBoundaryIs><kml:LinearRing><kml:coordinates>${small}</kml:coordinates></kml:LinearRing></kml:outerBoundaryIs></kml:Polygon></kml:Placemark></kml:kml>`);
+ok('kml: prefixed tags', k.points.length === 4 && k.name === '', k);
+const thrown = t => { try { P.kmlPolygon(t); return ''; } catch (e) { return e.message; } };
+ok('kml: not KML', /not readable KML/.test(thrown('hello')));
+ok('kml: nothing usable', /no polygon in that file/.test(thrown(kml('<Placemark><Point><coordinates>1,2</coordinates></Point></Placemark>'))));
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

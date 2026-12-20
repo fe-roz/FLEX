@@ -1,25 +1,33 @@
-// area-picker.js — pick an AREA on the map: a polygon (or the export box) with its outline drawn, its size
-// shown, ready to hand to a job (⛰ Generate in the Terrain panel today; the Export dialog could use the same
-// picker later: it only returns { bbox, polygon, label, crossing, km2 }).
+// area-picker.js — pick an AREA on the map: a polygon or a box with its outline drawn, its size shown, ready to
+// hand to a job. The one area picker of FLEX (Terrain → Generate, Process step 1, Process step 4 "Area to Export",
+// Local LiDAR, Weather, waypoint sessions); it only returns { bbox, polygon, label, crossing, km2 }.
 //
-// Where the area comes from (a <select> in the picker):
-//   ✏ drawn on the map   click corners, Enter or Done closes it, Backspace undoes, Esc cancels
+// Where the area comes from (a <select> in the picker, and its buttons):
+//   ✏ Draw   a polygon: click corners, Enter or Done closes it, Backspace undoes, Esc cancels
+//   ▭ Box    two opposite corners
+//   KML…     the polygon of a KML or KMZ file (the largest if there are several; a path is closed into one)
 //   📁 the project's footprint + a margin (default 200 m; the footprint's convex hull grown by the margin)
 //   📁 / 👤 / CalTopo / data-file polygons: any area shown on the map (project areas, My data areas, a CalTopo
 //      map's shapes, areas in a loaded KML / GeoJSON / GPX data file), listed by name
-//   ▭ the Export panel's box or polygon (window._exportArea, as before)
+//   🗺 processed areas (Process, /api/areas) saved on this computer for the open project
+//   ▭ the Export panel's box or polygon (window._exportArea), except in the Export panel itself (opts.exportPanel)
 //
 // Browser: window._areaPicker = { create(opts), ...pure functions }.  Node (tests): module.exports, the pure part.
 //   ringAreaM2(ring) / ringKm2(ring)   area of a [[lon, lat]…] ring (local flat metres)
 //   bboxOf(ring), convexHull(pts), grow(ring, metres)   (grow = hull of circles round the corners = the margin)
 //   selfCrossing(ring)                 do two edges cross?
 //   areaOf(ring | bbox, label)         { bbox, polygon, label, crossing, km2 } (the shape window._exportArea has)
+//   kmlPolygon(text)                   { points, name, note } the polygon of a KML (throws a readable Error)
+//   kmzText(file) (browser)            the KML inside a KMZ
 //
 // create({ host, units?, footprint?, onChange? }) → { el, area(), refresh(), draw(), cancel(), choose(key), clear(), sources(), destroy() }
 //   host        element the picker fills
 //   footprint   async () → [[lon, lat]…] the project's footprint (none → no footprint choice)
 //   hasFootprint  () → bool, whether the footprint choice is offered now (a project is open)
 //   onChange    called with the area (or null) when it changes
+//   exportPanel true in Process step 4: no "Export panel box" choice and no outline of its own (the panel draws its
+//               editable one)
+//   processedAreas  false: leave the processed areas out (Process step 1 lists them itself)
 (function (root) {
   'use strict';
   const M_LAT = 110540;
@@ -80,7 +88,38 @@
     const ring = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
     return { bbox: b.slice(), polygon: null, label: label || 'box', crossing: false, km2: ringKm2(ring) };
   }
-  const pure = { ringAreaM2, ringKm2, bboxOf, convexHull, grow, selfCrossing, areaOf, areaOfBox };
+  /** The polygon of a KML: the first Polygon's outer ring (the largest, if there are several); failing that, a closed
+   *  path of 3+ points. { points: [[lon, lat]…], name, note }. Throws an Error with a readable message. */
+  function kmlPolygon(text) {
+    text = String(text || '').replace(/<!--[\s\S]*?-->/g, '');
+    if (!/<\s*(\w+:)?(kml|Document|Placemark|Polygon|LineString|Folder)\b/i.test(text)) throw new Error('that file is not readable KML');
+    const ent = t => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+    const blocks = (t, tag) => { const re = new RegExp('<\\s*(?:\\w+:)?' + tag + '\\b[^>]*>([\\s\\S]*?)<\\s*/\\s*(?:\\w+:)?' + tag + '\\s*>', 'g'), out = []; let m; while ((m = re.exec(t))) out.push(m[1]); return out; };
+    const coords = t => (t || '').trim().split(/\s+/).map(x => x.split(',').map(Number)).filter(a => a.length >= 2 && isFinite(a[0]) && isFinite(a[1])).map(a => [a[0], a[1]]);
+    const marks = blocks(text, 'Placemark');
+    const parts = marks.length ? marks.map(p => ({ body: p, name: ent((blocks(p, 'name')[0] || '').trim()).trim() })) : [{ body: text, name: '' }];
+    const rings = [], paths = [];
+    for (const { body, name } of parts) {
+      for (const pg of blocks(body, 'Polygon')) {
+        const outer = blocks(pg, 'outerBoundaryIs')[0] || pg;
+        const pts = coords(blocks(outer, 'coordinates')[0]);
+        if (pts.length >= 3) rings.push({ points: pts, name, holes: blocks(pg, 'innerBoundaryIs').length });
+      }
+      for (const tag of ['LineString', 'LinearRing']) for (const l of blocks(body, tag)) { const pts = coords(blocks(l, 'coordinates')[0]); if (pts.length >= 3) paths.push({ points: pts, name }); }
+    }
+    let note = '';
+    if (!rings.length) {
+      if (!paths.length) throw new Error('no polygon in that file (looked for a Polygon, then a path of 3+ points)');
+      rings.push(...paths);
+      note = 'No polygon in the file: its path was closed into one.';
+    }
+    rings.sort((a, b) => ringKm2(b.points) - ringKm2(a.points));
+    const r = rings[0];
+    if (rings.length > 1) note = `${rings.length} shapes in the file: using the largest${r.name ? ' (' + r.name + ')' : ''}.`;
+    if (r.holes) note = (note ? note + ' ' : '') + 'Its holes are ignored (only the outer line cuts).';
+    return { points: r.points, name: r.name, note };
+  }
+  const pure = { ringAreaM2, ringKm2, bboxOf, convexHull, grow, selfCrossing, areaOf, areaOfBox, kmlPolygon };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (!root) return;
 
@@ -94,8 +133,41 @@
   };
   let seq = 0;
 
-  /** Areas on the map: [{ key, group, name, ring }] — project areas, My data areas, CalTopo shapes, data-file areas. */
-  async function mapPolygons() {
+  /** Just enough zip to get the KML out of a KMZ (stored or deflated entries). */
+  async function kmzText(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('that KMZ is not a readable zip');
+    const n = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const entries = [];
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+      const off = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl));
+      entries.push({ name, method, csize, off });
+      p += 46 + nl + xl + cl;
+    }
+    const kmls = entries.filter(e => /\.kml$/i.test(e.name));
+    const e = kmls.find(x => /(^|\/)doc\.kml$/i.test(x.name)) || kmls[0];
+    if (!e) throw new Error('no .kml inside that KMZ');
+    const lh = e.off, data0 = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true);
+    const raw = buf.subarray(data0, data0 + e.csize);
+    if (e.method === 0) return new TextDecoder().decode(raw);
+    if (e.method !== 8) throw new Error('unsupported compression in that KMZ');
+    const out = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    return new TextDecoder().decode(out);
+  }
+  /** A KML or KMZ file → { points, name, note }. */
+  async function fileKmlPolygon(f) { return kmlPolygon(/\.kmz$/i.test(f.name) ? await kmzText(f) : await f.text()); }
+
+  /** Areas on the map: [{ key, group, name, ring }] — project areas, My data areas, CalTopo shapes, data-file areas,
+   *  and the processed areas saved on this computer (for the open project, and those in no project). */
+  async function mapPolygons(o) {
     const out = [], pj = root._pj || {}, FL = root.FlexLib, ws = root._ws, ring = c => (c || []).map(p => [+p[0], +p[1]]);
     try { if (pj.pid && pj.P && FL) FL.liveFeatures(pj.P).filter(f => f.kind === 'area' && f.coords && f.coords.length >= 3).forEach(f => out.push({ key: 'p:' + f.id, group: '📁 Project areas', name: f.name || 'Area', ring: ring(f.coords) })); } catch (_) {}
     try {
@@ -112,15 +184,22 @@
         });
       }
     } catch (e) { console.warn('[area-picker] map polygons', e); }
+    try {
+      if (root.fetch && !(o && o.processed === false)) {
+        const r = await (await fetch('/api/areas?project=' + encodeURIComponent(pj.pid || ''))).json();
+        (r && r.ok && r.areas || []).filter(a => Array.isArray(a.ring) && a.ring.length >= 4)
+          .forEach(a => out.push({ key: 'a:' + a.id, group: '🗺 Processed areas', name: a.name || 'Area', ring: ring(a.ring) }));
+      }
+    } catch (_) {}
     return out;
   }
 
   function create(opts) {
     opts = opts || {};
     const id = 'ap' + (++seq), host = opts.host;
-    const st = { sel: '', drawn: null, polys: [], fpRing: null, margin: 200, draft: null, hover: null, handler: null, onKey: null, ds: null, ents: [], fpKey: '' };
+    const st = { sel: '', drawn: null, box: null, kml: null, kmlNote: '', polys: [], fpRing: null, margin: 200, draft: null, boxDraft: false, hover: null, handler: null, onKey: null, ds: null, ents: [], fpKey: '' };
     host.classList.add('ap-box');
-    host.innerHTML = `<div class="ap-r"><label>Area</label><select class="ap-src" title="Where the area comes from"></select> <button type="button" class="ap-draw" title="Click the corners on the map">✏ Draw…</button></div>
+    host.innerHTML = `<div class="ap-r"><label>Area</label><select class="ap-src" title="Where the area comes from"></select> <button type="button" class="ap-draw" title="Draw a polygon: click the corners on the map">✏ Draw…</button> <button type="button" class="ap-boxbtn" title="Draw a box: click two opposite corners">▭ Box</button> <button type="button" class="ap-kml" title="Use a polygon from a KML or KMZ file (e.g. saved from Google Earth or CalTopo); the largest one if there are several">KML…</button></div>
       <div class="ap-r ap-mrow" hidden>Footprint + <input type="number" class="ap-margin" value="200" min="0" max="5000" step="50"> m</div>
       <div class="ap-draftbar" hidden><span class="ap-hint"></span> <button type="button" class="ap-done">Done</button> <button type="button" class="ap-cancel">Cancel</button></div>
       <div class="ap-note"></div><div id="${id}-pick-banner" class="pjf-banner ap-banner" hidden></div>`;
@@ -151,7 +230,9 @@
       const out = [{ key: '', group: '', name: '— choose an area —' }];
       if (opts.footprint && (!opts.hasFootprint || opts.hasFootprint())) out.push({ key: 'fp', group: '', name: '📁 Project footprint + margin' });
       if (st.drawn) out.push({ key: 'draw', group: '', name: '✏ Drawn on the map' });
-      if (root._exportArea && root._exportArea()) out.push({ key: 'export', group: '', name: '▭ Export panel box' });
+      if (st.box) out.push({ key: 'box', group: '', name: '▭ Box drawn on the map' });
+      if (st.kml) out.push({ key: 'kml', group: '', name: '📄 ' + st.kml.label });
+      if (!opts.exportPanel && root._exportArea && root._exportArea()) out.push({ key: 'export', group: '', name: '▭ Export panel box' });
       st.polys.forEach(p => out.push(p));
       return out;
     }
@@ -180,6 +261,8 @@
         return ring.length >= 3 ? areaOf(ring, `project area + ${st.margin} m`) : null;
       }
       if (k === 'draw' && st.drawn) return areaOf(st.drawn, 'drawn');
+      if (k === 'box' && st.box) return areaOfBox(st.box, 'box');
+      if (k === 'kml' && st.kml) return areaOf(st.kml.points, st.kml.label);
       if (k === 'export') { const a = root._exportArea && root._exportArea(); if (!a) return null; return a.polygon ? Object.assign(areaOf(a.polygon, a.label || 'polygon'), { crossing: !!a.crossing }) : areaOfBox(a.bbox, 'box'); }
       const p = st.polys.find(x => x.key === k);
       if (p) return areaOf(p.ring, p.name);
@@ -187,9 +270,9 @@
     }
     function show() {
       if (st.draft) return;
-      if (!cur) { note.innerHTML = 'No area chosen. Draw one, or pick a footprint, a polygon on the map, or the Export box.'; outline(null); return; }
-      note.innerHTML = `${cur.polygon ? '⬠ ' + esc(cur.label || 'polygon') : '▭ box'}, <b class="ap-km2">${esc(fmtArea(cur.km2))}</b>${cur.crossing ? ' <b class="ap-bad">Its edges cross.</b>' : ''}`;
-      if (st.sel === 'export') outline(null);                               // the Export panel draws its own
+      if (!cur) { note.innerHTML = st.kmlBad ? '<b class="ap-bad">⚠ ' + esc(st.kmlBad) + '</b>' : 'No area chosen. Draw a polygon or a box, load a KML, or pick a footprint or a polygon on the map.'; outline(null); return; }
+      note.innerHTML = `${cur.polygon ? '⬠ ' + esc(cur.label || 'polygon') : '▭ box'}, <b class="ap-km2">${esc(fmtArea(cur.km2))}</b>${cur.crossing ? ' <b class="ap-bad">Its edges cross.</b>' : ''}${st.sel === 'kml' && st.kmlNote ? '<br>' + esc(st.kmlNote) : ''}`;
+      if (st.sel === 'export' || opts.exportPanel) outline(null);           // the Export panel draws its own
       else outline(cur.polygon);
     }
     let token = 0;
@@ -208,7 +291,7 @@
       const [w, s, e, n] = a.bbox, pad = 0.15 * Math.max(e - w, n - s);
       try { v.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(w - pad, s - pad, e + pad, n + pad), duration: 1.2 }); } catch (_) {}
     }
-    async function refresh() { if (st.draft) return cur; st.polys = await mapPolygons(); return update(false); }
+    async function refresh() { if (st.draft) return cur; st.polys = await mapPolygons({ processed: opts.processedAreas !== false }); return update(false); }
     function choose(key, fly) { st.sel = key || ''; src.value = st.sel; return update(fly !== false); }
 
     src.addEventListener('change', () => { st.sel = src.value; update(true); });
@@ -226,7 +309,7 @@
     function stopDraw() {
       if (st.handler) { st.handler.destroy(); st.handler = null; }
       if (st.onKey) { document.removeEventListener('keydown', st.onKey, true); st.onKey = null; }
-      root._apDrawing = false; st.draft = null; st.hover = null; bar.hidden = true; $('.ap-banner').hidden = true; $('.ap-draw').disabled = false;
+      root._apDrawing = false; st.draft = null; st.boxDraft = false; st.hover = null; bar.hidden = true; $('.ap-banner').hidden = true; $('.ap-draw').disabled = false; $('.ap-boxbtn').disabled = false;
     }
     function finish() {
       const pts = st.draft || [];
@@ -234,7 +317,7 @@
       stopDraw();
       st.drawn = pts; st.sel = 'draw'; update(false);
     }
-    function cancel() { if (!st.draft) return; stopDraw(); update(false); }
+    function cancel() { if (!st.draft) return; stopDraw(); update(false); }   // (a box being drawn too)
     function draw() {
       const v = V(); if (!v || !root.Cesium || st.draft) return;
       root._apDrawing = true;                                           // flex-rail.js: a map click is not “close the panel” now
@@ -263,18 +346,62 @@
       st.handler.setInputAction(mv => { if (st.draft && st.draft.length) { st.hover = lonlat(mv.endPosition); redraw(); } }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
       st.handler.setInputAction(() => { if (st.draft) { st.draft.pop(); hint(); redraw(); } }, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
     }
+    // ── A box: two opposite corners ──
+    function drawBox() {
+      const v = V(); if (!v || !root.Cesium || st.draft) return;
+      root._apDrawing = true;
+      st.draft = []; st.boxDraft = true; $('.ap-draw').disabled = true; $('.ap-boxbtn').disabled = true;
+      const banner = $('.ap-banner'), say = t => { banner.hidden = false; banner.textContent = t; };
+      const rect = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+      say('Click the first corner · Esc cancels'); outline(null);
+      st.onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); cancel(); } };
+      document.addEventListener('keydown', st.onKey, true);
+      st.handler = new Cesium.ScreenSpaceEventHandler(v.canvas);
+      st.handler.setInputAction(mv => {
+        const p = lonlat(mv.position); if (!p || !st.draft) return;
+        if (!st.draft.length) { st.draft.push(p); say('Click the opposite corner · Esc cancels'); return; }
+        const a = st.draft[0];
+        if (a[0] === p[0] || a[1] === p[1]) return;
+        stopDraw();
+        st.box = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[0], p[0]), Math.max(a[1], p[1])]; st.sel = 'box'; update(false);
+      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+      st.handler.setInputAction(mv => { if (st.draft && st.draft.length) { const p = lonlat(mv.endPosition); if (p) outline(rect(st.draft[0], p).concat([st.draft[0]]), true); } }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+      st.handler.setInputAction(() => cancel(), Cesium.ScreenSpaceEventType.RIGHT_CLICK);
+    }
+    // ── A polygon from a KML / KMZ file ──
+    function loadKml() {
+      let inp = host.querySelector('.ap-kmlin');
+      if (!inp) {
+        inp = document.createElement('input'); inp.type = 'file'; inp.className = 'ap-kmlin'; inp.accept = '.kml,.kmz'; inp.style.display = 'none';
+        host.appendChild(inp);
+        inp.addEventListener('change', async () => {
+          const f = inp.files[0]; inp.value = '';
+          if (!f) return;
+          try { await useKml(await fileKmlPolygon(f), f.name); }
+          catch (e) { st.kmlBad = String(e.message || e); if (st.sel === 'kml') st.sel = ''; update(false); }
+        });
+      }
+      inp.click();
+    }
+    /** A polygon read from a KML file (kmlPolygon's answer) becomes the choice. */
+    function useKml(r, fileName) {
+      st.kmlBad = ''; st.kml = { points: r.points, label: `from ${fileName || 'a KML file'}${r.name ? ' — ' + r.name : ''}` }; st.kmlNote = r.note || '';
+      st.sel = 'kml'; return update(true);
+    }
     $('.ap-draw').addEventListener('click', draw);
+    $('.ap-boxbtn').addEventListener('click', drawBox);
+    $('.ap-kml').addEventListener('click', loadKml);
     $('.ap-done').addEventListener('click', finish);
     $('.ap-cancel').addEventListener('click', cancel);
 
-    function clear() { stopDraw(); st.drawn = null; st.sel = ''; cur = null; fillSelect(); show(); if (opts.onChange) opts.onChange(null); }
+    function clear() { stopDraw(); st.drawn = null; st.box = null; st.kml = null; st.kmlBad = ''; st.sel = ''; cur = null; fillSelect(); show(); if (opts.onChange) opts.onChange(null); }
     function destroy() { stopDraw(); outline(null); const v = V(); if (v && st.ds) { try { v.dataSources.remove(st.ds, true); } catch (_) {} } st.ds = null; host.innerHTML = ''; }
     refresh();
-    return { el: host, area: () => cur, refresh, draw, cancel, finish, choose, clear, sources, destroy, outline: on => outline(on === false ? null : cur && cur.polygon), isDrawing: () => !!st.draft,
+    return { el: host, area: () => cur, refresh, draw, drawBox, loadKml, useKml, cancel, finish, choose, clear, sources, destroy, outline: on => outline(on === false ? null : cur && cur.polygon), isDrawing: () => !!st.draft,
       setMargin: m => { st.margin = m; $('.ap-margin').value = m; return update(false); }, margin: () => st.margin };
   }
 
-  root._areaPicker = Object.assign({ create, mapPolygons, fmtArea }, pure);
+  root._areaPicker = Object.assign({ create, mapPolygons, fmtArea, kmzText, fileKmlPolygon }, pure);
 
   const css = document.createElement('style');
   css.textContent = `

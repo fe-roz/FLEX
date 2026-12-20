@@ -12,14 +12,14 @@ Scenes sit around the documentation example (45.1234, -100.5678). Pins down:
   * a crown with bumps is one tree; a tall tree over a lower canopy keeps
     its own crown and the lower canopy gets crowns of its own;
   * a brush patch gives mounds inside it, open ground gives nothing, a bare
-    scene gives no shapes and no shell, a cliff face is not vegetation, and
+    scene gives no shapes, a cliff face is not vegetation, and
     noise (class 7, a bird) makes no shape;
   * a clump of blobs filled to the ground is tall brush (kind 3), a small
     crown on a clear trunk beside it stays a tree; the rule itself
     (tall_brush) case by case;
   * the area ring clips the result;
   * every .bin matches veg.json (sizes, record layout, ground NaN-free and
-    row 0 south), the shell is closed, outward, in range and under budget;
+    row 0 south); no shell.bin (Canopy cloud is no longer made, even if asked);
   * the local frame is east/north on the tangent plane (convergence out);
   * --demo runs; errors print a '! ' line and exit non-zero; ASCII only.
 """
@@ -69,16 +69,9 @@ def load(out):
     if 'shapes' in veg:
         shapes = np.fromfile(os.path.join(out, 'shapes.bin'), '<f4').reshape(
             -1, veg['shapes']['record'] // 4)
-    shell = None
-    if 'shell' in veg:
-        buf = open(os.path.join(out, 'shell.bin'), 'rb').read()
-        nv, nt = veg['shell']['vertices'], veg['shell']['triangles']
-        V = np.frombuffer(buf, '<f4', nv * 4).reshape(nv, 4)
-        T = np.frombuffer(buf, '<u4', nt * 3, nv * 16).reshape(nt, 3)
-        shell = (V, T, len(buf))
     G = veg['ground']
     ground = np.fromfile(os.path.join(out, 'ground.bin'), '<f4')
-    return veg, shapes, shell, ground
+    return veg, shapes, ground
 
 
 def frame_of(veg):
@@ -101,7 +94,7 @@ params = {'source': {'npz': npz}, 'area': ring_ll(0, 0, W, H),
           'looks': ['shapes', 'shell'], 'detail': 'medium',
           'min_height': 0.5, 'brush_top': 2.0, 'max_triangles': 300000}
 veg, log = quiet_run(params, out)
-veg, S, shell, ground = load(out)
+veg, S, ground = load(out)
 fr = frame_of(veg)
 
 crowns = S[S[:, 6] != 2]              # everything the tree finder measured
@@ -207,11 +200,11 @@ for (nx_, ny_) in ((100.0, 20.0), (60.0, 130.0)):
 check('stats', veg['stats']['points'] > 0 and
       0 < veg['stats']['veg_points'] < veg['stats']['points'] and
       20 < veg['stats']['max_height'] < 30 and veg['stats']['seconds'] >= 0)
-check('progress lines', '[1/6]' in log and '[6/6]' in log and
+check('progress lines', '[1/5]' in log and '[5/5]' in log and
       all(ord(ch) < 128 for ch in log))
 
 # Files against veg.json.
-for k in ('version', 'origin', 'frame', 'bbox', 'area_m2', 'shapes', 'shell',
+for k in ('version', 'origin', 'frame', 'bbox', 'area_m2', 'shapes',
           'ground', 'stats', 'params'):
     check(f'veg.json has {k}', k in veg)
 check('frame enu', veg['frame'] == 'enu' and veg['version'] == 2)
@@ -243,44 +236,16 @@ gam = math.radians(1.1)
 check('bbox', abs((veg['bbox'][2] - veg['bbox'][0]) - (W * math.cos(gam) + H * math.sin(gam))) < 1.5 and
       abs((veg['bbox'][3] - veg['bbox'][1]) - (H * math.cos(gam) + W * math.sin(gam))) < 1.5, veg['bbox'])
 check('params as used', veg['params']['detail'] == 'medium' and
-      veg['params']['looks'] == ['shapes', 'shell'])
+      veg['params']['looks'] == ['shapes'])
+check('no shell made, though the params asked for it', 'shell' not in veg and
+      not os.path.exists(os.path.join(out, 'shell.bin')))
 check('preview written', os.path.getsize(os.path.join(out, 'preview.png')) > 1000)
 
-# Shell.
-V, T, nbytes = shell
-check('shell.bin size', nbytes == 16 * len(V) + 12 * len(T))
-check('shell has triangles', len(T) > 500 and veg['shell']['voxel_m'] > 0, len(T))
-check('shell indices in range', T.max() < len(V))
-check('shell under budget', len(T) <= 300000)
-check('shell hag >= 0', V[:, 3].min() >= 0)
-check('shell hag below the tallest tree', V[:, 3].max() < 35)
-# z = ground + hag.
-gzv = np.array([truth['zf'](*(np.array(fr.to_utm(np.array([v[0]]), np.array([v[1]]))).ravel()
-                              - np.array([E0, N0]))) for v in V[::max(1, len(V) // 300)]])
-dz = (V[::max(1, len(V) // 300), 2] - V[::max(1, len(V) // 300), 3]) - gzv
-check('shell z = ground + hag', np.abs(dz).max() < 0.3, np.abs(dz).max())
-e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
-_, cnt = np.unique(e[:, 0].astype(np.int64) * len(V) + e[:, 1], return_counts=True)
-check('shell closed (edges shared by 2)', (cnt == 2).all(), (cnt == 2).mean())
-check('shell extracted fine, then simplified', veg['shell']['voxel_m'] <= 2.0 and
-      veg['shell']['simplified_from'] >= len(T) and 0 <= veg['shell']['error_m'] < 0.5,
-      veg['shell'])
-P = V[:, :3].astype(np.float64) - V[:, :3].mean(0)
-vol = np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum() / 6
-check('shell outward (CCW from outside)', vol > 0, vol)
-check('shell vertices inside the area', np.all((V[:, 0] > veg['bbox'][0] - 10) &
-                                               (V[:, 0] < veg['bbox'][2] + 10)))
-
-# Budget.
+# Older callers that ask only for the shell get the shapes.
 out_b = os.path.join(TMP, 'budget')
-p2 = dict(params, looks=['shell'], max_triangles=2000)
-veg_b, _ = quiet_run(p2, out_b)
-check('max_triangles honoured', veg_b['shell']['triangles'] <= 2000,
-      veg_b['shell']['triangles'])
-check('small budget: simplified from more', veg_b['shell']['simplified_from'] > 2000,
-      veg_b['shell'])
-check('only the asked look', 'shapes' not in veg_b and
-      not os.path.exists(os.path.join(out_b, 'shapes.bin')))
+veg_b, _ = quiet_run(dict(params, looks=['shell'], max_triangles=2000), out_b)
+check('a shell-only request makes the shapes', 'shapes' in veg_b and 'shell' not in veg_b and
+      not os.path.exists(os.path.join(out_b, 'shell.bin')))
 
 # Area ring clips: the western strip only (the conifers; the tall brush and the small tree are east of it).
 out_c = os.path.join(TMP, 'clip')
@@ -295,8 +260,6 @@ for d in ('low', 'high'):
     outs[d], _ = quiet_run(dict(params, detail=d), os.path.join(TMP, d))
 check('low and high run', outs['low']['shapes']['trees'] >= 10 and
       outs['high']['shapes']['trees'] >= 10)
-check('low shell lighter', outs['low']['shell']['triangles'] <=
-      veg['shell']['triangles'] <= outs['high']['shell']['triangles'] * 1.05)
 
 # --------------------------------------------------------------------------
 # 1b. Crown segmentation on made-up canopy models
@@ -426,8 +389,6 @@ out3 = os.path.join(TMP, 'bare')
 veg3, _ = quiet_run({'source': {'npz': npz3}}, out3)
 check('bare ground: no shapes', veg3['shapes']['count'] == 0 and
       os.path.getsize(os.path.join(out3, 'shapes.bin')) == 0)
-check('bare ground: no shell', veg3['shell']['triangles'] == 0 and
-      os.path.getsize(os.path.join(out3, 'shell.bin')) == 0)
 check('bare ground: ground.bin still there',
       os.path.getsize(os.path.join(out3, 'ground.bin')) == 4 * veg3['ground']['nx'] * veg3['ground']['ny'])
 
@@ -483,7 +444,7 @@ dd = os.path.join(TMP, 'demo')
 code, txt = cli(['--demo', dd])
 check('--demo exits 0', code == 0, txt[-300:])
 check('--demo writes everything', all(os.path.exists(os.path.join(dd, f)) for f in
-      ('veg.json', 'shapes.bin', 'shell.bin', 'ground.bin', 'preview.png', 'params.json')))
+      ('veg.json', 'shapes.bin', 'ground.bin', 'preview.png', 'params.json')))
 check('--demo ascii', all(ord(ch) < 128 for ch in txt))
 
 bad = os.path.join(TMP, 'bad.json')

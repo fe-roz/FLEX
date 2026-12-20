@@ -148,10 +148,8 @@ toggleVegetation: true,
 toggleLowNoise: true,
 toggleAll: true,
 point: false,
-downloadPoints: false,
 hideCesium: false,
 displayCave: false,
-displayPC: false,
 
 };
 

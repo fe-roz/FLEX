@@ -15,17 +15,18 @@ const kc = ch => ch.charCodeAt(0);
 const MAP = { W: 'moveForward', S: 'moveBackward', E: 'moveUp', Q: 'moveDown', D: 'moveRight', A: 'moveLeft',
   F: 'Fly', T: 'TouchFly', H: 'hideCesium', L: 'showlidar', '0': 'removePC', '1': 'toggleOther', '2': 'toggleGround',
   '3': 'toggleVeg', '4': 'toggleLowNoise', '5': 'toggleAll', Z: 'pointS', X: 'pointM', C: 'pointL', V: 'measureDepth',
-  R: 'route', B: 'routePoint', K: 'downloadPoints', P: 'displayPC', I: 'displayCave', O: 'showOpenTopo',
+  R: 'route', B: 'routePoint', I: 'displayCave', O: 'showOpenTopo',
   N: 'cycleCompassStyle', M: 'toggleMiniMap' };
 for (const [k, f] of Object.entries(MAP)) ok('key ' + k, M.getFlagForKeyCode(kc(k)) === f, M.getFlagForKeyCode(kc(k)));
 ok('unmapped key', M.getFlagForKeyCode(kc('G')) === undefined);
+ok('K (TestExport.kmz) and P (a flag nothing read) are gone', M.getFlagForKeyCode(kc('K')) === undefined && M.getFlagForKeyCode(kc('P')) === undefined);
 ok('arrow key unmapped', M.getFlagForKeyCode(37) === undefined);
 
 // held vs latched
-for (const f of ['moveForward', 'moveBackward', 'moveUp', 'moveDown', 'moveLeft', 'moveRight', 'pointS', 'pointM', 'pointL', 'route', 'routePoint', 'downloadPoints'])
+for (const f of ['moveForward', 'moveBackward', 'moveUp', 'moveDown', 'moveLeft', 'moveRight', 'pointS', 'pointM', 'pointL', 'route', 'routePoint'])
   ok('held ' + f, !M.isLatchedFlag(f));
 for (const f of ['Fly', 'TouchFly', 'hideCesium', 'showlidar', 'removePC', 'toggleOther', 'toggleGround', 'toggleVeg', 'toggleLowNoise',
-  'toggleAll', 'displayPC', 'displayCave', 'showOpenTopo', 'cycleCompassStyle', 'measureDepth', 'toggleMiniMap'])
+  'toggleAll', 'displayCave', 'showOpenTopo', 'cycleCompassStyle', 'measureDepth', 'toggleMiniMap'])
   ok('latched ' + f, M.isLatchedFlag(f));
 
 // fly speed: ~20 m/s at 20 m height and x1; floor 2; cap 20000

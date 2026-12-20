@@ -1126,7 +1126,6 @@
                 <div id="lp-pc-status" style="font-size:10px; color:#aaa; min-height:14px; padding:2px 0;"></div>
                 <div style="margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <button class="btn btn-sm btn-primary lp-add-btn" onclick="addEPT()">+ Add EPT link</button>
-                  <button id="entwine-btn" class="btn btn-sm lp-add-btn" onclick="window._entwineBtn()" style="font-size:11px;background:rgba(80,180,120,0.15);border:1px solid rgba(80,180,120,0.35);color:#8ecfa8;"><svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-server"/></svg>Link Entwine</button>
                   <label class="lp-row" style="margin:0; cursor:pointer;">
                     <input type="checkbox" data-bind="checked: usgsRef" style="margin:0;">
                     <span style="font-size:10px; opacity:0.7;">USGS Ref Fix</span>
@@ -1616,16 +1615,9 @@
                 <!-- width:0 + min-width:100%: the prose fills the panel, never widens it (see lp-hag). -->
                 <div style="padding:2px 0; font-size:11px; color:rgba(255,255,255,0.7); width:0; min-width:100%; box-sizing:border-box;"
                   title="A polygon is a hard cut: the terrain ends at its line, the imagery is blanked outside it and only the caves inside it are exported.">
-                  Draw a box or a polygon, then click Export.
+                  Draw a polygon or a box, load a KML, or pick an area, then click Export. A polygon can be changed on the map: drag a corner, drag a middle handle to add one, right-click a corner to remove it.
                 </div>
-                <button id="export_draw_btn" class="btn btn-sm btn-primary" style="margin-top:6px; width:100%;"
-                  onclick="window._exportStartDraw()"><svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-pencil"/></svg>Draw BBox</button>
-                <div style="display:flex; gap:4px; margin-top:4px;">
-                  <button id="export_poly_btn" class="btn btn-sm btn-primary" style="flex:1;"
-                    onclick="window._exportStartPolygon()" title="Click points on the globe; click the first point, double-click or press Enter to close"><svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-polygon"/></svg>Draw polygon</button>
-                  <button id="export_kml_btn" class="btn btn-sm btn-secondary" style="flex:1;"
-                    onclick="window._exportLoadKml()" title="Use a polygon from a KML or KMZ file (e.g. saved from Google Earth or CalTopo); the largest one if there are several"><svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-folder-open"/></svg>KML…</button>
-                </div>
+                <div id="export_area_picker" style="margin-top:6px;"></div>   <!-- the shared area picker (area-picker.js): Draw, Box, KML…, footprint, polygons on the map, processed areas -->
                 <div id="export_bbox_display" style="margin-top:6px; font-size:10px; color:rgba(255,255,255,0.5); display:none; width:0; min-width:100%; box-sizing:border-box;">
                   <span id="export_bbox_text">—</span>
                   <button class="btn btn-sm btn-secondary" style="font-size:9px;padding:1px 5px;margin-left:4px;"
@@ -2216,7 +2208,7 @@
 <script src="client/src/modules/jobs-panel.js"></script>  <!-- the Jobs panel along the bottom of the map: running, waiting and failed jobs (window._jobs) -->
 <script src="client/src/modules/surface-route.js"></script>  <!-- 🔬 Analyze → Surface route: picks, weights, Find routes (route_cost.py on the server), cards, graph, save as line, overlays (window._surfRoute) -->
 <script src="client/src/modules/veg-draw.js"></script>  <!-- vegetation shapes on the globe: crowns / shell, see-through, lit rims, follows the terrain shown (window._vegDraw) -->
-<script src="client/src/modules/veg-panel.js"></script>  <!-- 🔬 Analyze → Vegetation shapes: area, LiDAR, Build (veg_shapes.py on the server), look / sliders / switches for window._vegDraw, Keep and Saved (window._vegPanel) -->
+<script src="client/src/modules/veg-panel.js"></script>  <!-- 🔬 Analyze → Trees and brush: the look / sliders / switches for the area trees shown with window._vegDraw (window._vegPanel) -->
 <script src="client/src/modules/lidar-local.js"></script>  <!-- 📊 LiDAR → Local LiDAR: USGS LiDAR for an area found, downloaded, checked, built with Entwine and loaded from this computer (window._lidarLocal; server: lidar_local_api.js) -->
 <script src="client/src/modules/weather-panel.js"></script>  <!-- Weather card for an area: Open-Meteo models + NWS, charts, kept offline (window._weather) -->
 <script src="client/src/modules/analyze-area.js"></script>  <!-- 🔬 Analyze by area: one area + LiDAR, tools ticked, Run ticked (/api/areas/*), processed areas and their switches, also in Layers and Terrain (window._areas) -->
@@ -2231,7 +2223,7 @@
 <script src="client/src/modules/terrain-patch.js"></script>
 <script src="client/src/modules/minimap-view.js"></script>
 <script src="client/src/modules/custom-layers.js"></script>
-<script src="client/src/modules/area-picker.js"></script>  <!-- pick an area on the map: draw, project footprint, a polygon on the map, the export box (window._areaPicker) -->
+<script src="client/src/modules/area-picker.js"></script>  <!-- the one area picker: draw a polygon or box, KML, project footprint, a polygon on the map, processed areas, the export box (window._areaPicker) -->
 <script src="client/src/modules/waypoint-sessions.js"></script>  <!-- old waypoints (Gaia GPS GPX / KML / GeoJSON) by session, inside an area (window._wptSessions, _wptDialog) -->
 <script src="client/src/modules/terrain-panel.js"></script>  <!-- ⛰ Terrain panel: patches, Add DEM, Generate, moves (window._terrainPanel) -->
 <script src="client/src/modules/caltopo-layers.js"></script>  <!-- the CalTopo map's custom layers in 🗺 Layers, read-only (window._ctLayers) -->
@@ -2265,7 +2257,7 @@
   <!-- ══ Entwine dataset picker ═══════════════════════════════════════════════ -->
   <div id="entwine-picker-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center;">
     <div style="background:#1a1a1a;border:1px solid rgba(255,255,255,0.15);border-radius:8px;padding:20px;width:360px;max-height:480px;display:flex;flex-direction:column;font-size:13px;color:#ddd;">
-      <div style="font-weight:600;margin-bottom:4px;font-size:14px;"><svg class="ico" width="15" height="15"><use href="#i-folder-open"/></svg> Local Entwine Datasets</div>
+      <div style="font-weight:600;margin-bottom:4px;font-size:14px;"><svg class="ico" width="15" height="15"><use href="#i-folder-open"/></svg> My own scans</div>
       <div id="entwine-picker-url" style="font-size:10px;opacity:0.4;margin-bottom:12px;word-break:break-all;"></div>
       <div id="entwine-picker-list" style="overflow-y:auto;flex:1;min-height:60px;"></div>
       <div style="margin-top:14px;display:flex;gap:8px;justify-content:space-between;align-items:center;">
@@ -2438,12 +2430,6 @@
 
   <!-- ── Rectify pick-mode banner ──────────────────────────────────────────── -->
   <!-- Station-pick banner -->
-  <!-- ── Export bbox draw banner ──────────────────────────────────────────── -->
-  <div id="export-draw-banner" style="display:none;position:fixed;top:60px;left:50%;transform:translateX(-50%);
-    z-index:10002;background:rgba(0,150,255,0.92);color:#fff;padding:10px 24px;border-radius:8px;
-    font-size:14px;font-weight:600;box-shadow:0 2px 16px rgba(0,0,0,0.5);text-align:center;cursor:default;">
-    <svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-pencil"/></svg>Click first corner &nbsp;·&nbsp; <span style="opacity:0.75;font-size:12px;">Esc to cancel</span>
-  </div>
 
   <script src="client/src/page/export-ui.js"></script>
   <script src="client/src/page/hag-controls.js"></script>

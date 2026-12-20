@@ -5,12 +5,15 @@ veg_shapes.py -- light 3D shapes of the vegetation for FLEX.
     python veg_shapes.py --params PARAMS.json --out OUTDIR [--points-npz FILE]
     python veg_shapes.py --demo OUTDIR           (made-up scene, no PDAL)
 
-From the LiDAR of an area and the ground under it, two "looks" that are much
+From the LiDAR of an area and the ground under it, shapes that are much
 lighter to draw and to keep than the cloud:
 
   shapes  one crown per tree with its outline measured from its own
           returns, plus low mounds for brush
-  shell   a smoothed skin around the vegetation points (a "canopy cloud")
+
+(A second look, "shell", a smoothed skin round the vegetation points shown
+as "Canopy cloud", was dropped in December 2026. A params "looks" that
+still names it is accepted; the shell is simply not made.)
 
 The contract with FLEX (params, veg.json, the .bin layouts) is in the
 vegetation brief; outputs in OUTDIR:
@@ -22,13 +25,12 @@ vegetation brief; outputs in OUTDIR:
                  a tree's that is brush by its shape; a label only: readers
                  draw it as a dome / round tree, the brush drawn comes from
                  density near the ground)
-    shell.bin    V x 4 float32 (x y z hag) then T x 3 uint32 (CCW outside)
     ground.bin   ny x nx float32, row 0 south, the job's ground (coarse)
     preview.png  top-down picture (ground shading, canopy, crowns, brush)
 
 params.json: source {ept, ept_also} or {npz}; area (lon/lat ring; optional
 with npz); looks; detail low|medium|high; min_height (0.5); brush_top (2.0);
-max_triangles (300000).
+max_triangles (300000; read and checked, kept for older callers).
 
 How, in plain words:
 
@@ -87,12 +89,6 @@ How, in plain words:
             thicket is a drum and scattered shrubs a dome), density =
             twice the band's share of all returns (0.05..1). Tiles grow if
             the record budget is exceeded.
-  shell     occupancy voxels (x, y, HAG; half as tall as wide) of the
-            cleaned returns, Gaussian smoothed, surface nets (a vertex per
-            crossing cube, a quad per crossing edge), Taubin smoothed;
-            coarser voxels until the triangle count fits the budget (the
-            smaller of max_triangles and the detail's triangles per km2). Vertices go back to absolute
-            heights on the job's ground.
 
 The local frame: x, y are metres east and north of the origin on the tangent
 plane at the origin, computed exactly for every output point (UTM -> lat/lon
@@ -129,16 +125,14 @@ ROCK_MAX_H = 4.0                   # bare-rock "vegetation" is lower than this
 RECORD = 12                        # float32 per shapes.bin record
 
 DETAIL = {
-    #        CHM cell, CHM smoothing sigma (m), finest shell voxel, brush
-    #        tile, ground.bin cell, shape records per km2, shell triangles
-    #        per km2 (the job's budget is the smaller of this and
-    #        max_triangles)
-    "low":    dict(chm=1.0, smooth=0.9, voxel=3.0, tile=6.0, gcell=10.0,
-                   budget=30000, tri_km2=100000, keep=10.0),
-    "medium": dict(chm=0.5, smooth=0.6, voxel=2.0, tile=4.0, gcell=5.0,
-                   budget=60000, tri_km2=300000, keep=16.0),
-    "high":   dict(chm=0.5, smooth=0.5, voxel=1.25, tile=3.0, gcell=5.0,
-                   budget=120000, tri_km2=1000000, keep=32.0),
+    #        CHM cell, CHM smoothing sigma (m), brush tile, ground.bin
+    #        cell, shape records per km2
+    "low":    dict(chm=1.0, smooth=0.9, tile=6.0, gcell=10.0,
+                   budget=30000, keep=10.0),
+    "medium": dict(chm=0.5, smooth=0.6, tile=4.0, gcell=5.0,
+                   budget=60000, keep=16.0),
+    "high":   dict(chm=0.5, smooth=0.5, tile=3.0, gcell=5.0,
+                   budget=120000, keep=32.0),
 }
 
 say_default = rc.ascii_say
@@ -1163,159 +1157,6 @@ def brush_mounds(V, bg, tot_b, lab, cg, trees_low_base, min_h, brush_top,
 
 
 # --------------------------------------------------------------------------
-# Shell: occupancy voxels -> fine surface nets -> simplified (veg_mesh.py)
-# --------------------------------------------------------------------------
-#
-# The shell is extracted at a FINE voxel (SHELL_VOXEL by detail: crowns,
-# gaps and understory are a few voxels across) and then simplified to the
-# triangle budget by quadric edge collapse (veg_mesh.simplify), which keeps
-# triangles where the surface bends and spends few where it is flat:
-#
-#   occupancy  share of 'full' per voxel (vh across, vz = vh / 2 tall, in
-#              HAG), Gaussian smoothed (SHELL_SIGMA voxels) with zero
-#              outside the area, so the canopy is rounded off at the
-#              area's edge instead of cut by a vertical wall;
-#   manifold   veg_mesh.well_composed raises the few samples needed so the
-#              inside set has no diagonal-only contacts: surface nets then
-#              gives every edge exactly two triangles (no non-manifold
-#              junk for the simplifier to work around);
-#   surface    surface nets, Taubin smoothed (removes the voxel steps, keeps
-#              the blobs' size), pieces under SHELL_MIN_PIECE triangles
-#              dropped;
-#   simplify   to the budget (the smaller of max_triangles and the detail's
-#              triangles per km2), in x, y, HAG metres so HAG is simply the
-#              vertex's height; then veg_mesh.clean (duplicates, spikes);
-#   error      the typical distance between the fine and the simplified
-#              surface (sampled both ways), reported as error_m.
-#
-# The extraction voxel is the detail's, made coarser only when the cloud is
-# too sparse for it, when the fine mesh would pass SHELL_FINE_MAX triangles
-# (memory) or SHELL_FINE_RATIO times the budget (finer adds nothing after
-# simplification), or when the field would pass SHELL_CELLS_MAX voxels. If
-# the simplified mesh still does not fit (many tiny pieces), the voxel grows
-# and it runs again.
-
-SHELL_VOXEL = {"low": 3.0, "medium": 2.0, "high": 1.5}
-SHELL_SIGMA = 1.0          # Gaussian smoothing of the occupancy, in voxels
-SHELL_ISO = 0.18           # surface where the smoothed occupancy crosses this
-SHELL_MIN_PIECE = 32       # pieces with fewer triangles are dropped
-SHELL_FINE_MAX = 8000000   # most triangles extracted before simplifying
-SHELL_FINE_RATIO = 20      # ... and at most this many times the budget
-SHELL_CELLS_MAX = 150e6    # most voxels in the field
-
-
-def occupancy(V, sg, vh, vz, hmax, density):
-    """Share of 'full' per voxel (vh across, vz tall, in HAG), 0..1."""
-    nx, ny = sg.nx, sg.ny
-    nz = int(math.ceil(hmax / vz)) + 1
-    ix = np.clip(((V.x + (V.ox - sg.minx)) / vh).astype(np.int64), 0, nx - 1)
-    iy = np.clip(((V.y + (V.oy - sg.miny)) / vh).astype(np.int64), 0, ny - 1)
-    iz = np.clip((V.h / vz).astype(np.int64), 0, nz - 1)
-    cnt = np.bincount((ix * ny + iy) * nz + iz, minlength=nx * ny * nz)
-    cnt = cnt.reshape(nx, ny, nz).astype(np.float32)
-    full = max(2.0, 0.06 * density * vh * vz)
-    return np.minimum(1.0, cnt / full)
-
-
-def surface_nets(F, iso):
-    import veg_mesh as vm
-    return vm.surface_nets(F, iso)
-
-
-def laplacian(verts, tris, iters=2, lam=0.5):
-    import veg_mesh as vm
-    return vm.taubin(verts, tris, iters=iters, lam=lam)
-
-
-def shell_vz(vh):
-    return max(1.0, 0.5 * vh)
-
-
-def shell_at(V, need, vh, density, hmax):
-    """The smoothed occupancy field at vh, padded with one layer of outside
-    and made well-composed (see the notes above)."""
-    from scipy import ndimage
-    import veg_mesh as vm
-    vz = shell_vz(vh)
-    sg = ld.Grid(need[0], need[1], need[2], need[3], vh)
-    F = occupancy(V, sg, vh, vz, hmax, density)
-    F = ndimage.gaussian_filter(F, SHELL_SIGMA, mode="constant")
-    F, _ = vm.well_composed(np.pad(F, 1), SHELL_ISO)
-    return F, vz
-
-
-def build_shell(V, need, voxel, max_tri, density, say):
-    """The shell at the fine voxel `voxel` (coarser only if needed, see the
-    notes above), simplified to max_tri. Returns x, y (UTM), hag, triangles,
-    the extraction voxel, its height and info {simplified_from, error_m,
-    error_p90_m, seconds_simplify}."""
-    import veg_mesh as vm
-    hmax = float(V.h.max()) + voxel
-    w, h = need[2] - need[0], need[3] - need[1]
-    v = max(voxel, round(2.5 / math.sqrt(max(density, 0.01)) * 4) / 4)
-    v = max(v, (2.0 * w * h * hmax / SHELL_CELLS_MAX) ** (1 / 3.0))
-    limit = min(SHELL_FINE_MAX, max(SHELL_FINE_RATIO * max_tri, 200000))
-    for attempt in range(8):
-        F, vz = shell_at(V, need, v, density, hmax)
-        est = 2 * vm.count_active(F, SHELL_ISO)
-        if est > limit and attempt < 4:
-            v_new = v * math.sqrt(est / limit) * 1.03
-            say(f"  shell at {v:.2f} m would be ~{est:,} triangles: "
-                f"{v_new:.2f} m")
-            v = v_new
-            continue
-        verts, tris = vm.surface_nets(F, SHELL_ISO)
-        del F
-        verts = vm.taubin(verts, tris, iters=4)
-        # Index units -> metres from the area's corner (x, y) and HAG (z);
-        # the pad shifts by one.
-        verts[:, 0] = (verts[:, 0] - 1) * v
-        verts[:, 1] = (verts[:, 1] - 1) * v
-        verts[:, 2] = (verts[:, 2] - 1) * vz
-        verts, tris, _ = vm.clean(verts, tris, min_tris=SHELL_MIN_PIECE,
-                                  spike=0)
-        T0 = len(tris)
-        say(f"  shell at {v:.2f} x {vz:.2f} m voxels: {len(verts):,} "
-            f"vertices, {T0:,} triangles")
-        t0 = time.time()
-        st = {}
-        if T0 > max_tri:
-            sv, st_, _ = vm.simplify(verts, tris, max_tri, stats=st,
-                                     say=say)
-        else:
-            sv, st_ = verts, tris
-        sv, st_, _ = vm.clean(sv, st_, min_tris=4, spike=0.35)
-        t_simp = time.time() - t0
-        if len(st_) <= max_tri:
-            break
-        v_new = v * 1.4
-        say(f"  {len(st_):,} triangles after simplifying, over the budget: "
-            f"{v_new:.2f} m")
-        v = v_new
-    if len(st_) > max_tri:
-        # Last resort: keep the largest pieces that fit.
-        lab, n = vm.components(len(sv), st_)
-        tl = lab[st_[:, 0]]
-        cnt = np.bincount(tl, minlength=n)
-        order = np.argsort(-cnt)
-        keep = np.zeros(n, bool)
-        keep[order[np.cumsum(cnt[order]) <= max_tri]] = True
-        sv, st_, _ = vm.compact(sv, st_[keep[tl]])
-    err = {"mean": 0.0, "p90": 0.0}
-    if len(st_) and len(st_) < T0:
-        err = vm.mesh_error(verts, tris, sv, st_,
-                            n=min(100000, max(1000, T0 // 4)))
-    say(f"  simplified {T0:,} -> {len(st_):,} triangles in {t_simp:.1f} s, "
-        f"typical error {err['mean']:.2f} m (90 % under {err['p90']:.2f} m)")
-    xs = need[0] + sv[:, 0]
-    ys = need[1] + sv[:, 1]
-    hag = np.maximum(0.0, sv[:, 2])
-    info = {"simplified_from": int(T0), "error_m": round(err["mean"], 3),
-            "error_p90_m": round(err["p90"], 3),
-            "simplify_s": round(t_simp, 2), "passes": st.get("passes", 0)}
-    return xs, ys, hag, st_.astype(np.uint32), v, vz, info
-
-# --------------------------------------------------------------------------
 # Preview
 # --------------------------------------------------------------------------
 
@@ -1395,12 +1236,12 @@ def preview(path, frame, dem, ggrid, chm, cg, recs, bbox, has_data=None,
 
 def clean_params(params):
     p = dict(params or {})
-    looks = p.get("looks") or ["shapes", "shell"]
+    looks = p.get("looks") or ["shapes"]
     if isinstance(looks, str):
         looks = [looks]
-    looks = [l for l in looks if l in ("shapes", "shell")]
-    if not looks:
-        raise RuntimeError("looks must name shapes and/or shell")
+    if not [l for l in looks if l in ("shapes", "shell")]:
+        raise RuntimeError("looks must name shapes")
+    looks = ["shapes"]                 # "shell" (Canopy cloud) is no longer made
     detail = p.get("detail", "medium")
     if detail not in DETAIL:
         raise RuntimeError("detail must be low, medium or high")
@@ -1498,7 +1339,7 @@ def run(params, out_dir, say=say_default, area_dir=None):
         raise RuntimeError("the area is too small (under 100 m2)")
     if area_m2 > 25e6:
         raise RuntimeError("the area is too large (over 25 km2)")
-    say(f"[1/6] Reading points (UTM zone {zone}{'S' if south else 'N'}, "
+    say(f"[1/5] Reading points (UTM zone {zone}{'S' if south else 'N'}, "
         f"{need[2] - need[0]:.0f} x {need[3] - need[1]:.0f} m, "
         f"detail {prm['detail']})")
     t0 = time.time()
@@ -1525,11 +1366,11 @@ def run(params, out_dir, say=say_default, area_dir=None):
     if ag is not None and crop is None:
         raise RuntimeError("the area ground does not cover this area")
     if crop is not None:
-        say("[2/6] Ground (the area's)")
+        say("[2/5] Ground (the area's)")
         dem, ggrid = crop
         gcell = ggrid.cell
     else:
-        say("[2/6] Ground (cloth from below)")
+        say("[2/5] Ground (cloth from below)")
         ng = int((P.cls == GROUND_CLASS).sum()) if P.cls is not None else n_points
         gcell = rc.auto_cell(ng, (need[2] - need[0]) * (need[3] - need[1]),
                              lo=0.5, hi=2.0)
@@ -1544,7 +1385,7 @@ def run(params, out_dir, say=say_default, area_dir=None):
     inv_err = frame.fit_inverse(need)
 
     # Grids for the canopy and brush, HAG, cleaning.
-    say("[3/6] Height above ground, cleaning")
+    say("[3/5] Height above ground, cleaning")
     t0 = time.time()
     cchm = max(D["chm"], round(math.sqrt(2.5 / max(density, 0.1)) * 4) / 4)
     cg = ld.Grid(need[0], need[1], need[2], need[3], cchm)
@@ -1576,7 +1417,7 @@ def run(params, out_dir, say=say_default, area_dir=None):
     if n_veg:
         chm, chm_s, f_c = canopy_model(V, cg, D["smooth"])
     if "shapes" in prm["looks"]:
-        say("[4/6] Trees and brush")
+        say("[4/5] Trees and brush")
         t0 = time.time()
         if not n_veg:
             chm_s, f_c = chm, np.zeros(0, np.int64)
@@ -1626,27 +1467,8 @@ def run(params, out_dir, say=say_default, area_dir=None):
             f"{counts['domes']:,} domes), {n_tall:,} crowns of tall brush, "
             f"{counts['brush']:,} brush mounds ({time.time() - t0:.1f} s)")
 
-    # Shell.
-    shell = None
-    if "shell" in prm["looks"]:
-        say("[5/6] Shell")
-        t0 = time.time()
-        max_tri = min(prm["max_triangles"],
-                      max(20000, int(D["tri_km2"] * area_m2 / 1e6)))
-        voxel = SHELL_VOXEL.get(prm["detail"], D["voxel"])
-        if n_veg:
-            sx, sy, shag, tris, vox, voxz, sinfo = build_shell(
-                V, need, voxel, max_tri, density, say)
-        else:
-            sx = sy = shag = np.zeros(0)
-            tris = np.zeros((0, 3), np.uint32)
-            vox, voxz = voxel, shell_vz(voxel)
-            sinfo = {"simplified_from": 0, "error_m": 0.0}
-        shell = (sx, sy, shag, tris, vox, voxz, max_tri, sinfo)
-        timings["shell_s"] = round(time.time() - t0, 2)
-
     # Outputs in the local frame.
-    say("[6/6] Writing")
+    say("[5/5] Writing")
     t0 = time.time()
     bx, byy = frame.to_enu(np.array([p[0] for p in ring_xy]),
                            np.array([p[1] for p in ring_xy]))
@@ -1667,22 +1489,6 @@ def run(params, out_dir, say=say_default, area_dir=None):
         veg["shapes"] = {"file": "shapes.bin", "count": int(len(recs)),
                          **counts, "record": RECORD * 4,
                          "profile": list(PROFILE)}
-    if shell is not None:
-        sx, sy, shag, tris, vox, voxz, max_tri, sinfo = shell
-        V4 = np.zeros((len(sx), 4), np.float32)
-        if len(sx):
-            zg = ld.sample_bilinear(dem, ggrid, sx, sy)
-            xe, yn = frame.to_enu(sx, sy)
-            V4[:, 0], V4[:, 1] = xe, yn
-            V4[:, 2] = zg + shag
-            V4[:, 3] = shag
-        with open(os.path.join(out_dir, "shell.bin"), "wb") as f:
-            f.write(V4.astype("<f4").tobytes())
-            f.write(np.ascontiguousarray(tris, "<u4").tobytes())
-        veg["shell"] = {"file": "shell.bin", "vertices": int(len(V4)),
-                        "triangles": int(len(tris)), "voxel_m": round(vox, 3),
-                        "voxel_z_m": round(voxz, 3), "budget": int(max_tri),
-                        **sinfo}
     # Ground in the local frame, row 0 south; x0, y0 = the south-west sample.
     gc_ = D["gcell"]
     gx0 = math.floor(bbox[0] / gc_) * gc_ - gc_
@@ -1725,7 +1531,7 @@ def run(params, out_dir, say=say_default, area_dir=None):
     with open(os.path.join(out_dir, "veg.json"), "w") as f:
         json.dump(veg, f, indent=1)
     sizes = {n: os.path.getsize(os.path.join(out_dir, n))
-             for n in ("shapes.bin", "shell.bin", "ground.bin")
+             for n in ("shapes.bin", "ground.bin")
              if os.path.exists(os.path.join(out_dir, n))}
     say("  " + ", ".join(f"{k} {v / 1e6:.2f} MB" for k, v in sizes.items()))
     say(f"Done in {secs:.1f} s")
@@ -1891,7 +1697,7 @@ def demo(out_dir, say=say_default):
                                    zone, False)
         ring.append([round(float(lon[0]), 8), round(float(lat[0]), 8)])
     params = {"source": {"npz": npz}, "area": ring,
-              "looks": ["shapes", "shell"], "detail": "medium",
+              "looks": ["shapes"], "detail": "medium",
               "min_height": 0.5, "brush_top": 2.0, "max_triangles": 300000}
     with open(os.path.join(out_dir, "params.json"), "w") as f:
         json.dump(params, f, indent=1)

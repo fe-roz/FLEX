@@ -75,9 +75,9 @@ const server = http.createServer((req, res) => {
     // ── Recents (EPT + PLT) ───────────────────────────────────────────────────
     // (served from My data once it exists — mine.js; the old files until then)
     } else if (sanitizedPath === '/api/recents' && (req.method === 'GET' || req.method === 'POST')) {
-        mine.handleRecents(req, res).then(done => { if (!done) (req.method === 'GET' ? handleRecentsGet : handleRecentsPost)(req, res); });
+        mine.handleRecents(req, res).then(done => { if (!done) jsonResponse(res, { ok: false, error: 'My data is not ready' }, 503); });
     } else if (sanitizedPath === '/api/plt-cache' && (req.method === 'GET' || req.method === 'POST')) {
-        mine.handlePltCache(req, res, parsedUrl.query).then(done => { if (!done) (req.method === 'GET' ? handlePltCacheGet : handlePltCachePost)(req, res); });
+        mine.handlePltCache(req, res, parsedUrl.query).then(done => { if (!done) jsonResponse(res, { ok: false, error: 'My data is not ready' }, 503); });
     } else if (sanitizedPath === '/api/declination' && req.method === 'GET') {
         handleDeclinationLocal(req, res);
     } else if (sanitizedPath === '/api/entwine/config' && req.method === 'GET') {
@@ -122,22 +122,12 @@ const server = http.createServer((req, res) => {
     // ── Surface routes (route_api.js) ────────────────────────────────────────
     } else if (sanitizedPath.startsWith('/api/route/')) {
         routeGen.handle(req, res, sanitizedPath.slice('/api/route/'.length), parsedUrl.query);
-    // ── Vegetation shapes (veg_api.js) ───────────────────────────────────────
-    } else if (sanitizedPath.startsWith('/api/veg/')) {
-        vegGen.handle(req, res, sanitizedPath.slice('/api/veg/'.length), parsedUrl.query);
     // ── Local LiDAR: USGS tiles found, downloaded, checked, built and served here (lidar_local_api.js) ──
     } else if (sanitizedPath.startsWith('/api/lidar-local/')) {
         lidarLocal.handle(req, res, sanitizedPath.slice('/api/lidar-local/'.length), parsedUrl.query);
     // ── Processed areas (areas_api.js) ───────────────────────────────────────
     } else if (sanitizedPath === '/api/areas' || sanitizedPath.startsWith('/api/areas/')) {
         areaGen.handle(req, res, sanitizedPath.slice('/api/areas'.length).replace(/^\//, ''), parsedUrl.query);
-    // ── LiDAR derivations (vegetation density, voids) ────────────────────────
-    } else if (sanitizedPath === '/api/lidar/derive' && req.method === 'POST') {
-        handleLidarDerive(req, res);
-    } else if (sanitizedPath.startsWith('/api/lidar/status/') && req.method === 'GET') {
-        handleLidarStatus(req, res, sanitizedPath.slice('/api/lidar/status/'.length));
-    } else if (sanitizedPath.startsWith('/api/lidar/result/') && req.method === 'GET') {
-        handleLidarResult(req, res, sanitizedPath.slice('/api/lidar/result/'.length));
     // ── Project library (notes, leads, documents; library.js) ────────────────
     } else if (sanitizedPath.startsWith('/api/caltopo/')) {
         caltopoApi.handle(req, res, sanitizedPath.slice('/api/caltopo/'.length), parsedUrl.query);
@@ -467,51 +457,6 @@ function handleDeclinationLocal(req, res) {
     }
 }
 
-// Stores each PLT file as user_files/plt_cache/<name>.plt so recents can
-// reload surveys without requiring the user to re-pick the file.
-
-const PLT_CACHE_DIR = path.join(__dirname, 'user_files', 'plt_cache');
-
-function _safePltName(name) {
-    // Strip path separators and keep only safe characters
-    return name.replace(/[/\\?%*:|"<>]/g, '_').slice(0, 200);
-}
-
-function handlePltCacheGet(req, res) {
-    const parsedUrl = require('url').parse(require('url').resolve('http://x', req.url), true);
-    const name = parsedUrl.query.name;
-    if (!name) { res.writeHead(400); res.end('Missing name'); return; }
-    const filePath = path.join(PLT_CACHE_DIR, _safePltName(name) + '.plt');
-    try {
-        if (!fs.existsSync(filePath)) { res.writeHead(404); res.end('Not found'); return; }
-        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-        fs.createReadStream(filePath).pipe(res);
-    } catch(e) {
-        console.warn('[plt-cache] read error:', e.message);
-        res.writeHead(500); res.end('Error');
-    }
-}
-
-function handlePltCachePost(req, res) {
-    let body = '';
-    req.on('data', chunk => { body += chunk.toString(); });
-    req.on('end', () => {
-        try {
-            const { name, text } = JSON.parse(body);
-            if (!name || !text) { jsonResponse(res, { ok: false, error: 'Missing name or text' }, 400); return; }
-            if (!fs.existsSync(PLT_CACHE_DIR)) fs.mkdirSync(PLT_CACHE_DIR, { recursive: true });
-            const filePath = path.join(PLT_CACHE_DIR, _safePltName(name) + '.plt');
-            fs.writeFileSync(filePath, text, 'utf8');
-            console.log('[plt-cache] saved', filePath);
-            jsonResponse(res, { ok: true });
-        } catch(e) {
-            console.warn('[plt-cache] write error:', e.message);
-            jsonResponse(res, { ok: false, error: e.message }, 400);
-        }
-    });
-}
-
-
 // ── Local Entwine server integration ─────────────────────────────────────────
 
 const ENTWINE_CONFIG_FILE = path.join(__dirname, 'user_files', 'entwine_config.json');
@@ -693,41 +638,6 @@ function handleUpdatesApply(req, res) {
     });
 }
 
-// ── Recents handlers ──────────────────────────────────────────────────────────
-
-const RECENTS_FILE = path.join(__dirname, 'user_files', 'recents.json');
-
-function handleRecentsGet(req, res) {
-    try {
-        if (fs.existsSync(RECENTS_FILE)) {
-            const raw = fs.readFileSync(RECENTS_FILE, 'utf8');
-            jsonResponse(res, JSON.parse(raw));
-        } else {
-            jsonResponse(res, { ept: [], plt: [] });
-        }
-    } catch (e) {
-        console.warn('[recents] read error:', e.message);
-        jsonResponse(res, { ept: [], plt: [] });
-    }
-}
-
-function handleRecentsPost(req, res) {
-    let body = '';
-    req.on('data', chunk => { body += chunk.toString(); });
-    req.on('end', () => {
-        try {
-            const data = JSON.parse(body);
-            const dir = path.dirname(RECENTS_FILE);
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-            fs.writeFileSync(RECENTS_FILE, JSON.stringify(data, null, 2), 'utf8');
-            jsonResponse(res, { ok: true });
-        } catch (e) {
-            console.warn('[recents] write error:', e.message);
-            jsonResponse(res, { ok: false, error: e.message }, 400);
-        }
-    });
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Terrain Export  (/api/export/*)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -750,9 +660,17 @@ const terrainGen = require('./terrain_generate')({ python: CONDA_PYTHON, script:
 const routeGen = require('./route_api')({ python: process.env.FLEX_ROUTE_PYTHON || CONDA_PYTHON, script: process.env.FLEX_ROUTE_SCRIPT || path.join(__dirname, 'route_cost.py'),
     outRoot: path.join(__dirname, 'user_files', 'jobs', 'route'),
     cacheDir: process.env.FLEX_ROUTE_CACHE || path.join(__dirname, 'user_files', 'jobs', 'route', '_cache') });
-// Vegetation shapes (veg_api.js → veg_shapes.py); FLEX_VEG_SCRIPT / FLEX_VEG_PYTHON point at another script / interpreter (the tests' stub)
-const vegGen = require('./veg_api')({ python: process.env.FLEX_VEG_PYTHON || CONDA_PYTHON, script: process.env.FLEX_VEG_SCRIPT || path.join(__dirname, 'veg_shapes.py'),
-    outRoot: path.join(__dirname, 'user_files', 'jobs', 'veg'), savedRoot: path.join(__dirname, 'user_files', 'veg') });
+// Vegetation sets kept with the old Vegetation shapes panel become processed areas (veg_migrate.js); trees and brush are made by Process now.
+// The Caves panel's Recent list lives in My data (mine.js). A computer that never moved it in does it now: copies only,
+// recents.json and plt_cache/ stay as they were (the old fallback that read them went in Dec 2026).
+try {
+    if (!mine.exists()) {
+        const r = mine.migrate({ go: true });
+        if (r.done) console.log(`[mine] Recent list moved into My data: ${r.back.plt.length} caves` + (r.problems.length ? '; PROBLEMS: ' + r.problems.join('; ') : ''));
+    }
+} catch (e) { console.warn('[mine] moving the Recent list in:', e.message || e); }
+try { require('./veg_migrate').migrate({ savedRoot: process.env.FLEX_VEG_SAVED_DIR || path.join(__dirname, 'user_files', 'veg'), areasRoot: AREAS_ROOT, log: m => console.log(m) }); }
+catch (e) { console.warn('[veg] moving kept sets:', e.message || e); }
 
 function handleExportTerrain(req, res) {
     let body = '';
@@ -1041,13 +959,8 @@ function handleExportDownload(req, res, jobId) {
 }
 
 // ── LiDAR derivations ────────────────────────────────────────────────────────
-// Vegetation density and void rasters from a bbox, via lidar_derive.py. Same
-// job shape as the terrain export: POST returns a jobId, the client polls
-// status, then fetches the rasters. Kept as its own set of routes rather than
-// folded into the export because the intents differ -- one makes a portable
-// viewer, the other answers a question about an area.
-
-const _lidarJobs = {};   // jobId -> { status, progress, outDir, error }
+// Brush density and void rasters (lidar_derive.py) are run by Process for a saved area (areas_api.js). The old
+// /api/lidar/derive|status|result routes had no caller and went in Dec 2026.
 const LIDAR_SCRIPT  = path.join(__dirname, 'lidar_derive.py');
 const LIDAR_OUT_DIR = path.join(__dirname, 'user_files', 'lidar');
 // Processed areas (areas_api.js): FLEX_AREA_GROUND_SCRIPT / FLEX_VEG_SCRIPT / FLEX_LIDAR_SCRIPT / FLEX_AREA_PYTHON / FLEX_AREAS_DIR for the tests' stand-ins
@@ -1068,152 +981,8 @@ const jobsApi = require('./jobs_api')({ sources: {
     phone:   { jobs: phoneApi.jobs, pct: phoneApi.pctOf },
     export:  { jobs: _exportJobs, pct: exportPct, download: id => '/api/export/download/' + id },
     terrain: { jobs: terrainGen.jobs, pct: terrainGen.pctOf },
-    analyze: { jobs: _lidarJobs, pct: lidarPct },
     route:   { jobs: routeGen.jobs, pct: routeGen.pctOf },
-    veg:     { jobs: vegGen.jobs, pct: vegGen.pctOf },
     area:    { jobs: areaGen.jobs, pct: areaGen.pctOf },
     lidar:   { jobs: lidarLocal.jobs, pct: lidarLocal.pctOf },
 } });
 
-function handleLidarDerive(req, res) {
-    let body = '';
-    req.on('data', c => { body += c; });
-    req.on('end', () => {
-        let params;
-        try { params = JSON.parse(body); } catch (e) {
-            return jsonResponse(res, { ok: false, error: 'Invalid JSON' }, 400);
-        }
-        const {
-            bbox,
-            eptPath,
-            cell            = null,      // null => chosen from data density
-            veg_band        = [0.30, 1.50],
-            void_depth      = -1.0,
-            void_min_points = 3,
-            // Garbage removal only. Generous on purpose: real voids live below
-            // ground and must survive. Never tighten this to "clean up noise".
-            low_cut         = -20.0,
-            high_cut        = 120.0,
-            stat            = 'median',
-        } = params;
-
-        if (!bbox || bbox.length !== 4)
-            return jsonResponse(res, { ok: false, error: 'bbox required: [minLon,minLat,maxLon,maxLat]' }, 400);
-        if (!eptPath)
-            return jsonResponse(res, { ok: false, error: 'eptPath is required — select a loaded dataset' }, 400);
-
-        const jobId  = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const outDir = path.join(LIDAR_OUT_DIR, jobId);
-        fs.mkdirSync(outDir, { recursive: true });
-
-        _lidarJobs[jobId] = { status: 'running', progress: [], outDir, error: null, errLines: [], name: 'Analyze: vegetation and voids', started: Date.now(), ended: null, cancelled: false, proc: null };
-        jsonResponse(res, { ok: true, jobId });
-
-        const args = [
-            LIDAR_SCRIPT,
-            '--ept',             eptPath,
-            '--bbox',            ...bbox.map(String),
-            '--out-dir',         outDir,
-            '--veg-band',        String(veg_band[0]), String(veg_band[1]),
-            '--void-depth',      String(void_depth),
-            '--void-min-points', String(void_min_points),
-            '--low-cut',         String(low_cut),
-            '--high-cut',        String(high_cut),
-            '--stat',            stat,
-        ];
-        if (cell) args.push('--cell', String(cell));
-
-        const proc = spawn(CONDA_PYTHON, args);
-        _lidarJobs[jobId].proc = proc;
-        proc.stdout.on('data', d => {
-            d.toString().split('\n').forEach(line => {
-                line = line.trim();
-                if (!line) return;
-                console.log('[lidar]', line);
-                _lidarJobs[jobId].progress.push(line);
-            });
-        });
-        proc.stderr.on('data', d => {
-            d.toString().split('\n').forEach(line => {
-                line = line.trim();
-                if (!line) return;
-                console.warn('[lidar-err]', line);
-                _lidarJobs[jobId].progress.push('! ' + line);
-                _lidarJobs[jobId].errLines.push(line);
-            });
-        });
-        // Python could not even start (wrong FLEX_PYTHON): say so, not "code null".
-        proc.on('error', e => { _lidarJobs[jobId].errLines.push(`Could not start Python (${e.code || e.message})`); });
-        proc.on('close', code => {
-            const job = _lidarJobs[jobId];
-            const ok = code === 0 && fs.existsSync(path.join(outDir, 'derived.json')) && !job.cancelled;
-            job.status = ok ? 'done' : 'error'; job.ended = Date.now(); job.proc = null;
-            try { fs.writeFileSync(path.join(outDir, 'log.txt'), job.progress.join('\n') + '\n'); } catch (_) {}   // the whole output, for the Jobs panel's Log
-            if (!ok && job.cancelled) { job.error = 'Cancelled'; try { fs.appendFileSync(path.join(outDir, 'log.txt'), 'CANCELLED\n'); } catch (_) {} }
-            else if (!ok) {
-                // The reason, for the panel: the last lines the script wrote on stderr
-                // (its own "ERROR: ..." line comes last), kept in log.txt too.
-                const lines = _lidarJobs[jobId].errLines.filter(l => !/^\s*File "|^\s+\S/.test(l));
-                const why = (lines.length ? lines : _lidarJobs[jobId].errLines).slice(-3).join(' | ');
-                _lidarJobs[jobId].error = (why || 'Nothing was written') + ` (exit ${code})`;
-                try { fs.appendFileSync(path.join(outDir, 'log.txt'), 'FAILED: ' + _lidarJobs[jobId].error + '\n'); } catch (_) {}
-            }
-            console.log('[lidar]', ok ? 'done: ' + jobId : 'failed: ' + jobId + ' (' + code + ')');
-        });
-    });
-}
-
-function lidarPct(job) {
-    const lines = job.progress;
-    const last  = lines[lines.length - 1] || '';
-    let pct = 5;
-    if      (last.includes('[1/')) pct = 10;
-    else if (last.includes('[2/')) pct = 35;
-    else if (last.includes('[3/')) pct = 75;
-    else if (last.includes('[4/')) pct = 95;
-    if (job.status === 'done')  pct = 100;
-    if (job.status === 'error') pct = 100;
-    return pct;
-}
-function handleLidarStatus(req, res, jobId) {
-    const job = _lidarJobs[jobId];
-    if (!job) return jsonResponse(res, { ok: false, error: 'Unknown job' }, 404);
-    const last  = job.progress[job.progress.length - 1] || '';
-    const pct = lidarPct(job);
-    let meta = null;
-    if (job.status === 'done') {
-        try { meta = JSON.parse(fs.readFileSync(path.join(job.outDir, 'derived.json'), 'utf8')); }
-        catch (_) {}
-    }
-    jsonResponse(res, { status: job.status, progress: pct, message: last,
-                        error: job.error, meta });
-}
-
-// Serves a file out of a finished job: the PNG overlays, derived.json, or a
-// GeoTIFF for download. Path is <jobId>/<filename>, filename whitelisted.
-function handleLidarResult(req, res, rest) {
-    const parts = rest.split('/');
-    const jobId = parts[0];
-    const name  = parts.slice(1).join('/');
-    const job   = _lidarJobs[jobId];
-    if (!job || job.status !== 'done')
-        return jsonResponse(res, { ok: false, error: 'Not ready' }, 404);
-    if (!/^[A-Za-z0-9_.-]+$/.test(name) || name.includes('..'))
-        return jsonResponse(res, { ok: false, error: 'Bad name' }, 400);
-
-    const file = path.join(job.outDir, name);
-    if (!file.startsWith(job.outDir) || !fs.existsSync(file))
-        return jsonResponse(res, { ok: false, error: 'Not found' }, 404);
-
-    const ext  = path.extname(name).toLowerCase();
-    const type = ext === '.png'  ? 'image/png'
-               : ext === '.json' ? 'application/json'
-               : ext === '.tif'  ? 'image/tiff'
-               : 'application/octet-stream';
-    const head = { 'Content-Type': type,
-                   'Content-Length': fs.statSync(file).size,
-                   'Access-Control-Allow-Origin': '*' };
-    if (ext === '.tif') head['Content-Disposition'] = `attachment; filename="${name}"`;
-    res.writeHead(200, head);
-    fs.createReadStream(file).pipe(res);
-}
