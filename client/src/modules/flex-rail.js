@@ -130,6 +130,7 @@
     all.filter(p => p.id === pj.pid || showArch || !isArch(p)).forEach(p => m.appendChild(item('📁 ' + (p.name || p.id), p.id === pj.pid ? 'open now' : '', () => { if (p.id !== pj.pid) (window._pjx ? window._pjx.open(p.id) : A.setProject(p.id)); }, p.id === pj.pid)));
     if (nArch) m.appendChild(item((showArch ? 'Hide archived' : 'Show archived') + ` (${nArch})`, '', () => { try { localStorage.setItem('flex.pjx.archived', showArch ? '0' : '1'); } catch (_) {} if (window._pjx && window._pjx.paintLive) try { window._pjx.paintLive(); } catch (_) {} pickProject(anchor); }));
     m.appendChild(item('＋ New project…', '', () => A.newProject()));
+    m.appendChild(item('Open a project folder…', 'any folder, a shared Drive folder included', () => A.openFolder()));
     m.appendChild(item('Close this panel', '', () => $('projectCollapsible').classList.remove('show')));
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();

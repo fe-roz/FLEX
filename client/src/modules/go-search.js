@@ -24,7 +24,7 @@ import { utmToLatLon } from './compass-plt.js';
 // tab: a tab of the icon named (📁 Project holds Project / Docs / Review, Map holds Layers / Terrain; flex-rail.js).
 // words: other names people look for it by. pj: needs a project open.
 export const PANELS = [
-  { sel: '#projectCollapsible', name: 'Project', words: 'projects open switch new folder stats' },
+  { sel: '#projectCollapsible', name: 'Project', words: 'projects open switch new folder stats open a project folder shared google drive dropbox' },
   { sel: '#mapLayersCollapsible', name: 'Layers', tab: 'Map', words: 'map layers base overlay imagery satellite opacity' },
   { sel: '#terrainCollapsible', name: 'Terrain', tab: 'Map', words: 'map dem ground elevation hillshade' },
   { sel: '#lidarCollapsible', name: 'LiDAR', words: 'point cloud classes incidence splat scene' },

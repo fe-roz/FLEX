@@ -34,6 +34,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const FL = require('./viewer_build/libs/flexlib.js');            // the rules (replay, moves) — the same file the page runs
 
 const ROOT = process.env.FLEX_LIBRARY_DIR || path.join(__dirname, 'user_files', 'library');   // env: tests
@@ -86,7 +87,20 @@ function makeFolder(dir, id, name) {
   if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString() }, null, 1));
   const fi = path.join(dir, '.flex', 'files.json');
   if (!fs.existsSync(fi)) fs.writeFileSync(fi, '{}');
+  const rm = path.join(dir, 'Read me.txt');
+  if (!fs.existsSync(rm)) { try { fs.writeFileSync(rm, README); } catch (_) {} }
 }
+const README = [
+  'This folder is a FLEX project.',
+  '',
+  'Open it in FLEX with Project > Open a project folder... It can live anywhere, a synced',
+  'Google Drive or Dropbox folder included: everyone who has the folder opens the same project.',
+  '',
+  'The .flex folder is FLEX\'s own data. Each computer writes only its own log file there,',
+  'so several people can share the folder without overwriting each other. Do not edit or',
+  'delete anything in .flex by hand.',
+  '',
+].join('\r\n');
 /**
  * Name a project, or add a new one. A new project gets its folder
  * (default user_files/projects/<name>/, or `dir`). A project already in the
@@ -144,6 +158,87 @@ function adoptFolder(id, dir) {
   _seq.clear(); _blobIndex = null;
 }
 
+// ── Open a project folder ───────────────────────────────────────────────────
+// A project can live in any folder (a synced Google Drive folder, a USB disk…). "Open a project folder…" lists
+// folders on this computer (browse) and either registers a folder that is already a FLEX project (its
+// .flex/project.json says which) or makes a chosen folder into a new project (its files stay where they are).
+// Nothing is moved or deleted. Only the page on this computer may ask (the server answers 127.0.0.1 only by
+// default; a request from elsewhere is refused all the same).
+function folderProject(d) {
+  try { const o = JSON.parse(fs.readFileSync(path.join(d, '.flex', 'project.json'), 'utf8')); return o && ID_RE.test(o.id || '') ? { id: o.id, name: String(o.name || '').slice(0, 60) || o.id } : null; } catch (_) { return null; }
+}
+const sameDir = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch (_) { return path.resolve(a) === path.resolve(b); } };
+/** Good starting places: home, its usual folders, synced-drive folders that exist, drives (Windows), FLEX's own. */
+function browseRoots() {
+  const home = os.homedir(), out = [], seen = new Set();
+  const add = (label, p) => { try { if (!p || seen.has(p) || !fs.statSync(p).isDirectory()) return; } catch (_) { return; } seen.add(p); out.push({ label, path: p }); };
+  add('Home', home);
+  ['Desktop', 'Documents', 'Google Drive', 'GoogleDrive', 'My Drive', 'Dropbox', 'OneDrive'].forEach(n => add(n, path.join(home, n)));
+  try { fs.readdirSync(path.join(home, 'Library', 'CloudStorage')).forEach(n => add(n.replace(/^GoogleDrive-.*/, 'Google Drive'), path.join(home, 'Library', 'CloudStorage', n))); } catch (_) {}   // macOS
+  if (process.platform === 'win32') for (const c of 'CDEFGHIJKLMNOPQRSTUVWXYZ') add(c + ':', c + ':\\');
+  else add('Computer', '/');
+  add('FLEX projects', PROJECTS_DIR);
+  return out;
+}
+/** A folder's sub-folders (names only), and whether each (and it) is a FLEX project. */
+function browse(p) {
+  const dir = p ? path.resolve(String(p)) : null;
+  if (!dir) return { path: null, roots: browseRoots(), dirs: [] };
+  let ents;
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw new Error('cannot open that folder'); }
+  const dirs = ents.filter(e => (e.isDirectory() || e.isSymbolicLink()) && !e.name.startsWith('.') && !e.name.startsWith('$'))
+    .map(e => { const f = path.join(dir, e.name); try { if (!fs.statSync(f).isDirectory()) return null; } catch (_) { return null; } const pr = folderProject(f); return { name: e.name, project: pr ? pr.name : null }; })
+    .filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).slice(0, 2000);
+  const up = path.dirname(dir);
+  const pr = folderProject(dir), known = pr && projects().find(x => x.id === pr.id);
+  return { path: dir, parent: up !== dir ? up : null, project: pr, open: !!(known && known.dir && sameDir(absDir(known.dir), dir)), roots: browseRoots(), dirs };
+}
+/**
+ * Open a folder as a project. A FLEX project folder is added to the list (same id: the same project on every
+ * computer). Another folder becomes a new project only with create (named `name`, or after the folder).
+ * → { id, name, added | already | moved | created } or { notProject: true }.
+ */
+function openFolder(p, { create = false, name = '' } = {}) {
+  const dir = p ? path.resolve(String(p)) : null;
+  try { if (!dir || !fs.statSync(dir).isDirectory()) throw 0; } catch (_) { throw new Error('that folder does not exist'); }
+  if (dir.split(path.sep).includes('.flex')) throw new Error('choose the project folder itself, not a folder inside .flex');
+  if (sameDir(dir, USER_FILES) || sameDir(dir, ROOT) || sameDir(dir, PROJECTS_DIR)) throw new Error('that is one of FLEX\'s own folders: choose a project folder inside it');
+  const list = projects();
+  const pr = folderProject(dir);
+  if (pr) {
+    const p0 = list.find(x => x.id === pr.id);
+    if (p0 && p0.private) throw new Error('that folder is My data, which is always open');
+    if (p0 && p0.dir && sameDir(absDir(p0.dir), dir)) return { id: pr.id, name: p0.name || pr.name, already: true };
+    if (p0 && p0.dir && isProjectFolder(absDir(p0.dir), pr.id)) throw new Error(`this project is already open from another folder (${absDir(p0.dir)}). One computer opens one copy of a project.`);
+    if (p0 && !p0.dir) throw new Error('this project is in FLEX\'s old library on this computer: move it to a folder first (tools/migrate_to_project_folders.js), then open this folder');
+    if (p0) { p0.dir = relDir(dir); saveProjects(list); _seq.clear(); _blobIndex = null; mirrorArchived(pr.id); return { id: pr.id, name: p0.name || pr.name, moved: true }; }   // its old folder is gone: this is it now
+    list.push({ id: pr.id, name: pr.name, dir: relDir(dir) });
+    saveProjects(list); _seq.clear(); _blobIndex = null;
+    makeFolder(dir, pr.id, pr.name);                   // what a folder from an older FLEX lacks (nothing is overwritten)
+    mirrorArchived(pr.id);
+    return { id: pr.id, name: pr.name, added: true };
+  }
+  if (!create) return { notProject: true, name: path.basename(dir) };
+  for (const x of list) if (x.dir) {                   // not inside another project's folder, nor around one
+    const r = path.relative(absDir(x.dir), dir), r2 = path.relative(dir, absDir(x.dir));
+    if (!r.startsWith('..') && !path.isAbsolute(r)) throw new Error('that folder is inside another project\'s folder');
+    if (r2 && !r2.startsWith('..') && !path.isAbsolute(r2)) throw new Error('that folder holds another project\'s folder');
+  }
+  const id = crypto.randomBytes(8).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || ('p' + Date.now());
+  const nm = String(name || '').trim().slice(0, 60) || path.basename(dir).slice(0, 60) || 'Project';
+  makeFolder(dir, id, nm);
+  list.push({ id, name: nm, dir: relDir(dir) });
+  saveProjects(list);
+  return { id, name: nm, created: true };
+}
+/** A cheap fingerprint of a project's logs (and every docs log): it changes when another computer's log grows. */
+function stamp(pid) {
+  const dirs = (pid ? scopeDirs('p-' + pid) || [] : []).concat(scopeDirs('docs') || []);
+  const own = `log-${device()}.jsonl`;                 // this PC's own writes don't count: the page has them already
+  return dirs.map(d => logFiles(d).filter(n => n !== own).map(n => { try { const st = fs.statSync(path.join(d, n)); return n + ':' + st.size + ':' + Math.round(st.mtimeMs); } catch (_) { return n; } }).join(',')).join('|');
+}
+const loopback = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
+
 // ── Logs ─────────────────────────────────────────────────────────────────────
 /** Every folder a scope's entries live in (for reading). */
 function scopeDirs(scope) {
@@ -172,7 +267,12 @@ function writeDir(scope, pid) {
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
-const logFiles = d => { try { return fs.readdirSync(d).filter(n => /^log-[A-Za-z0-9_-]+\.jsonl$/.test(n)).sort(); } catch (_) { return []; } };
+// A device's log is log-<dev>.jsonl. A synced folder (Google Drive, Dropbox…) can leave conflict copies beside it,
+// such as "log-<dev> (1).jsonl" or "log-<dev> (conflicted copy).jsonl": they are read too, and an entry found in
+// two files counts once (same id). This PC only ever appends to its own plain log-<dev>.jsonl.
+const LOG_RE = /^log-([A-Za-z0-9_-]+)(?: [^/\\]*)?\.jsonl$/;
+const isCopy = n => !/^log-[A-Za-z0-9_-]+\.jsonl$/.test(n);
+const logFiles = d => { try { return fs.readdirSync(d).filter(n => LOG_RE.test(n)).sort((a, b) => isCopy(a) - isCopy(b) || (a < b ? -1 : a > b ? 1 : 0)); } catch (_) { return []; } };
 function lines(text) {
   return String(text || '').split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
 }
@@ -181,7 +281,12 @@ const fileText = f => { const t = fs.readFileSync(f, 'utf8'); return t && !t.end
 function read(scope, at) {
   const dirs = scopeDirs(scope);
   if (!dirs) return '';
-  const text = dirs.map(d => logFiles(d).map(n => fileText(path.join(d, n))).join('')).join('');
+  const files = dirs.flatMap(d => logFiles(d).map(n => path.join(d, n)));
+  let text = files.map(fileText).join('');
+  if (files.some(f => isCopy(path.basename(f)))) {          // conflict copies: each entry once
+    const seen = new Set();
+    text = text.split('\n').filter(l => { if (!l.trim()) return false; let id = null; try { id = JSON.parse(l).id; } catch (_) {} if (id == null) return true; if (seen.has(id)) return false; seen.add(id); return true; }).join('\n') + '\n';
+  }
   // A snapshot: only the entries up to a moment (an ISO time, or a day = the end of it).
   if (at) { const t = FL.snapshotTime(at); if (!t) return ''; return lines(text).filter(e => !e.t || e.t <= t).map(e => JSON.stringify(e)).join('\n') + '\n'; }
   return text;
@@ -195,9 +300,11 @@ function nextSeq(scope) {
   if (!_seq.has(scope)) {
     let max = 0;
     const dirs = scope === 'docs' ? [...scopeDirs('docs'), path.join(root(), 'docs')] : scopeDirs(scope);
-    for (const d of dirs) {
-      const f = path.join(d, `log-${device()}.jsonl`);
-      if (fs.existsSync(f)) lines(fs.readFileSync(f, 'utf8')).forEach(e => { if (e.seq > max) max = e.seq; });
+    for (const d of dirs) {                            // our own file and any conflict copy of it
+      for (const n of logFiles(d)) {
+        if (LOG_RE.exec(n)[1] !== device()) continue;
+        lines(fs.readFileSync(path.join(d, n), 'utf8')).forEach(e => { if (e.dev === device() && e.seq > max) max = e.seq; });
+      }
     }
     _seq.set(scope, max);
   }
@@ -495,6 +602,11 @@ async function handle(req, res, rest, query) {
     }
     if (req.method === 'POST' && rest === 'merge') return json(res, { added: merge(q.scope, JSON.parse((await body(req)).toString('utf8')), pidOf(q)) });
     if (req.method === 'GET' && rest === 'projects') return json(res, projectsOut());
+    // Open a project folder…: browse folders on this computer, open (or make) a project in one.
+    if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
+    if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
+    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'GET' && rest === 'stamp') return json(res, { stamp: stamp(pidOf(q)) });
     if (req.method === 'POST' && rest === 'projects') { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); setProject(o.id, o.name); return json(res, projectsOut()); }
     // A project's card numbers and footprint (computed by the page from its
     // survey files, kept so the Projects list needn't read them every time).
@@ -586,4 +698,4 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

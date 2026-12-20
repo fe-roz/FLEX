@@ -188,7 +188,8 @@
     const opts = (pj.projects || []).filter(p => p.id !== pj.pid && (!isArch(p) || showArchived())).map(p => ({ label: ['folder', p.name || p.id], sub: X.info[p.id] ? short(X.info[p.id]) : '', value: p.id }));
     opts.unshift({ label: 'No project', sub: 'close this one: its things are put away, My data stays', value: '__none' });        // first
     opts.push({ label: ['plus', 'New project…'], value: '__new' });
-    choose('Switch project', '', opts).then(v => { if (!v) return; if (v === '__new') A.newProject(); else A.setProject(v === '__none' ? null : v); });
+    opts.push({ label: ['folder', 'Open a project folder…'], sub: 'a project in any folder, a shared Drive folder included', value: '__folder' });
+    choose('Switch project', '', opts).then(v => { if (!v) return; if (v === '__new') A.newProject(); else if (v === '__folder') A.openFolder(); else A.setProject(v === '__none' ? null : v); });
   }
   function author(root) {
     const r = el('div', 'pj-row pj-sub pjx-author');
@@ -215,6 +216,8 @@
       section(root, 'Projects', true, b => {
         const bar = el('div', 'pj-row');
         bar.appendChild(btn(['plus', 'New project'], () => A.newProject(), 'small primary'));
+        const of = btn(['folder', 'Open a project folder…'], () => A.openFolder(), 'small'); of.title = 'Open a project that lives in a folder (a shared Google Drive folder, a USB disk), or make a folder a project';
+        bar.appendChild(of);
         bar.appendChild(btn(['download', 'From a sync file…'], () => A.importSync(), 'small'));
         if (ws() && ws().sets && ws().sets().length) { const cs = btn(['folder', 'From a cave set…'], () => fromCaveSet(), 'small'); cs.title = 'Turn a set of caves in My data into a new project'; bar.appendChild(cs); }
         b.appendChild(bar);
