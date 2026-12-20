@@ -114,6 +114,36 @@ export function setupCesiumInteractions({
   stopAoiDrawMode, renderPcList, renderPoiList, cycleCompassStyle, toggleMeasureMode,
 }) {
 const route = { pointCounter: 0, creatingRoute: "", routePoints: [], currentEntity: new Cesium.Entity() };
+
+// Finishing a camera line (R … B … R) keeps it as an ordinary route line: the line's points where the camera was, draped on the
+// ground like any other line (no heights kept). It goes into the open project (Surface), or My data (its Routes folder) with
+// no project open or a read-only one. Like other lines it is sent to CalTopo only when you ask (its card's Send, or the
+// project's "not in CalTopo" list). The red line drawn while recording gives way to the saved one; if saving fails it stays.
+// The points themselves are still taken at the camera, exactly as before.
+async function saveCameraLine(name, positions, entity) {
+  try {
+    const pts = (positions || []).map(p => Cesium.Cartographic.fromCartesian(p)).filter(Boolean)
+      .map(c => [+Cesium.Math.toDegrees(c.longitude).toFixed(7), +Cesium.Math.toDegrees(c.latitude).toFixed(7)]);
+    if (pts.length < 2) return null;                       // one point is no line
+    const nm = String(name || "").trim().slice(0, 120) || "Route";
+    const desc = "Drawn with the camera (R and B), " + new Date().toISOString().slice(0, 10) + ".";
+    const A = window._pjApi, pj = A && A.pj;
+    const FL = window.FlexLib, id = FL && FL.uid ? FL.uid(12) : "cl" + Date.now().toString(36);
+    let where = null;
+    if (pj && pj.pid && !pj.readonly) {
+      const e = await A.record("feature.set", { feature: id, kind: "line", coords: pts, name: nm, desc, group: "", style: { color: "#ff5a5a" } });
+      if (e) where = "the project (Surface)";
+    }
+    if (!where && window._myData && window._myData.adopt) {
+      await window._myData.adopt([{ id, kind: "line", coords: pts, name: nm, desc, group: "Routes", color: "#ff5a5a" }]);
+      where = "My data (Routes)";
+    }
+    if (!where) return null;
+    if (entity) cesiumViewer.entities.remove(entity);
+    if (A && A.toast) A.toast("Saved the line “" + nm + "” in " + where + ". Send it to CalTopo from its card when you want it there.");
+    return { id, where };
+  } catch (e) { console.warn("[camera line] not saved:", e); if (window._pjApi && window._pjApi.toast) window._pjApi.toast("Could not save the line: " + (e.message || e)); return null; }
+}
 const _clampFlyMult = clampFlyMult;
 const _otHandleClick = otHandleClick;
 const _globeGroundNow = globeGroundNow;
@@ -516,6 +546,7 @@ function (e) {
         route.routePoints.push(cesiumViewer.camera.position.clone());
         route.creatingRoute = labelName;
       }else{
+        saveCameraLine(route.creatingRoute, route.routePoints, route.currentEntity);   // kept as an ordinary route line (below)
         route.routePoints = [];
         console.log("Finished creating route");
         route.creatingRoute = "";

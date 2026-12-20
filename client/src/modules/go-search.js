@@ -57,7 +57,7 @@ export const KEYS = [
   { key: 'Z', name: 'Small point at the camera (no name)', words: 'point poi mark camera' },
   { key: 'X', name: 'Medium point at the camera (asks for a name)', words: 'point poi mark camera' },
   { key: 'C', name: 'Large point at the camera (asks for a name)', words: 'point poi mark camera' },
-  { key: 'R', name: 'Start or finish a route line at the camera', words: 'route line camera path' },
+  { key: 'R', name: 'Start or finish a route line at the camera (finishing saves it as a line)', words: 'route line camera path save plan' },
   { key: 'B', name: 'Add a route point at the camera', words: 'route waypoint camera' },
   { key: 'V', name: 'Depth measurement on/off', words: 'measure depth distance' },
   { key: '1–5', name: 'Point classes on/off (Show classes)', words: 'classes ground vegetation noise lidar' },
