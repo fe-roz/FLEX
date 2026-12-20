@@ -32,5 +32,7 @@ ok('row: running with percent', R.rowOf({ status: 'running', pct: 50, message: '
 ok('row: retrying says when', /Try 1 failed \(boom\); trying again in 2 min/.test(R.rowOf({ status: 'retrying', attempts: 1, error: 'boom', nextTry: T + 120e3 }, T).step));
 ok('row: failed shows the error', R.rowOf({ status: 'failed', error: 'Gave up' }, T).state === 'failed' && R.rowOf({ status: 'failed', error: 'Gave up' }, T).step === 'Gave up');
 ok('row: done shows the summary', R.rowOf({ status: 'done', summary: 'made' }, T).step === 'made');
+ok('row: the worker running it went silent', /Test Rig stopped answering \(last seen 20 min ago\)/.test(R.rowOf({ status: 'running', worker: 'pcAAAA', pct: 40 }, T, [rig({ online: false, at: T - 20 * 60e3 })]).step));
+ok('row: running normally while the worker is online', R.rowOf({ status: 'running', worker: 'pcAAAA', pct: 40 }, T, [rig()]).state === 'running');
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
