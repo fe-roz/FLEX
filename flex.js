@@ -3,6 +3,10 @@ import { meanSeaLevel } from 'https://esm.sh/egm96-universal@1.1.1';
 
 import "../Tokens.js";
 
+// The address of a LiDAR server on the network, for its point-cloud catalog (api.js; the panel that used the rest of
+// api.js is parked in client/src/parked/lan-server/).
+import { getBackendBaseUrl, toAbsoluteUrl } from "./client/src/modules/api.js";
+
 import { viewModel, loadLayers, updateLayerList, LAYER_CATALOG, addCatalogLayer, removeCatalogLayer } from "./client/src/modules/layers.js";
 import { initializeContextMenu } from "./client/src/modules/context-menu.js";
 import {
@@ -139,13 +143,15 @@ setupPotreeViewer({ Potree, flags });
 
 
 Cesium.Math.setRandomNumberSeed(0);
-// ── LiDAR footprints, OpenTopography, Data Files ─────────────
+// ── LiDAR footprints, a LAN server's point-cloud catalog, OpenTopography, Data Files ─────────────
 // Moved to client/src/modules/cesium-datasources.js (setupCesiumDatasources).
 import { setupCesiumDatasources } from "./client/src/modules/cesium-datasources.js";
-const { setLidarFootprintsVisible, setOtFootprintsVisible, _otHandleClick,
+const { setLidarFootprintsVisible, setOtFootprintsVisible, loadBackendCatalog, _otHandleClick,
         loadedDataFiles, renderDataFileList, addDataFile, removeDataFile } = setupCesiumDatasources({
-  Cesium, cesiumViewer, viewModel, ProxyUrlGenerator, notifyDataFilesChanged,
+  Cesium, cesiumViewer, viewModel, ProxyUrlGenerator, getBackendBaseUrl, toAbsoluteUrl, notifyDataFilesChanged,
 });
+// "Point clouds on a LAN server" (lidar-local.js): the server's catalog on the map, its clouds added from there.
+window._lanPointClouds = { base: getBackendBaseUrl, load: () => loadBackendCatalog({ show: true }) };
 
 
 

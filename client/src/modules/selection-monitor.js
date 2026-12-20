@@ -1,6 +1,7 @@
 // The floating "Add Point Cloud" button and the 100 ms watcher of the selected
-// entity. Moved out of flex.js (flex.js split, wave 2; see client/src/README.md); the LAN server's
-// area-of-interest selection went with the LAN server (Dec 2026).
+// entity (a footprint of a LAN server's point-cloud catalog has the cloud's link). Moved out of flex.js (flex.js split,
+// wave 2; see client/src/README.md); the LAN server panel's area-of-interest selection is parked with that panel
+// (client/src/parked/lan-server/, Dec 2026).
 //
 // Setup: setupSelectionMonitor({ cesiumViewer, ic })
 
