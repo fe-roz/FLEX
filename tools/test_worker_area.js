@@ -29,7 +29,7 @@ const srv = http.createServer((q, s) => {
   s.statusCode = 404; s.end('{}');
 });
 const fakeTerrain = { jobs: {}, handle() {} };
-const mkAreas = root => require('../areas_api')({ python: 'python3', groundScript: groundPy, vegScript: vegPy, prospectScript: groundPy, lidarScript: groundPy, mapsScript: groundPy, root, terrainGen: fakeTerrain, pollMs: 20, fetchTimeoutMs: 2000 });
+const mkAreas = root => require('../areas_api')({ python: 'python3', groundScript: groundPy, vegScript: vegPy, prospectScript: groundPy, lidarScript: groundPy, mapsScript: groundPy, root, terrainGen: fakeTerrain, pollMs: 20, fetchTimeoutMs: 2000, localCloudsOnWorker: true });   // the test clouds are on 127.0.0.1
 const workerAreas = mkAreas(path.join(tmp, 'worker-areas')), friendAreas = mkAreas(path.join(tmp, 'friend-areas'));
 
 const proj = path.join(tmp, 'Shared', 'Sample Project');
@@ -73,6 +73,9 @@ srv.listen(0, '127.0.0.1', async () => {
     ok('worker: a failed run waits for a retry with the reason', j.status === 'retrying' && j.attempts === 1 && /run failed|no points|Ground/i.test(j.error || ''), j);
     let err = ''; try { await friend.collect('p1', s2.job.id); } catch (e) { err = e.message; }
     ok('friend: nothing to collect from an unfinished job', /not finished/.test(err));
+    const plain = require('../areas_api')({ python: 'python3', groundScript: groundPy, vegScript: vegPy, root: path.join(tmp, 'plain-areas'), terrainGen: fakeTerrain });
+    let e3 = null; try { await plain.workerJob(Object.assign({}, params, { lidar: ['http://127.0.0.1:8080/Local Copy/ept.json'] }), { signal: new AbortController().signal, log() {}, progress() {} }); } catch (e) { e3 = e; }
+    ok('local copy: refused with the reason, marked as not worth retrying', e3 && e3.final === true && /computer that asked/.test(e3.message), e3 && e3.message);
   } catch (e) { fail++; console.error(e); }
   srv.close(); worker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });

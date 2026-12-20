@@ -245,9 +245,10 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
         failed(dir, j, s, Math.max(1, s.attempts || 0), 'FLEX stopped while the job was running.');
       }
   }
-  function failed(dir, j, s, attempts, error) {
+  function failed(dir, j, s, attempts, error, final) {
     const t = now();
-    if (attempts >= MAX_ATTEMPTS) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: `Gave up after ${attempts} tries.` }));
+    if (final) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: 'Stopped: trying again would not help.' }));
+    else if (attempts >= MAX_ATTEMPTS) writeState(dir, j.id, Object.assign({}, s, { status: 'failed', attempts, error, ended: t, nextTry: null, message: `Gave up after ${attempts} tries.` }));
     else writeState(dir, j.id, Object.assign({}, s, { status: 'retrying', attempts, error, ended: t, nextTry: t + backoffMs[Math.min(attempts - 1, backoffMs.length - 1)],
       message: `Try ${attempts} of ${MAX_ATTEMPTS} failed; trying again later.` }));
   }
@@ -336,7 +337,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
           // this or another worker, without counting a try.
           for (const f of ['claim-' + me() + '.json', 'state-' + me() + '.json']) try { fs.unlinkSync(path.join(jobsDir(dir), j.id, f)); } catch (_) {}
         } else if (abort.signal.aborted || (e && e.cancelled)) writeState(dir, j.id, { status: 'cancelled', attempts, started: t, ended: now(), pct: busy.pct, message: 'Cancelled.', log: lines.slice(-50) });
-        else failed(dir, j, { started: t, claimedAt: s.claimedAt, log: lines.slice(-50) }, attempts, String(e && e.message || e).slice(0, 500));
+        else failed(dir, j, { started: t, claimedAt: s.claimedAt, log: lines.slice(-50) }, attempts, String(e && e.message || e).slice(0, 500), !!(e && e.final));
       } finally { busy = null; beat(true); }
     })();
     return done;
