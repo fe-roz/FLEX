@@ -794,8 +794,17 @@ npm install</pre>
   <tr><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd></td><td>Small point (no name) / medium / large point (both ask for a name)</td><td><kbd>M</kbd></td><td>Mini-map</td></tr>
   <tr><td><kbd>R</kbd> / <kbd>B</kbd></td><td>Start-end route / add waypoint</td><td><kbd>V</kbd></td><td>Depth measurement</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Clear the selection</td><td><kbd>1</kbd>–<kbd>5</kbd></td><td>Point classes on/off (the Show classes switches)</td></tr>
-  <tr><td></td><td></td><td><kbd>0</kbd></td><td>Remove all point clouds</td></tr>
+  <tr><td><kbd>G</kbd></td><td>Search: functions, the project, places (<a href="#search">below</a>)</td><td><kbd>0</kbd></td><td>Remove all point clouds (asks first)</td></tr>
 </table>
+
+<h3 id="search">G: one search</h3>
+<p>Press <kbd>G</kbd> on the map (not while typing in a box). A search box opens at the top with three columns side by side, and every result says what it is:</p>
+<ul>
+  <li><b>Functions</b>: every panel, section and button of the strip's panels, and the keyboard keys, each with where it lives (for example <i>LiDAR › Incidence Angle</i>). Picking one opens its panel, unfolds its section and points at it with an orange outline; it does not press anything for you. A key is only named (<i>press Z</i>): keys work at the camera, so they stay on the keyboard. With nothing typed, this column lists the panels.</li>
+  <li><b>Project</b>: the open project's caves, the stations of loaded caves, leads, surface points, lines and areas, and documents. Picking one flies there and opens its card, or opens the document. With nothing typed, it lists the caves.</li>
+  <li><b>Map</b>: typed coordinates, as decimal degrees (<code>45.5, -100.25</code> or <code>45.5N 100.25W</code>) or UTM (<code>14T 500000 5000000</code>; a band letter from C to M means the southern half), and places from the same place search as the box at the top right. Picking one drops a red search pin there and flies in, as that box does.</li>
+</ul>
+<p><kbd>↑</kbd> <kbd>↓</kbd> move in a column, <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> change column, <kbd>Enter</kbd> goes, <kbd>Esc</kbd> or a click outside closes it.</p>
 
 <h2 id="trouble">When something's wrong</h2>
 <ul>
