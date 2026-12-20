@@ -61,6 +61,18 @@ function writeJson(f, d) {
   const tmp = path.join(path.dirname(f), '.' + path.basename(f) + '.' + process.pid + '.part');
   fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, f);
 }
+// Text a job writes into the shared folder (its log, message, error, summary) must not carry this computer's
+// details: folder paths name the account and where FLEX is installed. Known folders become short labels, and any
+// other home folder loses its user name.
+const os = require('os');
+function makeScrub(dirs) {
+  const pairs = dirs.filter(([d]) => d && d.length > 3).sort((a, b) => b[0].length - a[0].length);
+  return text => {
+    let t = String(text == null ? '' : text);
+    for (const [d, label] of pairs) t = t.split(d).join(label);
+    return t.replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~').replace(/[A-Za-z]:\\Users\\[^\\\s'"]+/g, '~');
+  };
+}
 const cleanName = s => String(s == null ? '' : s).replace(/[\x00-\x1f<>]/g, '').trim().slice(0, 60);
 
 /** One job's files → what everyone sees: the request, and the state written by the worker whose claim won. */
@@ -173,7 +185,14 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
   // ── Being a worker ───────────────────────────────────────────────────────────
   const served = () => { const c = config(); return c.enabled ? c.projects.map(pid => ({ pid, dir: projectDir(pid) })).filter(p => p.dir) : []; };
   const statePath = (d, id) => path.join(jobsDir(d), id, 'state-' + me() + '.json');
-  const writeState = (d, id, s) => writeJson(statePath(d, id), Object.assign({ v: VERSION, id, dev: me() }, s));
+  const scrub = makeScrub([[path.resolve(__dirname), '<FLEX>'], [path.resolve(userFiles), '<user files>'], [os.tmpdir(), '<tmp>'], [os.homedir(), '~']]);
+  const scrubState = (d, s) => {
+    const o = Object.assign({}, s);
+    for (const k of ['message', 'error', 'summary']) if (typeof o[k] === 'string') o[k] = scrub(o[k].split(d).join('<project>'));
+    if (Array.isArray(o.log)) o.log = o.log.map(l => scrub(String(l).split(d).join('<project>')));
+    return o;
+  };
+  const writeState = (d, id, s) => writeJson(statePath(d, id), Object.assign({ v: VERSION, id, dev: me() }, scrubState(d, s)));
 
   function beat(force) {
     if (!running) return;
@@ -183,7 +202,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
     const c = config();
     for (const { pid, dir } of served()) {
       const queued = listJobs(dir).filter(j => handlers[j.kind] && ['waiting', 'claimed', 'retrying'].includes(j.status)).length;
-      const job = busy && busy.pid === pid ? { id: busy.id, kind: busy.kind, label: busy.label, pct: busy.pct, message: busy.message, started: busy.started, eta: etaOf(busy) } : null;
+      const job = busy && busy.pid === pid ? { id: busy.id, kind: busy.kind, label: busy.label, pct: busy.pct, message: scrub(String(busy.message).split(dir).join('<project>')), started: busy.started, eta: etaOf(busy) } : null;
       writeJson(path.join(workersDir(dir), me() + '.json'), { v: VERSION, dev: me(), name: c.name, at: t, every: Math.round(beatMs / 1000), state: c.enabled ? 'on' : 'off',
         kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued });
     }
@@ -352,5 +371,6 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, now = 
   return { handle, config, setConfig, submit, cancel, status, tick, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
 };
 module.exports.keyOf = keyOf;
+module.exports.makeScrub = makeScrub;
 module.exports.stable = stable;
 module.exports.jobView = jobView;
