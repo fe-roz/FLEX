@@ -906,4 +906,11 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+/** The CalTopo maps a project links (its CalTopo layers) → [{ id, url, name }] (the worker's CalTopo backup). */
+function caltopoMaps(pid) {
+  if (!ID_RE.test(pid || '')) return [];
+  const P = FL.replayProject(entriesOf('p-' + pid), pid), seen = new Set();
+  return FL.liveLayers(P).filter(l => l.kind === 'caltopo').map(l => ({ id: (String(l.url || '').match(/\/m\/([A-Za-z0-9]{1,40})/) || [])[1], url: l.url, name: l.name || '' }))
+    .filter(m => m.id && !seen.has(m.id) && seen.add(m.id));
+}
+module.exports = { caltopoMaps, writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

@@ -505,4 +505,16 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { handle, stats: () => ({ total: stats.total, backoffMs: Math.max(0, backoffUntil - Date.now()) }), signedQuery, formBody, readKey, KEY_FILE, _t: { diff, compose, classOf, READ_ONLY_MSG } };
+/** A full pull for the CalTopo backup (caltopo_backup.js, run by a worker): the same limiter, back-off and copy as the
+ *  page's pulls. → the map as CalTopo returns it; throws { offline } when CalTopo can't be reached, or when no key is set. */
+async function pullForBackup(id) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('bad map id');
+  const k = readKey();
+  if (!k) throw new Error('No CalTopo key on this computer (Settings > CalTopo).');
+  return locked(async () => {
+    if (inBackoff()) throw Object.assign(new Error('CalTopo said "not now"; trying again later.'), { offline: true });
+    return pull(id, k, PULL_MS);
+  });
+}
+
+module.exports = { handle, pullForBackup, stats: () => ({ total: stats.total, backoffMs: Math.max(0, backoffUntil - Date.now()) }), signedQuery, formBody, readKey, KEY_FILE, _t: { diff, compose, classOf, READ_ONLY_MSG } };
