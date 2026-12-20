@@ -168,6 +168,7 @@ function lidarLocalApi(opts) {
       const ds = readJson(path.join(root, n, 'dataset.json'));
       if (!ds || ds.id !== n || !Array.isArray(ds.files)) continue;
       D.set(n, ds);
+      if (typeof ds.error === "string" && ds.error.includes(NO_ENTWINE) && entwine().path) { ds.error = null; save(ds); }   // Entwine was set up since: the old warning is not true any more
       // a restart: whatever was running is not running any more; the files stay
       if (ds.jobId || ['Queued', 'Downloading', 'Building'].includes(ds.state)) {
         const was = ds.state === 'Building' || ds.busy === 'build' ? 'build' : ds.busy === 'check' ? 'check' : 'download';
@@ -657,7 +658,7 @@ function lidarLocalApi(opts) {
     const c = counts(ds);
     const what = `“${ds.name}”: ${c.done} of ${c.total} files, ${ds.state === 'Ready' ? 'built' + (ds.ept && ds.ept.points ? ', ' + ds.ept.points + ' points' : '') : ds.state}`;
     const wanted = action === 'build' || (action === 'get' && ds.auto) ? 'Ready' : action === 'check' ? null : 'Downloaded';
-    if (ds.error && ds.state !== 'Ready') throw new Error(what + '. ' + ds.error);
+    if (ds.error && ds.state !== 'Ready') throw (String(ds.error).includes(NO_ENTWINE) ? final : m => new Error(m))(what + '. ' + ds.error);   // no Entwine: another try would not help
     if (wanted && ds.state !== wanted && !(wanted === 'Downloaded' && ds.state === 'Ready')) throw new Error(what + '.');
     return { summary: what + '. The copy stays on the worker (Local LiDAR).' };
   }

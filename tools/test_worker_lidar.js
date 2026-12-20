@@ -79,6 +79,19 @@ const ok = (l, c, i) => { if (c) pass++; else { fail++; console.error('FAIL ' + 
     const sn = friend.submit('p1', { kind: 'lidar', params: { project: 'p1', action: 'get', name: 'None', ring, groups: ['no-such-key'] }, label: 'none' });
     const jn = await waitDone(sn.job.id);
     ok('projects not found: failed at once', jn.status === 'failed' && jn.attempts === 1 && /not found/.test(jn.error), jn);
+
+    // no Entwine on the worker: downloaded and checked, then stopped at once (another try would not help)
+    const noTool = Object.assign({}, env, { FLEX_ENTWINE: path.join(tmp, 'no-such-entwine') });
+    const dir2 = path.join(tmp, 'worker2-lidar');
+    const L2 = require('../lidar_local_api')({ python: 'python3', script: path.join(__dirname, '..', 'lidar_local.py'), dir: dir2, env: noTool, pollMs: 30 });
+    let e2 = null;
+    try { await L2.workerJob({ project: 'p1', action: 'get', name: 'No Tool', ring, groups: [keys[0]], auto: true }, { jobId: 'jnotool0001', signal: new AbortController().signal, log() {}, progress() {} }); } catch (e) { e2 = e; }
+    const d2 = L2.listFor('p1')[0];
+    ok('no Entwine: the job stops at once with the reason, the files are kept', e2 && e2.final === true && /Entwine was not found/.test(e2.message) && d2 && d2.files.done === d2.files.total, e2 && e2.message);
+    // Entwine set up since (FLEX started again): the old warning goes
+    const L3 = require('../lidar_local_api')({ python: 'python3', script: path.join(__dirname, '..', 'lidar_local.py'), dir: dir2, env, pollMs: 30 });
+    const d3 = L3.listFor('p1')[0];
+    ok('Entwine found after a restart: the copy no longer says it is missing', d3 && !d3.error && d3.can.build === true, d3);
   } catch (e) { fail++; console.error(e); }
   worker.stop(); fake.close();
   fs.rmSync(tmp, { recursive: true, force: true });
