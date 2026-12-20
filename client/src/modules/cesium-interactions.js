@@ -494,7 +494,7 @@ function (e) {
     }else if (flagName == "route"){ // startor stop recording route. If starting, add route point where camera is currently located.
       if (route.creatingRoute == ""){
         let preview = "Route ";
-        let labelName = prompt("Press B to add route points, press V again to finish route. Name:", preview);
+        let labelName = prompt("Press B to add route points, press R again to finish route. Name:", preview);
         console.log("Started creating Route");
         route.routePoints.push(cesiumViewer.camera.position.clone());
         route.creatingRoute = labelName;

@@ -139,15 +139,18 @@
     return [+Cesium.Math.toDegrees(k.longitude).toFixed(7), +Cesium.Math.toDegrees(k.latitude).toFixed(7), +k.height.toFixed(1)];
   }
   // kind: point | line | area. Click to add; double-click or Enter to finish;
-  // Backspace undoes a point; Esc or right-click cancels.
+  // Backspace undoes a point; Esc or right-click cancels. A point can also go "At the camera": where the camera is,
+  // in mid-air or underground, with that height kept (hsrc { k: 'camera' }; the keys Z, X, C do the same into My data).
   function startDraw(kind, group) {
     const v = V();
     if (!v) return;
     stopDraw();
     const pts = [];
     const banner = el('div', 'pjf-banner');
-    const say = () => { banner.textContent = kind === 'point' ? 'Click on the map to place the point · Esc to cancel'
+    const btext = el('span'), atCam = kind === 'point' ? el('button', 'pjf-bbtn', 'At the camera') : null;
+    const say = () => { btext.textContent = kind === 'point' ? 'Click on the map to place the point, or put it where the camera is · Esc to cancel '
       : `Click to add points (${pts.length}) · double-click or Enter to finish · Backspace undo · Esc cancel`; };
+    banner.appendChild(btext); if (atCam) { atCam.type = 'button'; atCam.title = 'A point where the camera is now, in mid-air or underground, at that height'; banner.appendChild(atCam); }
     say(); document.body.appendChild(banner);
     const h = new Cesium.ScreenSpaceEventHandler(v.scene.canvas);
     const def = v.screenSpaceEventHandler;
@@ -162,6 +165,12 @@
       stopDraw();
       await editFeature(null, { kind, coords, group: group || '' });
     };
+    if (atCam) atCam.addEventListener('click', async () => {
+      const k = Cesium.Cartographic.fromCartesian(v.camera.positionWC || v.camera.position);
+      const p = [+Cesium.Math.toDegrees(k.longitude).toFixed(7), +Cesium.Math.toDegrees(k.latitude).toFixed(7), +k.height.toFixed(2)];
+      stopDraw();
+      await editFeature(null, { kind: 'point', coords: [p], group: group || '', hsrc: { k: 'camera' } });
+    });
     const key = e => {
       if (e.key === 'Escape') { e.preventDefault(); stopDraw(); }
       else if (e.key === 'Enter') { e.preventDefault(); finish(); }
@@ -204,7 +213,7 @@
     const col = el('input'); col.type = 'color'; col.value = (f.style && f.style.color) || (f.group ? groupColor(f.group) : ROOT_COLOR);
     const lab = (t, x) => { const r = el('div', 'pj-f'); r.appendChild(el('div', 'pj-f-l', t)); r.appendChild(x); return r; };
     body.append(lab('Name', name), lab('Description', desc), lab('Folder', grp), lab('Colour', col));
-    if (f.coords && f.kind === 'point') body.appendChild(el('div', 'pj-sub', `${f.coords[0][1].toFixed(6)}, ${f.coords[0][0].toFixed(6)}`));
+    if (f.coords && f.kind === 'point') body.appendChild(el('div', 'pj-sub', `${f.coords[0][1].toFixed(6)}, ${f.coords[0][0].toFixed(6)}` + (f.hsrc && f.hsrc.k === 'camera' && f.coords[0][2] != null ? `, ${(+f.coords[0][2]).toFixed(1)} m (at the camera)` : '')));
     if (f.coords && f.kind !== 'point') body.appendChild(el('div', 'pj-sub', `${f.coords.length} points`));
     setTimeout(() => name.focus(), 50);
     // A point can carry a lead (a dig, a blowing hole): the "?" sits on it.
@@ -225,7 +234,8 @@
     if (colour !== (grp.value ? groupColor(grp.value) : ROOT_COLOR).toLowerCase() || (f.style && f.style.color)) data.style = { color: colour };
     if (!id) {
       data.coords = f.coords;
-      if (f.kind === 'point' && HM()) { const m = await HM().stamp(f.coords[0][0], f.coords[0][1]); data.coords = m.coords; data.hsrc = m.hsrc; }     // its own height, measured now
+      if (f.kind === 'point' && f.hsrc && f.hsrc.k === 'camera') data.hsrc = { k: 'camera' };                       // at the camera: that height, not the ground
+      else if (f.kind === 'point' && HM()) { const m = await HM().stamp(f.coords[0][0], f.coords[0][1]); data.coords = m.coords; data.hsrc = m.hsrc; }     // its own height, measured now
     }
     await record('feature.set', data);
   }
@@ -731,6 +741,7 @@
   .pjf-dot:hover { transform: scale(1.3); }
   .pjf-banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 99999; background: rgba(20,20,30,.92); color: #fff; font: 13px system-ui, sans-serif;
     padding: 8px 14px; border-radius: 6px; border: 1px solid #ffb020; }
+  .pjf-banner .pjf-bbtn { margin-left: 8px; pointer-events: auto; background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; padding: 1px 8px; font: inherit; font-size: 12px; cursor: pointer; }
   .pjf-folder, .pjf-item { display: flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 4px; border-radius: 4px; }
   .pjf-item { cursor: pointer; } .pjf-item:hover, .pjf-folder:hover { background: rgba(255,255,255,.07); }
   .pjf-name { flex: 1; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,7 +7,7 @@
 //   FLEX points: My data, project points not yet sent   their own stored height (coords z), measured from the finest
 //                                                       terrain when made or moved, with where it came from:
 //                                                         hsrc = { k: 'ground', t: <terrain key> }   measured from terrain t
-//                                                              | { k: 'survey' | 'gps' | 'file' }    never touched here
+//                                                              | { k: 'survey' | 'gps' | 'file' | 'camera' }  never touched here
 //                                                         hsrc.fileH = the height the imported file had (shown as "File height")
 //                                                       An item with no hsrc is "ground, terrain unknown": drawn on the ground,
 //                                                       nothing written when it opens; "Store heights for N older points" in
@@ -116,7 +116,7 @@
   HM.facts = (hsrc, fileH, fmt) => {
     const out = [], f = fileH != null ? fileH : (hsrc && hsrc.fileH);
     const src = hsrc && hsrc.k;
-    if (src) out.push(['Height from', { ground: 'terrain (measured when it was made)', survey: 'survey', gps: 'GPS', file: 'the file' }[src] || src]);
+    if (src) out.push(['Height from', { ground: 'terrain (measured when it was made)', survey: 'survey', gps: 'GPS', file: 'the file', camera: 'the camera (placed in 3D)' }[src] || src]);
     if (f != null && Number.isFinite(+f)) out.push(['File height', fmt ? fmt(+f) : (+f).toFixed(1) + ' m']);
     return out;
   };
