@@ -78,6 +78,9 @@ switch (keyCode) {
 }
 
 
+// Keys 1-5 → their class group (pointcloud-options.js KEY_CLASS_GROUPS).
+const CLASS_KEY = { toggleOther: 1, toggleGround: 2, toggleVeg: 3, toggleLowNoise: 4, toggleAll: 5 };
+
 // Keys that toggle on key-down: key-up leaves their flag alone.
 const LATCHED_FLAGS = new Set(["Fly", "TouchFly", "hideCesium", "showlidar", "removePC", "toggleOther",
   "toggleGround", "toggleVeg", "toggleLowNoise", "toggleAll", "displayCave", "showOpenTopo",
@@ -441,41 +444,14 @@ function (e) {
       }
     }else if (flagName == "measureDepth"){
       toggleMeasureMode();
-    }else if (flagName == "toggleOther"){
-      flags[flagName] = !flags[flagName];
-      potreeViewer.setClassificationVisibility(0,flags[flagName]);
-      potreeViewer.setClassificationVisibility(1,flags[flagName]);
-      potreeViewer.setClassificationVisibility(8,flags[flagName]);
-      potreeViewer.setClassificationVisibility(9,flags[flagName]);
-      potreeViewer.setClassificationVisibility(12,flags[flagName]);
-      potreeViewer.setClassificationVisibility("DEFAULT",flags[flagName]);
-    }else if (flagName == "toggleGround"){
-      flags[flagName] = !flags[flagName];
-      potreeViewer.setClassificationVisibility(2,flags[flagName]);
-    }else if (flagName == "toggleVeg"){
-      flags[flagName] = !flags[flagName];
-      potreeViewer.setClassificationVisibility(3,flags[flagName]);
-      potreeViewer.setClassificationVisibility(4,flags[flagName]);
-      potreeViewer.setClassificationVisibility(5,flags[flagName]);
-      potreeViewer.setClassificationVisibility(6,flags[flagName]);
-    }else if (flagName == "toggleLowNoise"){ 
-      flags[flagName] = !flags[flagName];
-      potreeViewer.setClassificationVisibility(7,flags[flagName]);
-    }else if (flagName == "toggleAll"){
-      flags[flagName] = !flags[flagName];
-      // if toggleall is turning off: turn off all toggles that are on
-      potreeViewer.setClassificationVisibility(0,flags[flagName]);
-      potreeViewer.setClassificationVisibility(1,flags[flagName]);
-      potreeViewer.setClassificationVisibility(8,flags[flagName]);
-      potreeViewer.setClassificationVisibility(9,flags[flagName]);
-      potreeViewer.setClassificationVisibility(12,flags[flagName]);
-      potreeViewer.setClassificationVisibility("DEFAULT",flags[flagName]);
-      potreeViewer.setClassificationVisibility(2,flags[flagName]);
-      potreeViewer.setClassificationVisibility(3,flags[flagName]);
-      potreeViewer.setClassificationVisibility(4,flags[flagName]);
-      potreeViewer.setClassificationVisibility(5,flags[flagName]);
-      potreeViewer.setClassificationVisibility(6,flags[flagName]);
-      potreeViewer.setClassificationVisibility(7,flags[flagName]);
+    }else if (CLASS_KEY[flagName]){   // keys 1-5 flip the LiDAR panel's Point cloud look class switches (pointcloud-options.js)
+      const key = CLASS_KEY[flagName], pco = window._pcOptions;
+      if (pco && pco.toggleGroup) flags[flagName] = pco.toggleGroup(key);
+      else {                                    // the look controls are not loaded: the classes directly, as before
+        flags[flagName] = !flags[flagName];
+        const codes = { 1: [0, 1, 8, 9, 12, "DEFAULT"], 2: [2], 3: [3, 4, 5, 6], 4: [7], 5: [0, 1, 8, 9, 12, "DEFAULT", 2, 3, 4, 5, 6, 7] }[key];
+        codes.forEach(c => potreeViewer.setClassificationVisibility(c, flags[flagName]));
+      }
     }else if (flagName == "pointS"){ // add entity point where camera is currently located
       route.pointCounter +=1;
       let preview = "Point of Small interest ".concat(route.pointCounter.toString());

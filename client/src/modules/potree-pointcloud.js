@@ -40,6 +40,7 @@ export function setupPotreePointcloud({
   // The LiDAR panel's "Point cloud look" controls: what the person changed is
   // applied to each cloud right after the defaults below.
   const pcOptions = setupPointcloudOptions({ potreeViewer });
+  window._pcOptions = pcOptions;   // keys 1-5 flip its class switches (cesium-interactions.js)
 
   window.addPC = function(url){
 

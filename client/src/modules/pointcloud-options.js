@@ -14,9 +14,11 @@
 //   sanitizeOptions(raw)                  -> clean object with only valid keys
 //   applyMaterialOptions(material, opts)  -> sets the keys present in opts
 //   applyViewerOptions(viewer, opts)      -> EDL keys present in opts
+//   KEY_CLASS_GROUPS, toggleClassGroup(hidden, key) -> the hidden list after
+//     pressing 1-5 (the keys flip these same switches, so the two never disagree)
 // Setup:
 //   setupPointcloudOptions({ potreeViewer, storage })
-//     -> { apply(pc), applyAll(), get(), set(patch), reset(), render() }
+//     -> { apply(pc), applyAll(), get(), set(patch), reset(), render(), toggleGroup(key) }
 // Class visibility only hides points on screen; it never removes data, and the
 // noise classes (7, 18) are kept in the cloud and in every filter.
 
@@ -37,11 +39,32 @@ export const COLOUR_MODES = {
 };
 
 // ASPRS codes worth a switch. 7 and 18 are the noise classes (entrances live there).
+// OTHER_CLASS (-1) stands for every class without a switch of its own (Potree's DEFAULT entry).
+export const OTHER_CLASS = -1;
 export const CLASS_LIST = [
   [2, 'Ground'], [3, 'Low vegetation'], [4, 'Medium vegetation'], [5, 'High vegetation'],
   [6, 'Building'], [9, 'Water'], [1, 'Unclassified'], [0, 'Never classified'],
-  [7, 'Low noise'], [18, 'High noise'],
+  [7, 'Low noise'], [18, 'High noise'], [8, 'Key-point'], [12, 'Overlap'], [17, 'Bridge'],
+  [OTHER_CLASS, 'Any other class'],
 ];
+
+// Keys 1-5: 1 other and unclassified, 2 ground, 3 vegetation (and buildings), 4 low noise, 5 all.
+export const KEY_CLASS_GROUPS = {
+  1: [0, 1, 8, 9, 12, OTHER_CLASS],
+  2: [2],
+  3: [3, 4, 5, 6],
+  4: [7],
+  5: CLASS_LIST.map(c => c[0]),
+};
+/** The hidden list after pressing a class key: a group with any class showing is hidden, else shown. */
+export function toggleClassGroup(hidden, key) {
+  const g = KEY_CLASS_GROUPS[key];
+  const h = new Set(Array.isArray(hidden) ? hidden : []);
+  if (!g) return [...h].sort((a, b) => a - b);
+  const anyShown = g.some(c => !h.has(c));
+  g.forEach(c => (anyShown ? h.add(c) : h.delete(c)));
+  return [...h].sort((a, b) => a - b);
+}
 
 const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : undefined;
 const oneOf = (v, list) => list.includes(v) ? v : undefined;
@@ -60,7 +83,7 @@ export function sanitizeOptions(raw) {
   put('edlOn', typeof raw.edlOn === 'boolean' ? raw.edlOn : undefined);
   put('edlStrength', num(raw.edlStrength, 0, 3));
   put('edlRadius', num(raw.edlRadius, 0.2, 10));
-  if (Array.isArray(raw.hidden)) o.hidden = [...new Set(raw.hidden.filter(c => Number.isInteger(c) && c >= 0 && c <= 255))].sort((a, b) => a - b);
+  if (Array.isArray(raw.hidden)) o.hidden = [...new Set(raw.hidden.filter(c => Number.isInteger(c) && c >= OTHER_CLASS && c <= 255))].sort((a, b) => a - b);
   if (o.iMin !== undefined && o.iMax !== undefined && o.iMin >= o.iMax) { delete o.iMin; delete o.iMax; }
   return o;
 }
@@ -94,6 +117,7 @@ export function applyMaterialOptions(material, opts) {
   if (opts.hidden) {
     const hidden = new Set(opts.hidden), cls = ownClassification(material);
     for (const k of Object.keys(cls)) if (/^\d+$/.test(k)) cls[k].visible = !hidden.has(+k);
+    if (cls.DEFAULT) cls.DEFAULT.visible = !hidden.has(OTHER_CLASS);
     if (typeof material.recomputeClassification === 'function') material.recomputeClassification();
   }
 }
@@ -155,7 +179,7 @@ export function setupPointcloudOptions({ potreeViewer, storage } = {}) {
       CLASS_LIST.forEach(([code, name]) => {
         const row = document.createElement('label');
         row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:2px 0;font-size:11px;';
-        row.innerHTML = `<input type="checkbox" data-class="${code}"><span>${name}</span><span style="margin-left:auto;opacity:.45;">${code}</span>`;
+        row.innerHTML = `<input type="checkbox" data-class="${code}"><span>${name}</span><span style="margin-left:auto;opacity:.45;">${code === OTHER_CLASS ? '' : code}</span>`;
         row.querySelector('input').addEventListener('change', e => {
           const h = new Set(opts.hidden || []);
           e.target.checked ? h.delete(code) : h.add(code);
@@ -187,5 +211,12 @@ export function setupPointcloudOptions({ potreeViewer, storage } = {}) {
   wire();
   render();
   applyViewerOptions(potreeViewer, opts);       // remembered EDL, once flex.js has set its own
-  return { apply, applyAll, get: () => ({ ...opts }), set, reset, render };
+  /** Keys 1-5 (cesium-interactions.js): flip a group of the class switches. Returns whether the group now shows. */
+  function toggleGroup(key) {
+    const hidden = toggleClassGroup(opts.hidden, key);
+    set({ hidden });
+    const g = KEY_CLASS_GROUPS[key] || [];
+    return g.some(c => !hidden.includes(c));
+  }
+  return { apply, applyAll, get: () => ({ ...opts }), set, reset, render, toggleGroup };
 }
