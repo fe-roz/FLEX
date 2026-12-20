@@ -18,6 +18,17 @@
 //   pointCounter, creatingRoute, routePoints and currentEntity are only used here, so they live in
 //   this module (the `route` object below) since flex.js split wave 3.
 
+/**
+ * The name box for X, C and R: FLEX's own dialog when it is there (window._pjApi.dialog), else the browser's.
+ * → Promise of the name, or null when cancelled (Cancel, Esc, a click outside).
+ */
+export function askPointName(title, preview, w = (typeof window !== "undefined" ? window : {})) {
+  const ask = w._pjApi && w._pjApi.dialog;
+  if (!ask) { const v = typeof w.prompt === "function" ? w.prompt(title, preview) : preview; return Promise.resolve(v === null || v === undefined ? null : String(v)); }
+  return ask({ title, input: { value: preview }, buttons: [{ label: "Cancel", value: null }, { label: "Add", value: "ok", primary: true }] })
+    .then(r => (r && r.button === "ok" ? String(r.value) : null));
+}
+
 export function getFlagForKeyCode(keyCode) {
 switch (keyCode) {
   case "0".charCodeAt(0):
@@ -512,39 +523,39 @@ function (e) {
       });
       if (window._myData) window._myData.keepPoint(_poi, 'S');    // kept in My data (this sitting's "Points …" group)
       renderPoiList();
-    }else if (flagName == "pointM"){ // add entity point where camera is currently located
-      route.pointCounter +=1;
-      let preview = "Point of Medium interest ".concat(route.pointCounter.toString());
-      let labelName = prompt("Name", preview);
-      console.log("Added point of Medium interest: M".concat(route.pointCounter.toString()));
-      const _poi = cesiumViewer.entities.add({
-        label: { scale: 1, text: "M: ".concat(labelName) },
-        position: cesiumViewer.camera.position.clone(),
-        properties: { isUserLabel: true },
-        point: {},
+    }else if (flagName == "pointM" || flagName == "pointL"){ // add entity point where camera is currently located
+      // The place is where the camera is when the key is pressed (taken before the name is asked); Cancel or
+      // Esc in the name box adds nothing (it used to add a point named "null").
+      const M = flagName == "pointM";
+      const at = cesiumViewer.camera.position.clone();
+      const n = route.pointCounter + 1;
+      const preview = (M ? "Point of Medium interest " : "Point of Large interest ") + n;
+      askPointName("Name", preview).then(labelName => {
+        if (labelName === null) { console.log("Point cancelled"); return; }
+        route.pointCounter = Math.max(route.pointCounter, n);
+        console.log("Added point of " + (M ? "Medium" : "Large") + " interest: " + (M ? "M" : "L") + n);
+        const _poi = cesiumViewer.entities.add({
+          label: { scale: M ? 1 : 1.5, text: (M ? "M: " : "L: ").concat(labelName) },
+          position: at,
+          properties: { isUserLabel: true },
+          point: {},
+        });
+        if (window._myData) window._myData.keepPoint(_poi, M ? 'M' : 'L');    // kept in My data (this sitting's "Points …" group)
+        renderPoiList();
       });
-      if (window._myData) window._myData.keepPoint(_poi, 'M');    // kept in My data (this sitting's "Points …" group)
-      renderPoiList();
-    }else if (flagName == "pointL"){ // add entity point where camera is currently located
-      route.pointCounter +=1;
-      let preview = "Point of Large interest ".concat(route.pointCounter.toString());
-      let labelName = prompt("Name", preview);
-      console.log("Added point of Large interest: L".concat(route.pointCounter.toString()));
-      const _poi = cesiumViewer.entities.add({
-        label: { scale: 1.5, text: "L: ".concat(labelName) },
-        position: cesiumViewer.camera.position.clone(),
-        properties: { isUserLabel: true },
-        point: {},
-      });
-      if (window._myData) window._myData.keepPoint(_poi, 'L');    // kept in My data (this sitting's "Points …" group)
-      renderPoiList();
     }else if (flagName == "route"){ // startor stop recording route. If starting, add route point where camera is currently located.
       if (route.creatingRoute == ""){
         let preview = "Route ";
-        let labelName = prompt("Press B to add route points, press R again to finish route. Name:", preview);
-        console.log("Started creating Route");
-        route.routePoints.push(cesiumViewer.camera.position.clone());
-        route.creatingRoute = labelName;
+        const at = cesiumViewer.camera.position.clone();   // the first point: where the camera is at the key press
+        route.creatingRoute = " ";                           // R again while the name is asked does not start a second one
+        askPointName("Press B to add route points, press R again to finish route. Name:", preview).then(labelName => {
+          if (labelName === null) { route.creatingRoute = ""; console.log("Route cancelled"); return; }   // Cancel: no route
+          console.log("Started creating Route");
+          route.routePoints = [at];
+          route.creatingRoute = labelName || preview;
+        });
+      }else if (route.creatingRoute === " "){
+        // still asking for the name: nothing yet
       }else{
         saveCameraLine(route.creatingRoute, route.routePoints, route.currentEntity);   // kept as an ordinary route line (below)
         route.routePoints = [];
@@ -553,7 +564,7 @@ function (e) {
       }
       
     }else if (flagName == "routePoint"){ // Adds point to route
-      if (route.creatingRoute == ""){
+      if (route.creatingRoute == "" || route.creatingRoute === " "){
         console.log("Start route to add points");
       }else{
         route.routePoints.push(cesiumViewer.camera.position.clone());

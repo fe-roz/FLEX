@@ -164,9 +164,10 @@
   // ── At rest: the same map click also folds the strip away for a clean map ──
   // Only when nothing is left open (a kept-open panel such as Process, or a dock panel, keeps the strip out).
   // The strip comes back when the pointer reaches the left edge, on a click there, when anything opens a
-  // panel (G, a stat tile, a link), or on keyboard focus. Settings › Look › "Fold the strip on a map click".
+  // panel (G, a stat tile, a link), or on keyboard focus. Off by default; Settings › Look › "Fold the strip on a map click" turns it on.
   const REST_KEY = 'flex.rail.rest';
-  const restOn = () => { try { return localStorage.getItem(REST_KEY) !== '0'; } catch (_) { return true; } };
+  // Off unless turned on (Felipe, Dec 2026: the icons should not hide). On: the Coordinates box hides with them.
+  const restOn = () => { try { return localStorage.getItem(REST_KEY) === '1'; } catch (_) { return false; } };
   const anyOpen = () => [...rail.querySelectorAll('[data-target]')].some(b => { const t = document.querySelector(b.dataset.target); return !!(t && t.classList.contains('show')); });
   const edge = document.createElement('div'); edge.id = 'rail-edge'; edge.title = 'Show the menu'; edge.setAttribute('aria-hidden', 'true');
   document.body.appendChild(edge);
@@ -269,6 +270,7 @@
   #flex-rail { transition: transform .16s ease, opacity .16s ease; }
   body.rail-rest #flex-rail { transform: translateX(-64px); opacity: 0; pointer-events: none; }
   body.rail-rest .cesium-viewer-bottom { left: 8px; }
+  body.rail-rest #coord_container { display: none !important; }
   #rail-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 10px; z-index: 12; display: none; cursor: e-resize; }
   body.rail-rest #rail-edge { display: block; }
   body.rail-rest #rail-edge::after { content: ""; position: absolute; left: 2px; top: 50%; height: 48px; margin-top: -24px; width: 3px; border-radius: 2px; background: var(--fx-accent, #ff9a62); opacity: .7; }

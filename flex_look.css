@@ -101,6 +101,27 @@ html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card
 html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) input[type=range] { accent-color: var(--fx-accent); }
 html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) a { color: var(--fx-accent); }
 
+/* ── Every other popup, card, banner and toast FLEX makes (round 2, Dec 2026: "not all popups have the new
+ *    look", e.g. Running jerkily) ── the same panel, line, corners, type and accent as the menus. */
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen),
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) :not(svg, svg *, .ico, i[class^="fa"], canvas, video, img) {
+  font-family: var(--fx-font) !important;
+}
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-save-menu, #pj-toast,
+  #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast) {
+  background: var(--fx-panel); border: 1px solid var(--fx-line); border-radius: var(--fx-r); color: var(--fx-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+html[data-look="instrument"] :is(.pjf-banner, #pj-banner, #perf-pill) { border-color: var(--fx-accent); }
+html[data-look="instrument"] #perf-pill .pp-go { color: var(--fx-accent); }
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) :is(.btn, button.btn, .pjf-bbtn) { border-radius: var(--fx-r); }
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) .btn-primary { background: var(--fx-accent); border-color: var(--fx-accent); color: #14161a; font-weight: 600; }
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) :is(input[type=text], input[type=number], input[type=search], input:not([type]), select, textarea) {
+  border-radius: var(--fx-r); border-color: var(--fx-line); background: var(--fx-ground); color: var(--fx-text);
+}
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) input[type=range] { accent-color: var(--fx-accent); }
+html[data-look="instrument"] :is(#info-x, #lidar-section-win, #lq-card, #perf-pill, #pj-banner, #pj-gallery, #pj-loading, #pj-save-menu, #pj-toast, #pjs-dock, #pjx-fp-bar, #wx-card, .am-modal, .ap-banner, .cc-pop, .inv-lightbox, .pjf-banner, .pr-pop, .rm-menu, .hm-offer, .wpt-dlg, #contextMenuToast, .map-ring, #mini_map_titlebar, #mini_map_picker, #anchor-tab, #on-screen) a { color: var(--fx-accent); }
+
 /* ── G ─────────────────────────────────────────────────────────────────── */
 html[data-look="instrument"] #go-search input { border-bottom-color: var(--fx-line); }
 html[data-look="instrument"] #go-search .go-col { border-right-color: var(--fx-line); }
