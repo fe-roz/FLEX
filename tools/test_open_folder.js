@@ -43,8 +43,9 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   const r1 = lib.openFolder(shared);
   ok('open: a project folder is added with its own id and name', r1.added && r1.id === 'shr1' && r1.name === 'Sample Ridge' && lib.projDir('shr1') === shared, r1);
   ok('open: the friend\'s entries are read', lines(lib.read('p-shr1')).length === 2 && FL.replayProject(lines(lib.read('p-shr1')), 'shr1').name === 'Sample Ridge');
-  ok('open: what an older folder lacks is added, nothing overwritten', fs.existsSync(path.join(shared, '.flex', 'files.json')) && fs.existsSync(path.join(shared, 'Read me.txt')) &&
-    JSON.parse(fs.readFileSync(path.join(shared, '.flex', 'project.json'), 'utf8')).created === '2026-01-01T00:00:00Z');
+  ok('open: nothing is written into someone else\'s project folder by opening it', !fs.existsSync(path.join(shared, '.flex', 'files.json')) && !fs.existsSync(path.join(shared, 'Read me.txt')) &&
+    !fs.existsSync(path.join(shared, 'Inbox')) && !fs.existsSync(path.join(shared, 'Project index.html')) && fs.readdirSync(path.join(shared, '.flex', 'logs', 'project')).join() === 'log-pcFRIEND.jsonl' &&
+    JSON.parse(fs.readFileSync(path.join(shared, '.flex', 'project.json'), 'utf8')).created === '2026-01-01T00:00:00Z', fs.readdirSync(shared));
   ok('open: again → already', lib.openFolder(shared).already === true && lib.projects().filter(p => p.id === 'shr1').length === 1);
   ok('browse: now open', lib.browse(shared).open === true);
   const mine = lib.append('p-shr1', { op: 'note.set', note: 'n2', target: 'station:c1:A2', text: 'mine', who: 'Tester A' });
@@ -62,6 +63,7 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   const r3 = lib.openFolder(plain);
   ok('open: a plain folder is not made a project without asking', r3.notProject === true && r3.name === 'Plain folder' && !fs.existsSync(path.join(plain, '.flex')));
   const r4 = lib.openFolder(plain, { create: true, name: 'Test Valley' });
+  ok('create: the layout, Read me.txt, its files stay', lib.LAYOUT.every(d => fs.existsSync(path.join(plain, d))) && fs.existsSync(path.join(plain, 'Read me.txt')));
   ok('create: a new project in that folder, its files stay', r4.created && r4.name === 'Test Valley' && lib.projDir(r4.id) === plain && fs.readFileSync(path.join(plain, 'notes.txt'), 'utf8') === 'keep me' &&
     JSON.parse(fs.readFileSync(path.join(plain, '.flex', 'project.json'), 'utf8')).id === r4.id, r4);
   ok('create: no name → the folder\'s name', (() => { const d = path.join(dir, 'Unnamed spot'); fs.mkdirSync(d); return lib.openFolder(d, { create: true }).name === 'Unnamed spot'; })());
@@ -116,6 +118,9 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   ok('http open-folder create → id, and the list', hc.created && hc.projects.some(p => p.id === hc.id && p.folder === other), hc);
   const hs = await j('stamp?project=shr1');
   ok('http stamp', typeof hs.stamp === 'string' && hs.stamp.includes('log-pcFRIEND'));
+  await fetch(base + 'stats?project=shr1', { method: 'POST', body: JSON.stringify({ v: 1, caves: {}, footprint: [] }) });
+  ok('stats: kept on this computer, not in the shared folder', fs.existsSync(path.join(process.env.FLEX_LIBRARY_DIR, 'stats', 'shr1.json')) && !fs.existsSync(path.join(copy, '.flex', 'stats.json')) &&
+    (await j('stats?project=shr1')).v === 1);
   const bad = await fetch(base + 'open-folder', { method: 'POST', body: JSON.stringify({ path: path.join(dir, 'nope') }) });
   ok('http open-folder: error → 400 with a message', bad.status === 400 && /does not exist/.test((await bad.json()).error));
   srv.close();

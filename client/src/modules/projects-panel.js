@@ -14,7 +14,7 @@
 //
 // Numbers that need the survey files (length surveyed, depth, the footprint
 // around the cave lines and the project's points) are worked out once per
-// survey file version and kept in the project's .flex/stats.json
+// survey file version and kept on this computer (user_files/library/stats/<id>.json; never in the shared folder)
 // (/api/lib/stats); counts come from the project's log each time.
 (function () {
   'use strict';

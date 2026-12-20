@@ -217,7 +217,8 @@ function openFolder(p, { create = false, name = '' } = {}) {
     if (p0) { p0.dir = relDir(dir); saveProjects(list); _seq.clear(); _blobIndex = null; mirrorArchived(pr.id); return { id: pr.id, name: p0.name || pr.name, moved: true }; }   // its old folder is gone: this is it now
     list.push({ id: pr.id, name: pr.name, dir: relDir(dir) });
     saveProjects(list); _seq.clear(); _blobIndex = null;
-    makeFolder(dir, pr.id, pr.name);                   // what a folder from an older FLEX lacks (nothing is overwritten)
+    // Nothing is written into a project someone else made just by opening it: this computer's log, the layout's folders
+    // and so on appear only when something is actually saved or filed there.
     mirrorArchived(pr.id);
     return { id: pr.id, name: pr.name, added: true };
   }
@@ -621,8 +622,11 @@ function fixMak(pd, makOld, makNew, old2new, keyOf) {
   let text; try { text = fs.readFileSync(f, 'latin1'); } catch (_) { return 0; }   // Compass files are 8-bit text: kept byte for byte
   const oldDir = path.posix.dirname(makOld) === '.' ? '' : path.posix.dirname(makOld), newDir = path.posix.dirname(makNew) === '.' ? '' : path.posix.dirname(makNew);
   let n = 0, outText = '', at = 0;
-  for (const e of makFiles(text)) {
-    const back = e.name.includes('\\'), target = path.posix.normalize(path.posix.join(oldDir, e.name.replace(/\\/g, '/')));
+  const ents = makFiles(text);
+  // The file's own separator for every name written: back-slashes (Compass's own) unless the file only uses "/".
+  const back = ents.some(e => e.name.includes('\\')) || !ents.some(e => e.name.includes('/'));
+  for (const e of ents) {
+    const target = path.posix.normalize(path.posix.join(oldDir, e.name.replace(/\\/g, '/')));
     if (target.startsWith('..')) continue;
     const moved = old2new.get(keyOf(target));
     const now = moved || target;
@@ -709,7 +713,7 @@ function makeDir(pid, rel) {
 // Rewritten a moment after any change to the project's records (or to documents), only when its content
 // changed. Not for My data. FLEX_PROJECT_INDEX=0 turns it off (tests that count files).
 const PIX = require('./project_index');
-const _ixTimers = new Map(), _stamps = new Map();
+const _ixTimers = new Map();
 function writeIndex(pid) {
   const p = projects().find(x => x.id === pid);
   if (!p || !p.dir || p.private) return null;
@@ -719,8 +723,12 @@ function writeIndex(pid) {
   if (!P.name) P.name = p.name || '';
   const last = es.concat(entriesOf('docs')).reduce((m, e) => (e.t && e.t > m ? e.t : m), '');
   const inv = writeInventoryFiles(pd, P);
-  const text = PIX.html(PIX.model(FL, P, D), last), f = path.join(pd, PIX.NAME);
-  try { if (fs.readFileSync(f, 'utf8') === text) return { path: f, same: true, inventory: inv }; } catch (_) {}
+  const M = PIX.model(FL, P, D), f = path.join(pd, PIX.NAME);
+  // Rewritten only when what it shows changed (not for the "last updated" line alone): a fingerprint of the page
+  // without that line rides in the page.
+  const key = sha256(Buffer.from(PIX.html(M, last, null))).slice(0, 16);
+  try { if (fs.readFileSync(f, 'utf8').includes(`<meta name="flex-index" content="${key}">`)) return { path: f, same: true, inventory: inv }; } catch (_) {}
+  const text = PIX.html(M, last, { at: new Date().toISOString(), by: os.hostname() }).replace('<meta name="generator" content="FLEX">', `<meta name="generator" content="FLEX">\n<meta name="flex-index" content="${key}">`);
   fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
   return { path: f, same: false, inventory: inv };
 }
@@ -795,26 +803,24 @@ async function handle(req, res, rest, query) {
     // Open a project folder…: browse folders on this computer, open (or make) a project in one.
     if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
     if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
-    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.id) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
-    if (req.method === 'GET' && rest === 'stamp') {             // another computer wrote (a shared folder): the index follows too
-      const st = stamp(pidOf(q)), k = pidOf(q) || '';
-      if (pidOf(q) && _stamps.has(k) && _stamps.get(k) !== st) scheduleIndex(pidOf(q));
-      _stamps.set(k, st);
-      return json(res, { stamp: st });
+    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.created) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'GET' && rest === 'stamp') {             // another computer wrote (a shared folder)? (the page checks; that computer writes the index)
+      return json(res, { stamp: stamp(pidOf(q)) });
     }
     if (req.method === 'POST' && rest === 'projects') { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); setProject(o.id, o.name); return json(res, projectsOut()); }
     // A project's card numbers and footprint (computed by the page from its
     // survey files, kept so the Projects list needn't read them every time).
+    // Worked out from the survey files on each computer, so kept on this computer (user_files/library/stats/<id>.json),
+    // never in the shared folder. An older .flex/stats.json (or the settings) is still read until this computer has its own.
     if (rest === 'stats' && pidOf(q)) {
-      const pd = projDir(pidOf(q)), f = pd ? path.join(pd, '.flex', 'stats.json') : null;
+      const pd = projDir(pidOf(q)), mine = path.join(root(), 'stats', pidOf(q) + '.json'), old = pd ? path.join(pd, '.flex', 'stats.json') : null;
       if (req.method === 'GET') {
-        if (f) { try { return json(res, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (_) { return json(res, null); } }
+        for (const f of [mine, old]) { if (!f) continue; try { return json(res, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (_) {} }
         try { return json(res, JSON.parse(kv()['stats:' + pidOf(q)] || 'null')); } catch (_) { return json(res, null); }
       }
       if (req.method === 'POST') {
         const o = JSON.parse((await body(req, 4 << 20)).toString('utf8'));
-        if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); }
-        else kvSet('stats:' + pidOf(q), JSON.stringify(o));
+        fs.mkdirSync(path.dirname(mine), { recursive: true }); fs.writeFileSync(mine + '.tmp', JSON.stringify(o)); fs.renameSync(mine + '.tmp', mine);
         return json(res, { ok: true });
       }
     }

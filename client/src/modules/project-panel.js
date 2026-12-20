@@ -247,7 +247,9 @@
     try { out = await post('open-folder', { path: dir }); } catch (e) { toast('Could not open it: ' + e.message); return; }
     let created = false;
     if (out.notProject) {
-      const n = await dialog({ title: 'Make this folder a project?', text: `“${out.name}” is not a FLEX project yet. FLEX adds its own .flex folder and a Read me.txt; the files already in it stay where they are.`,
+      const lay = await api('layout').then(o => o.layout || []).catch(() => []);
+      const n = await dialog({ title: 'Make this folder a project?', text: `“${out.name}” is not a FLEX project yet. FLEX will add: its own hidden .flex folder (the project's records), Read me.txt, Project index.html` +
+        (lay.length ? ` and the folders ${lay.join(', ')} (those missing)` : '') + '. The files already in it stay where they are; nothing is moved or deleted.',
         input: { value: out.name, placeholder: 'Project name' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Make it a project', value: 'ok', primary: true }] });
       if (!n) return;
       try { out = await post('open-folder', { path: dir, create: true, name: String(n.value || '').trim() || out.name }); } catch (e) { toast('Could not make it a project: ' + e.message); return; }

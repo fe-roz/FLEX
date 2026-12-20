@@ -6,7 +6,7 @@
 // point clouds' vertical shift) and "From LiDAR" hillshade, written as a
 // terrain patch (.bin, terrain-patch.js) and XYZ map tiles. When it is done the
 // .bin goes into the project's library (a blob, like a browser-baked patch)
-// and the tiles into the project folder, FLEX maps/<name>/{z}/{x}/{y}.png. The
+// and the tiles into the project folder, FLEX/Maps/<name>/{z}/{x}/{y}.png (older ones in FLEX maps/<name>/ keep working). The
 // page then records the two layers (custom-layers.js), as for any other layer.
 //
 //   POST /api/terrain/generate   { project | dest: 'mine', bbox, polygon?, ept: [url…], resolution?, z_offset?, name? } → { jobId }
@@ -29,7 +29,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const MAPS = 'FLEX maps';
+const MAPS = 'FLEX/Maps';              // new tiles folders (the project layout's FLEX/ folder)
+const OLD_MAPS = 'FLEX maps';          // where they went before: still read, never written
 // 1 x 1 transparent PNG: the answer for a tile the area doesn't reach (inside a known folder).
 const BLANK = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
@@ -108,13 +109,15 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   const num = v => typeof v === 'number' && Number.isFinite(v);
   const clean = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 
-  /** A folder name under FLEX maps/ not taken yet. */
+  /** A folder name under FLEX/Maps/ not taken yet (there, nor in the older FLEX maps/: tile links name only the folder). */
   function freeFolder(pd, name) {
     const base = library.safeName(name || 'LiDAR terrain');
     let f = base, n = 2;
-    while (fs.existsSync(path.join(pd, MAPS, f))) f = `${base} (${n++})`;
+    while (fs.existsSync(path.join(pd, ...MAPS.split('/'), f)) || fs.existsSync(path.join(pd, OLD_MAPS, f))) f = `${base} (${n++})`;
     return f;
   }
+  /** Where a tiles folder of a project is: FLEX/Maps/<folder>, or FLEX maps/<folder> from before. */
+  const mapsDir = (pd, folder) => { const o = path.join(pd, OLD_MAPS, folder); return !fs.existsSync(path.join(pd, ...MAPS.split('/'), folder)) && fs.existsSync(o) ? o : path.join(pd, ...MAPS.split('/'), folder); };
   function moveDir(src, dest) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     try { fs.renameSync(src, dest); }
@@ -134,9 +137,9 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
       const b = library.putBlob(bin, 'bin', null, job.pid);
       return { bin, blob: b.h + '.bin', bounds: t.bounds, nx: t.nx, ny: t.ny, cell_m: t.cell_m, name: t.name, k };
     });
-    moveDir(path.join(job.outDir, R.tiles.dir || 'tiles'), path.join(pd, MAPS, folder));
+    moveDir(path.join(job.outDir, R.tiles.dir || 'tiles'), mapsDir(pd, folder));
     // A visible copy of each patch beside the tiles, as the browser bake keeps one (best effort).
-    for (const p of patches) { try { fs.writeFileSync(path.join(pd, MAPS, folder, p.k ? `terrain patch (part ${p.k + 1}).bin` : 'terrain patch.bin'), p.bin); } catch (_) {} }
+    for (const p of patches) { try { fs.writeFileSync(path.join(mapsDir(pd, folder), p.k ? `terrain patch (part ${p.k + 1}).bin` : 'terrain patch.bin'), p.bin); } catch (_) {} }
     const name = job.name || R.name || 'LiDAR terrain';
     const first = patches[0], dem = patches.map(p => p.blob).join(',');
     return {
@@ -156,7 +159,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   /**
    * Copy a terrain's files into another project (or My data) and write its layers there. `layers` are the page's
    * layer entries: { id, kind: 'terrain', blob, bounds, name } and { id, kind: 'tiles', url, bounds, minZoom, maxZoom, name }.
-   * The patch files are copied by fingerprint; the tiles folder (FLEX maps/<name>) is copied into a free folder name at
+   * The patch files are copied by fingerprint; the tiles folder (FLEX/Maps/<name>, or FLEX maps/<name> from before) is copied into a free folder name at
    * the destination, and the tiles link rewritten to it. Nothing is removed here.
    */
   function moveTerrain(o) {
@@ -184,12 +187,12 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
         const folder = decodeURIComponent(m[2]);
         if (folder === '.' || folder === '..' || folder.includes('/') || folder.includes('\\')) throw new Error('bad folder');
         let nf = folder;
-        const src = path.join(sd, MAPS, folder);
+        const src = mapsDir(sd, folder);
         if (fs.existsSync(src)) {
           // The same tiles already there (an earlier move of this terrain): reuse that folder, else a free name.
-          const same = (() => { try { return fs.readFileSync(path.join(src, 'tiles.json')).equals(fs.readFileSync(path.join(td, MAPS, folder, 'tiles.json'))); } catch (_) { return false; } })();
+          const same = (() => { try { return fs.readFileSync(path.join(src, 'tiles.json')).equals(fs.readFileSync(path.join(mapsDir(td, folder), 'tiles.json'))); } catch (_) { return false; } })();
           nf = same ? folder : freeFolder(td, folder);
-          tiles += library.copyTree(src, path.join(td, MAPS, nf));
+          tiles += library.copyTree(src, same ? mapsDir(td, nf) : path.join(td, ...MAPS.split('/'), nf));
         }
         e.url = `/api/terrain/tiles/${to}/${encodeURIComponent(nf)}/${m[3]}${m[4] || ''}`;
         if (Number.isFinite(l.minZoom)) e.minZoom = l.minZoom;
@@ -304,7 +307,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
     if (!m || m[2] === '.' || m[2] === '..' || m[2].includes('\\')) return json(res, { error: 'bad tile' }, 400);
     const pd = library.projDir(m[1]);
     if (!pd) return json(res, { error: 'not found' }, 404);
-    const dir = path.join(pd, MAPS, m[2]);
+    const dir = mapsDir(pd, m[2]);
     const f = path.join(dir, m[3], m[4], m[5] + '.png');
     const send = (buf, age) => { res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'max-age=' + age }); res.end(buf); };
     fs.stat(f, (err, st) => {

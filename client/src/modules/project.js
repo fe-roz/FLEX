@@ -66,16 +66,17 @@
     window.addEventListener('focus', async () => { if (pj.ready && !document.querySelector('.pj-modal')) { await loadAll(); render(); refreshCard(); if (window._pjSeg) window._pjSeg.changed(null); } });
     // Another computer wrote (a shared folder synced by Google Drive, Dropbox…): its log grew. Read again and say
     // who added what. Checked every 10 s while a project is open (not a snapshot, not while a dialog is open).
-    let lastStamp = null, stampPid = null;
+    // The baseline is the stamp taken when the project's logs were read (loadAll), so changes made right after
+    // opening are noticed too.
     setInterval(async () => {
       if (!pj.ready || !pj.pid || pj.at || document.querySelector('.pj-modal') || document.hidden) return;
       let s; try { s = (await api('stamp?project=' + encodeURIComponent(pj.pid))).stamp; } catch (_) { return; }
-      if (stampPid !== pj.pid) { stampPid = pj.pid; lastStamp = s; return; }
-      if (s === lastStamp) return;
-      lastStamp = s;
+      if (!pj.stamp || pj.stamp.pid !== pj.pid) { pj.stamp = { pid: pj.pid, s }; return; }
+      if (s === pj.stamp.s) return;
       const before = new Set(pj.proj.concat(pj.docs).map(e => e.id)), pid = pj.pid;
       await loadAll();
       if (pid !== pj.pid) return;
+      if (!pj.stamp || pj.stamp.pid !== pid) pj.stamp = { pid, s };       // (the read's own stamp failed: not again for the same change)
       const fresh = pj.proj.concat(pj.docs).filter(e => !before.has(e.id) && e.dev !== pj.dev);
       if (!fresh.length) return;
       render(); refreshCard(); drawField(); drawLeads();

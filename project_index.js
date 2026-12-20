@@ -56,8 +56,12 @@ function model(FL, P, D) {
   return { name: P.name || '', desc: P.desc || '', caves: list, surface, other };
 }
 
-/** The page. last: the newest change's time (shown; the page has no other clock, so every computer writes the same). */
-function html(M, last) {
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+/**
+ * The page. last: the newest change's time. updated: { at (ISO time), by (computer) } — when and where it was written,
+ * shown at the top (the page is written by the computer that made the change, while FLEX has the project open).
+ */
+function html(M, last, updated) {
   const fileLi = f => `<li data-s="${escH((f.title + ' ' + f.path + ' ' + f.kind + ' ' + f.about).toLowerCase())}">` +
     (f.path ? `<a href="${escH(href(f.path))}">${escH(f.title)}</a>` : `<span>${escH(f.title)}</span>`) +
     `<small>${escH([f.kind, f.about, f.date].filter(Boolean).join(' · '))}</small>` + (f.path ? `<code>${escH(f.path)}</code>` : '<code>in FLEX only (no file in the folder)</code>') + '</li>';
@@ -75,7 +79,7 @@ function html(M, last) {
   const caveSec = c => {
     const open = c.leads.filter(L => L.open).length;
     return `<section class="cave" data-s="${escH(c.name.toLowerCase())}"><details><summary><span class="cn">${escH(c.name)}</span>` +
-      `<span class="cc">${open} open lead${open === 1 ? '' : 's'} · ${c.files.length} file${c.files.length === 1 ? '' : 's'}</span></summary>` +
+      `<span class="cc">${plural(open, 'open lead')} · ${plural(c.files.length, 'file')}</span></summary>` +
       leadsBlock(c.leads) + filesBlock(c.files, c.noFile) + '</details></section>';
   };
   const title = M.name ? M.name + ' — project index' : 'Project index';
@@ -90,7 +94,7 @@ function html(M, last) {
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 900px; padding: 20px 16px 60px; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
 h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 8px; } h4 { margin: 12px 0 4px; font-size: 13px; }
-.note { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; } .upd { font-size: 12.5px; margin: 0 0 4px; }
 #q { width: 100%; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; margin: 6px 0 10px; }
 section.cave { border-top: 1px solid var(--line); }
 section.cave > details > summary { display: flex; justify-content: space-between; gap: 12px; padding: 9px 2px; cursor: pointer; list-style: none; }
@@ -109,12 +113,13 @@ details > summary { cursor: pointer; } .none { color: var(--muted); font-size: 1
 </style></head><body>
 <h1>${escH(M.name || 'Project')}</h1>
 ${M.desc ? `<p>${escH(M.desc)}</p>` : ''}
-<p class="note">Made by FLEX and rewritten whenever the project changes${last ? ' (last change ' + escH(String(last).slice(0, 10)) + ')' : ''}. Change things in FLEX, not here. Links open files in this folder; they work from a synced copy of the folder (Google Drive for desktop, Dropbox …), not on the Drive website.</p>
+${updated ? `<p class="upd">Last updated ${escH(String(updated.at).slice(0, 16).replace('T', ' '))} UTC by FLEX on ${escH(updated.by || 'a computer')}${last ? ' · last change in the project ' + escH(String(last).slice(0, 10)) : ''}</p>` : ''}
+<p class="note">Made by FLEX and rewritten when the project changes on a computer that has it open in FLEX. Change things in FLEX, not here. Links open files in this folder; they work from a synced copy of the folder (Google Drive for desktop, Dropbox …), not on the Drive website.</p>
 <input id="q" type="search" placeholder="Search caves, files and leads" autocomplete="off">
 <h2>Caves (${M.caves.length})</h2>
 ${M.caves.length ? M.caves.map(caveSec).join('\n') : '<p class="none">No caves in this project yet.</p>'}
 ${M.surface.length ? `<h2>Surface leads (${M.surface.length})</h2><section class="cave" data-s="surface leads"><details open><summary><span class="cn">Not at a cave station</span></summary>${leadsBlock(M.surface)}</details></section>` : ''}
-${M.other.files.length || M.other.noFile.length ? `<h2>Project files not tagged to a cave</h2><section class="cave" data-s="project files"><details><summary><span class="cn">Project</span><span class="cc">${M.other.files.length} files</span></summary>${filesBlock(M.other.files, M.other.noFile)}</details></section>` : ''}
+${M.other.files.length || M.other.noFile.length ? `<h2>Project files not tagged to a cave</h2><section class="cave" data-s="project files"><details><summary><span class="cn">Project</span><span class="cc">${plural(M.other.files.length, 'file')}</span></summary>${filesBlock(M.other.files, M.other.noFile)}</details></section>` : ''}
 <script>
 (function () {
   var q = document.getElementById('q');

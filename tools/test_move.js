@@ -51,16 +51,24 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
   const r2 = lib.moveInProject('mv1', 'Survey Data/OTHER.DAT', 'Survey Data/Sample Pit', 'Tester');
   const mak2 = fs.readFileSync(P('Survey Data', 'MASTER.MAK'), 'latin1');
-  ok('move a survey file: the Compass project names its new place', r2.compass.length === 1 && r2.compass[0].names === 1 && mak2.includes('#Sample Pit/OTHER.DAT;') && mak2.includes('#Sample Pit\\SP1.DAT,') && mak2.includes(' A1[m,500000.000,5000000.000,100.000];'), mak2);
+  ok('move a survey file: the Compass project names its new place', r2.compass.length === 1 && r2.compass[0].names === 1 && mak2.includes('#Sample Pit\\OTHER.DAT;') && mak2.includes('#Sample Pit\\SP1.DAT,') && mak2.includes(' A1[m,500000.000,5000000.000,100.000];'), mak2);
 
   const r3 = lib.moveInProject('mv1', 'Survey Data/Sample Pit', 'Survey Data/Caves', 'Tester');
   const mak3 = fs.readFileSync(P('Survey Data', 'MASTER.MAK'), 'latin1');
-  ok('move a folder: every file under it, and the Compass project (back-slashes kept)', r3.moved.length === 2 && mak3.includes('#Caves\\Sample Pit\\SP1.DAT,') && mak3.includes('#Caves/Sample Pit/OTHER.DAT;') && fs.existsSync(P('Survey Data', 'Caves', 'Sample Pit', 'SP1.DAT')), [r3, mak3]);
+  ok('move a folder: every file under it, and the Compass project (its own back-slashes)', r3.moved.length === 2 && mak3.includes('#Caves\\Sample Pit\\SP1.DAT,') && mak3.includes('#Caves\\Sample Pit\\OTHER.DAT;') && fs.existsSync(P('Survey Data', 'Caves', 'Sample Pit', 'SP1.DAT')), [r3, mak3]);
+  ok('…and nothing else in the file changed (line endings, header, link stations)', mak3 === '/ made-up project\r\n@500000.000,5000000.000,100.000,14,0.000;\r\n&North American 1983;\r\n#Caves\\Sample Pit\\SP1.DAT,\r\n A1[m,500000.000,5000000.000,100.000];\r\n#Inbox-free.dat;\r\n#Caves\\Sample Pit\\OTHER.DAT;\r\n', mak3);
 
   const r4 = lib.moveInProject('mv1', 'Survey Data/MASTER.MAK', 'Survey Data/Caves', 'Tester');
   const mak4 = fs.readFileSync(P('Survey Data', 'Caves', 'MASTER.MAK'), 'latin1');
-  ok('move the Compass project itself: its names now start from its new place', mak4.includes('#Sample Pit\\SP1.DAT,') && mak4.includes('#Sample Pit/OTHER.DAT;') && mak4.includes('#..\\Inbox-free.dat;') === false && mak4.includes('#../Inbox-free.dat;'), mak4);
+  ok('move the Compass project itself: its names now start from its new place', mak4.includes('#Sample Pit\\SP1.DAT,') && mak4.includes('#Sample Pit\\OTHER.DAT;') && mak4.includes('#..\\Inbox-free.dat;'), mak4);
   ok('the rest of the Compass project is unchanged', mak4.startsWith('/ made-up project\r\n@500000.000,5000000.000,100.000,14,0.000;\r\n&North American 1983;\r\n'));
+
+  // A Compass project that uses "/" keeps "/"; LF line endings stay LF
+  fs.writeFileSync(P('Survey Data', 'Caves', 'FWD.MAK'), '#Sample Pit/SP1.DAT;\n#Sample Pit/OTHER.DAT;\n');
+  lib.moveInProject('mv1', 'Survey Data/Caves/Sample Pit/OTHER.DAT', 'Survey Data/Caves', 'Tester');
+  const fwd = fs.readFileSync(P('Survey Data', 'Caves', 'FWD.MAK'), 'latin1'), back2 = fs.readFileSync(P('Survey Data', 'Caves', 'MASTER.MAK'), 'latin1');
+  ok('a "/" Compass project stays "/", LF stays LF', fwd === '#Sample Pit/SP1.DAT;\n#OTHER.DAT;\n', fwd);
+  ok('…while the "\\" one beside it is updated too', back2.includes('#OTHER.DAT;') && back2.includes('#Sample Pit\\SP1.DAT,'), back2);
 
   // Refusals
   ok('refused: over an existing file', (() => { fs.writeFileSync(P('Misc', 'SP2.DAT'), 'x'); return throws(() => lib.moveInProject('mv1', 'Inbox/SP2.DAT', 'Misc'), /is there already/); })());
