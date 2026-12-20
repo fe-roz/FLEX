@@ -148,33 +148,38 @@
         });
       } else list.slice(0, 300).forEach(d => b.appendChild(docEl(d)));
     });
-    section(root, 'Field survey', false, b => {
-      const svs = pj.P.order.map(id => pj.P.surveys[id]).filter(Boolean);
-      if (!svs.length) b.appendChild(el('div', 'pj-note', 'Shots taken in FLEX Field arrive with sync files and are drawn here (orange), view only. Into survey data: Compass DAT export (later).'));
-      svs.forEach(sv => {
-        const inf = (pj.fieldInfo || {})[sv.id];
-        const r = el('div', 'pj-item');
-        r.appendChild(el('div', 'pj-item-t', `${sv.name} · ${caveName(sv.cave)}`));
-        r.appendChild(el('div', 'pj-sub', `${sv.shots.length} shot(s)${sv.date ? ' · ' + sv.date : ''}${sv.team ? ' · ' + sv.team : ''}` +
-          (inf ? ` · decl ${inf.decl.v.toFixed(2)}° (${inf.decl.src})${inf.loose ? ` · ${inf.loose} not tied in` : ''}${inf.closures.length ? ' · closure ' + inf.closures.map(x => x.err.toFixed(2) + ' m').join(', ') : ''}` : ' · tie-in station not loaded')));
-        if (sv.tie) r.addEventListener('click', () => flyTo(sv.cave, sv.tie));
-        b.appendChild(r);
-      });
-    });
-    section(root, 'Sync files', false, b => {
-      b.appendChild(el('div', 'pj-note', 'Share changes with FLEX Field and teammates: make a file, send it (email, cloud, cable); they import it. The first file has everything.'));
-      const r = el('div', 'pj-row');
-      r.append(btn(['upload', 'Make: changes since last'], () => makeSync('since'), 'primary small'), btn(['upload', 'Everything'], () => makeSync('all'), 'small'), btn(['download', 'Import…'], () => importSync(), 'small'));
-      b.appendChild(r);
-    });
     // History: the last 5 changes right under its header; the rest (with undo) in its window.
-    const hs = section(root, 'History', true, b => {
+    const hs = section(root, 'History', false, b => {
       const all = FL.sortEntries(pj.proj), list = all.slice(-5).reverse();
       if (!list.length) b.appendChild(el('div', 'pj-note', 'No changes yet.'));
       list.forEach(e => { const r = el('div', 'pj-item pj-hist'); r.appendChild(el('div', 'pj-item-t', describe(e))); r.appendChild(el('div', 'pj-sub', `${e.who || '?'} · ${when(e.t)}`)); r.addEventListener('click', () => history(null)); b.appendChild(r); });
       b.appendChild(btn(all.length > 5 ? `All history (${all.length})…` : 'All history…', () => history(null), 'small'));
     });
     hs.id = 'pj-history';
+    // Share and more (menu redesign): sync files, field survey, and managing the project (archive,
+    // snapshot, footprint, features to My data), folded under one row.
+    section(root, 'Share and more', false, sb => {
+      section(sb, 'Field survey', false, b => {
+        const svs = pj.P.order.map(id => pj.P.surveys[id]).filter(Boolean);
+        if (!svs.length) b.appendChild(el('div', 'pj-note', 'Shots taken in FLEX Field arrive with sync files and are drawn here (orange), view only. Into survey data: Compass DAT export (later).'));
+        svs.forEach(sv => {
+          const inf = (pj.fieldInfo || {})[sv.id];
+          const r = el('div', 'pj-item');
+          r.appendChild(el('div', 'pj-item-t', `${sv.name} · ${caveName(sv.cave)}`));
+          r.appendChild(el('div', 'pj-sub', `${sv.shots.length} shot(s)${sv.date ? ' · ' + sv.date : ''}${sv.team ? ' · ' + sv.team : ''}` +
+            (inf ? ` · decl ${inf.decl.v.toFixed(2)}° (${inf.decl.src})${inf.loose ? ` · ${inf.loose} not tied in` : ''}${inf.closures.length ? ' · closure ' + inf.closures.map(x => x.err.toFixed(2) + ' m').join(', ') : ''}` : ' · tie-in station not loaded')));
+          if (sv.tie) r.addEventListener('click', () => flyTo(sv.cave, sv.tie));
+          b.appendChild(r);
+        });
+      });
+      section(sb, 'Sync files', false, b => {
+        b.appendChild(el('div', 'pj-note', 'Share changes with FLEX Field and teammates: make a file, send it (email, cloud, cable); they import it. The first file has everything.'));
+        const r = el('div', 'pj-row');
+        r.append(btn(['upload', 'Make: changes since last'], () => makeSync('since'), 'primary small'), btn(['upload', 'Everything'], () => makeSync('all'), 'small'), btn(['download', 'Import…'], () => importSync(), 'small'));
+        b.appendChild(r);
+      });
+      const mEl = window._pjx && window._pjx.state && window._pjx.state.manageEl; if (mEl) { const mb = el('div', 'pjx-block'); mb.append(el('div', 'pjx-block-t', 'Manage'), mEl); sb.appendChild(mb); }
+    });
     if (window._pjx && window._pjx.footer) window._pjx.footer(root);
   }
   async function newProject() {
