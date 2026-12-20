@@ -144,6 +144,36 @@ const flush = () => new Promise(r => setTimeout(r, 20));
   j = F.status('p1').jobs.find(x => x.id === s5.job.id);
   ok('recover: interrupted job is retrying with the try counted', j.status === 'retrying' && j.attempts === 1 && /stopped/.test(j.error), j);
 
+  // ── takeover: a worker that went silent mid-job; another takes the job over after 15 minutes ──
+  const s6 = F.submit('p1', { kind: 'check', params: { area: 'a6' } });
+  const jd6 = path.join(proj, '.flex', 'jobs', s6.job.id);
+  fs.writeFileSync(path.join(jd6, 'claim-pcGONE.json'), JSON.stringify({ id: s6.job.id, dev: 'pcGONE', at: clock - 1000 }));
+  fs.writeFileSync(path.join(jd6, 'state-pcGONE.json'), JSON.stringify({ id: s6.job.id, dev: 'pcGONE', status: 'running', attempts: 1, started: clock - 900 }));
+  fs.writeFileSync(path.join(proj, '.flex', 'workers', 'pcGONE.json'), JSON.stringify({ dev: 'pcGONE', name: 'Gone', at: clock, every: 60, state: 'on', kinds: ['check'] }));
+  clock += 10 * 60e3; await B.tick(); await flush();
+  j = F.status('p1').jobs.find(x => x.id === s6.job.id);
+  ok('takeover: not while the silence is short', j.worker === 'pcGONE' && j.status === 'running', j);
+  clock += 6 * 60e3; mode = 'ok'; for (let i = 0; i < 3; i++) { await B.tick(); await flush(); }      // (an earlier job may run first)
+  runs.length = 0;
+  j = F.status('p1').jobs.find(x => x.id === s6.job.id);
+  ok('takeover: after 15 minutes, the try counted', j.worker === 'pcBBBB' && j.status === 'claimed' && j.attempts === 1 && j.takenFrom.join() === 'pcGONE', j);
+  clock += 31e3; for (let i = 0; i < 3; i++) { await B.tick(); await flush(); }
+  j = F.status('p1').jobs.find(x => x.id === s6.job.id);
+  ok('takeover: then runs to the end', j.status === 'done' && j.attempts === 2 && runs.filter(r => r === s6.job.id).length === 1, j);
+  fs.unlinkSync(path.join(proj, '.flex', 'workers', 'pcGONE.json'));
+
+  // ── an earlier claim syncs in while this worker already runs the job: it steps back, no try counted ──
+  mode = 'hang';
+  const s7 = F.submit('p1', { kind: 'check', params: { area: 'a7' } });
+  for (let i = 0; i < 3 && !(B.busy && B.busy.id === s7.job.id); i++) { await B.tick(); clock += 121e3; await B.tick(); await flush(); }
+  ok('late claim: running first', B.busy && B.busy.id === s7.job.id);
+  const jd7 = path.join(proj, '.flex', 'jobs', s7.job.id);
+  fs.writeFileSync(path.join(jd7, 'claim-pcLATE.json'), JSON.stringify({ id: s7.job.id, dev: 'pcLATE', at: JSON.parse(fs.readFileSync(path.join(jd7, 'claim-pcBBBB.json'), 'utf8')).at - 1 }));
+  await B.tick(); await flush();
+  j = F.status('p1').jobs.find(x => x.id === s7.job.id);
+  ok('late claim: the earlier claim wins, this worker steps back and leaves no state', !B.busy && j.worker === 'pcLATE' && !fs.existsSync(path.join(jd7, 'state-pcBBBB.json')), j);
+  mode = 'ok';
+
   // ── a heartbeat goes stale ──
   B.beat(true); clock += 6 * 60e3;
   ok('heartbeat: offline after five quiet minutes', F.status('p1').workers.find(w => w.dev === 'pcBBBB').online === false);
