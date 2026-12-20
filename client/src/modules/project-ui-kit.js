@@ -49,7 +49,7 @@
 
 
   // ── Dialogs ────────────────────────────────────────────────────────────────
-  function dialog({ title, text, html, body, input, textarea, buttons, wide }) {
+  function dialog({ title, text, html, body, input, textarea, buttons, wide }) {      // input / textarea: { value, placeholder, select }
     return new Promise(resolve => {
       const wrap = el('div', 'pj-modal');
       const box = el('div', 'pj-modal-box' + (wide ? ' wide' : ''));
@@ -80,7 +80,7 @@
       };
       document.addEventListener('keydown', key, true);
       document.body.appendChild(wrap);
-      if (field) setTimeout(() => field.focus(), 30);
+      if (field) setTimeout(() => { field.focus(); if ((input || textarea).select) field.select(); }, 30);   // input.select: the text is selected, so typing replaces it
     });
   }
   async function choose(title, text, options, cancel = 'Cancel') {

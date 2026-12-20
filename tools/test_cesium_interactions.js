@@ -48,7 +48,7 @@ ok('wheel down saturates', m === 0.1);
 
 // The name box for X, C and R (askPointName): Cancel → null (no point), a name → the name
 (async () => {
-  const dlg = answer => ({ _pjApi: { dialog: async o => (ok('dialog: title, preview, Cancel and Add', o.title === 'Name' && o.input.value === 'P 1' && o.buttons.map(b => b.label).join() === 'Cancel,Add'), answer) } });
+  const dlg = answer => ({ _pjApi: { dialog: async o => (ok('dialog: title, preview selected, Cancel and Add', o.title === 'Name' && o.input.value === 'P 1' && o.input.select === true && o.buttons.map(b => b.label).join() === 'Cancel,Add'), answer) } });
   ok('FLEX dialog, Add: the name', await M.askPointName('Name', 'P 1', dlg({ button: 'ok', value: 'Owl Hollow Cave pit' })) === 'Owl Hollow Cave pit');
   ok('FLEX dialog, Cancel / Esc: null', await M.askPointName('Name', 'P 1', dlg(null)) === null);
   ok('browser prompt, Cancel: null (not "null")', await M.askPointName('Name', 'P 1', { prompt: () => null }) === null);
