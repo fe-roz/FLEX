@@ -69,6 +69,15 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   // reload: everything kept
   await pg.reload(); await pg.waitForFunction(() => window.ready);
   ok('after a reload: Slope, CalTopo off, North up', (await pg.textContent('#mini_map_title_text')) === 'Slope' && await pg.evaluate(() => mm.shared.miniMapNorthUp && mmState.miniMapMap.getLayers().getArray().some(l => l.getSource && l.getSource() === mmState.miniMapCaltopoSource && !l.getVisible())));
+  // Settings › Look › Minimap top bar off: the window as before
+  await pg.evaluate(() => _minimapBar.setBar(false));
+  ok('bar off: title "Minimap", no tools, the select row back, heading up', await pg.evaluate(() => document.getElementById('mini_map_title_text').textContent === 'Minimap' && document.querySelector('.mm-tools').offsetParent === null &&
+    getComputedStyle(document.getElementById('mini_map_controls')).display !== 'none' && mm.shared.miniMapNorthUp === false));
+  ok('…and CalTopo back on', await pg.evaluate(() => mmState.miniMapMap.getLayers().getArray().some(l => l.getSource && l.getSource() === mmState.miniMapCaltopoSource && l.getVisible())));
+  await pg.reload(); await pg.waitForFunction(() => window.ready);
+  ok('…kept after a reload', await pg.evaluate(() => document.getElementById('mini_map_title_text').textContent === 'Minimap' && document.querySelector('.mm-tools').offsetParent === null));
+  await pg.evaluate(() => _minimapBar.setBar(true));
+  ok('bar on again: Slope, CalTopo off, North up as chosen', (await pg.textContent('#mini_map_title_text')) === 'Slope' && await pg.evaluate(() => mm.shared.miniMapNorthUp && mmState.miniMapMap.getLayers().getArray().some(l => l.getSource && l.getSource() === mmState.miniMapCaltopoSource && !l.getVisible())));
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close(); console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('FAILED', e.message); process.exit(1); });

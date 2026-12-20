@@ -6,6 +6,7 @@ const { chromium } = require('playwright'); const http = require('http'); const 
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8735;
 const PAGE = `<!doctype html><html data-look="instrument"><head><meta charset="utf-8"><link rel="stylesheet" href="/flex_look.css"></head>
 <body style="margin:0;height:100vh;background:#223">
+<div id="north_compass_overlay" style="position:fixed;left:50%;margin-left:-75px;top:12px;width:150px;height:150px"></div>
 <script>
 window._renders = [];
 const base = { name: 'Topo base', show: true, alpha: 1, isBaseLayer: () => true };
@@ -56,6 +57,17 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('"hidden": nothing', await pg.evaluate(() => document.getElementById('on-screen').hidden));
   await pg.evaluate(() => _onScreen.setMode('folded'));
   ok('Instrument look: square corners', await pg.$eval('#on-screen .os-pill', e => getComputedStyle(e).borderTopLeftRadius) === '2px');
+  // the north compass at the top centre stays clear, at any window size
+  const clear = () => pg.evaluate(() => { const a = document.getElementById('on-screen').getBoundingClientRect(), c = document.getElementById('north_compass_overlay').getBoundingClientRect();
+    return !(a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top) && a.right <= innerWidth && a.left >= 0; });
+  await pg.click('#on-screen .os-pill');
+  ok('clear of the compass (wide window)', await clear());
+  for (const w of [1024, 700, 480]) { await pg.setViewportSize({ width: w, height: 800 }); await pg.waitForTimeout(80); ok('clear of the compass at ' + w + ' px', await clear()); }
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  // the base map is the lowest layer showing, whatever the layer says of itself (an overlay over OpenStreetMap)
+  await pg.evaluate(() => { _layerVm.layers = [{ name: 'Slope Angle', show: true, alpha: 0.5, isBaseLayer: () => true }, { name: 'OpenStreetMap', show: true, alpha: 1, isBaseLayer: () => false }]; _onScreen.refresh(); });
+  const c2 = await chips();
+  ok('overlay over the base: the overlay removable, the base not', c2.includes('Map:Slope Angle 50% ×') && c2.includes('Base map:OpenStreetMap'), c2);
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close(); console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('FAILED', e.message); process.exit(1); });

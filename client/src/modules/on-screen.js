@@ -36,10 +36,12 @@
   const sources = [
     function mapLayers() {
       const vm = W._layerVm; if (!vm || !vm.layers) return [];
+      // vm.layers is top → bottom (layers.js updateLayerList): the lowest one showing is the base map, the
+      // others are overlays over it. The base gets no ×: turning it off would leave no map.
       const ls = vm.layers.filter(l => l && l.name && l.show && (l.alpha == null || l.alpha > 0));
-      const base = l => { try { return typeof l.isBaseLayer === 'function' ? l.isBaseLayer() : false; } catch (_) { return false; } };
-      return ls.map(l => ({ id: 'map:' + l.name, group: base(l) ? 'Base map' : 'Map', name: l.name + (l.alpha != null && l.alpha < 1 ? ' ' + Math.round(l.alpha * 100) + '%' : ''),
-        off: base(l) ? null : () => { l.show = false; if (W._renderLayerList) W._renderLayerList(); } }));
+      const baseL = ls[ls.length - 1];
+      return ls.map(l => { const base = l === baseL; return { id: 'map:' + l.name, group: base ? 'Base map' : 'Map', name: l.name + (l.alpha != null && l.alpha < 1 ? ' ' + Math.round(l.alpha * 100) + '%' : ''),
+        off: base ? null : () => { l.show = false; if (W._renderLayerList) W._renderLayerList(); } }; });
     },
     function clouds() {
       const pcs = (W.potreeViewer && W.potreeViewer.scene && W.potreeViewer.scene.pointclouds) || [];
@@ -95,8 +97,20 @@
   html[data-look="instrument"] #on-screen .os-pill b { color: var(--fx-accent, #ff6b3d); }`;
     document.head.appendChild(st);
   }
+  // Clear of the north compass at the top centre (#north_compass_overlay): beside it on its right, or under it
+  // when there is no room there.
+  function place() {
+    if (!host || host.hidden) return;
+    const c = document.getElementById('north_compass_overlay');
+    const r = c && c.getBoundingClientRect(), vis = r && r.width > 0 && r.height > 0 && getComputedStyle(c).display !== 'none';
+    if (!vis) { host.style.left = '50%'; host.style.top = '10px'; host.style.transform = 'translateX(-50%)'; host.style.maxWidth = ''; return; }
+    const room = window.innerWidth - r.right - 12 - 12;
+    if (room >= 220) { host.style.left = Math.round(r.right + 12) + 'px'; host.style.top = '10px'; host.style.transform = 'none'; host.style.maxWidth = Math.min(760, room) + 'px'; host.style.justifyContent = 'flex-start'; }
+    else { host.style.left = '50%'; host.style.top = Math.round(r.bottom + 6) + 'px'; host.style.transform = 'translateX(-50%)'; host.style.maxWidth = ''; host.style.justifyContent = ''; }
+  }
   function paint(force) {
     if (!host) build();
+    place();
     const m = mode(), its = items();
     const s = m + '|' + open + '|' + its.map(i => i.id + '=' + i.name).join(',');
     if (!force && s === sig) return; sig = s;
@@ -122,11 +136,13 @@
       }
       host.appendChild(c);
     });
+    place();
   }
   function refresh() { paint(true); }
   function setMode(v) { try { localStorage.setItem(MODE_KEY, v === 'open' || v === 'hidden' ? v : 'folded'); } catch (_) {} refresh(); }
 
   W._onScreen = { add, refresh, items, mode, setMode, collect };
+  window.addEventListener('resize', place);
   const start = () => { paint(true); setInterval(() => { if (!document.hidden) paint(false); }, 1500); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })(typeof window !== 'undefined' ? window : globalThis);

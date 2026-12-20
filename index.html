@@ -342,6 +342,7 @@
       /* The minimap's top bar (minimap.js initMiniMapBar): base name · Layers · − + · ✕, and its picker */
       #mini_map_container.mm-bar #mini_map_controls { display: none; }
       #mini_map_titlebar .mm-tools { display: flex; gap: 2px; margin-left: auto; margin-right: 4px; }
+      #mini_map_titlebar .mm-tools[hidden] { display: none; }
       #mini_map_titlebar .mm-tools button { background: none; border: 1px solid transparent; color: rgba(255,255,255,0.7); font: inherit; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: var(--fx-r, 3px); cursor: pointer; }
       #mini_map_titlebar .mm-tools button:hover, #mini_map_titlebar .mm-tools button.on { color: #fff; border-color: rgba(255,255,255,0.25); }
       #mini_map_picker { position: absolute; top: 25px; right: 0; z-index: 4; min-width: 190px; max-height: calc(100% - 25px); overflow: auto; padding: 6px 8px;
@@ -948,6 +949,8 @@
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The details of what you click sit beside it and follow it; drag the card's header to leave it somewhere. Off: the details stay on the right.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="ring-on" onchange="try { localStorage.setItem('flex.ring', this.checked ? '1' : '0'); } catch (e) {}"> Ring menu on right-click</label>
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The common actions around the spot, More… in the middle for the full menu. Off: the full menu at once.</div>
+                  <label style="display:block; margin-top:8px;"><input type="checkbox" id="mm-bar-on" onchange="window._minimapBar ? window._minimapBar.setBar(this.checked) : (function (v) { try { localStorage.setItem('flex.mm.bar', v ? '1' : '0'); } catch (e) {} })(this.checked)"> Minimap top bar</label>
+                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">Base map name, Layers, zoom − / +. Off: the minimap as before (its own select row, heading up).</div>
                   <div style="margin-top:8px;">On screen (the pill at the top of the map):
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="folded" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> folded</label>
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="open" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> always open</label>
@@ -967,6 +970,7 @@
               try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') !== '0'; } catch (e) {}
               try { document.getElementById('anchor-card-on').checked = localStorage.getItem('flex.ins.anchor') !== '0'; } catch (e) {}
               try { document.getElementById('ring-on').checked = localStorage.getItem('flex.ring') !== '0'; } catch (e) {}
+              try { document.getElementById('mm-bar-on').checked = localStorage.getItem('flex.mm.bar') !== '0'; } catch (e) {}
               try { var osm = localStorage.getItem('flex.onScreen') || 'folded'; document.querySelectorAll('input[name="on-screen-mode"]').forEach(function (r) { r.checked = r.value === osm || (osm !== 'open' && osm !== 'hidden' && r.value === 'folded'); }); } catch (e) {}
             </script>
 

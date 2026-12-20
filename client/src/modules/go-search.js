@@ -430,6 +430,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   const isOpen = () => !!(root && root.classList.contains('open'));
   function open() {
     build();
+    if (window._railRest) window._railRest.unfold();   // the strip comes back with G (flex-rail.js, At rest)
     fnCache = null; pjCache = null;
     root.classList.add('open');
     input.value = ''; col = 0;
