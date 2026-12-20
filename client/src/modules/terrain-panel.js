@@ -168,7 +168,7 @@
    *  same generator, cell sizes 0.5 / 1 / 2 m, any ticked clouds together, and keeps it in the project or My data. */
   function toProcess() {
     const P = window._process, A = window._areas;
-    if (!P || !A || !A.setTicks) return generate();          // no Process pane (older page): the form below, as before
+    if (!P || !A || !A.setTicks || !PJ().pid) return generate();   // no project open (Process areas live in a project: terrain for My data) or no Process pane: the form below, as before
     P.open(); A.setTicks(Object.assign(A.ticks(), { terrain: true }));
     toast('Choose the area in Process, then Run: Terrain is ticked.');
   }

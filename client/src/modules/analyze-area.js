@@ -379,7 +379,14 @@
     const body = Object.assign({ id: S.cur.id }, isProjectArea(ca0) ? { ring: ca0._fring, feature: ca0._f, name: ca0.name } : {}, { project: (ca0 && ca0.project) || PJ().pid || '', lidar: lidar(), tools, options: withMaps(options || optionsOf(S.fix)) });
     if (tools.includes('prospect') && w._areaProspects) { body.options.prospect = Object.assign({ known: await w._areaProspects.known() }, body.options.prospect || {}); }
     if (tools.includes('bush')) body.options.bush = Object.assign(bushParams(), body.options.bush || {});
-    if (tools.includes('terrain') && (S.tname || '').trim()) body.options.terrain = Object.assign({}, body.options.terrain || {}, { name: S.tname.trim().slice(0, 60) });
+    if (tools.includes('terrain')) {          // the typed name, the page's height fix and the source (were only in ⛰ Terrain › Generate)
+      const T = Object.assign({}, body.options.terrain || {}), bb = w._areaPicker && w._areaPicker.bboxOf && S.cur && S.cur.ring ? w._areaPicker.bboxOf(S.cur.ring) : null;
+      if ((S.tname || '').trim()) T.name = S.tname.trim().slice(0, 60);
+      if (S.tcloud) T.source = 'cloud';
+      const dz = bb && typeof w._pcDatumDz === 'function' ? w._pcDatumDz((bb[1] + bb[3]) / 2, (bb[0] + bb[2]) / 2) : null;
+      if (typeof dz === 'number' && Number.isFinite(dz)) T.z_offset = dz;
+      body.options.terrain = T;
+    }
     if (w._runOn && w._runOn.choice('area') === 'server') {          // Run on: server: a job in the project folder for the worker (run-on.js)
       const r = await w._runOn.submit('area', body, 'Process: ' + name);
       if (!r.ok) { toast('Could not send it to the server: ' + r.error); return r; }
@@ -611,7 +618,7 @@
       if (r.offers) h += `<div class="ar-offers">${r.offers.map((o, i) => `<button type="button" class="ar-btn" data-act="fix" data-id="${r.id}" data-i="${i}">${esc(o.label || o.key)}</button>`).join('')}</div>`;
       if (r.used) h += `<div class="ar-offers"><button type="button" class="ar-btn" data-act="unfix" data-id="${r.id}">Back to the normal setting</button></div>`;
       if (r.id === 'terrain') { const tc = String((S.fix.terrain && S.fix.terrain.options && S.fix.terrain.options.cell) || 1);      // cell size (was only in ⛰ Terrain › Generate)
-        h += `<div class="ar-set ar-why">Cell <select id="ar-tcell" class="ar-in" aria-label="Terrain cell size">${['0.5', '1', '2'].map(v => `<option value="${v}"${v === tc ? ' selected' : ''}>${v} m</option>`).join('')}</select> Name <input type="text" id="ar-tname" class="ar-in" maxlength="60" placeholder="the area's name" value="${esc(S.tname || '')}" aria-label="Terrain name"></div>`; }
+        h += `<div class="ar-set ar-why">Cell <select id="ar-tcell" class="ar-in" aria-label="Terrain cell size">${['0.5', '1', '2'].map(v => `<option value="${v}"${v === tc ? ' selected' : ''}>${v} m</option>`).join('')}</select> Name <input type="text" id="ar-tname" class="ar-in" maxlength="60" placeholder="the area's name" value="${esc(S.tname || '')}" aria-label="Terrain name"><br><label title="Off: made from this area's Ground (faster, matches the other results). On: read from the point cloud itself, exactly as the old ⛰ Generate form did."><input type="checkbox" id="ar-tcloud"${S.tcloud ? ' checked' : ''}> From the point cloud (as the old Generate)</label></div>`; }
       if (r.id === 'bush') h += '<div class="ar-set" id="ar-set-bush"></div>';       // its settings (#brush_void_settings of index.html) fold in here
       h += '</div>';
     });
@@ -714,6 +721,7 @@
       else if (t.name === 'ar-md') { if (t.value === 'auto') setMapsCell(''); else { const i = $('ar-mdv'); setMapsCell((i && i.value) || '0.5'); } }
       else if (t.id === 'ar-mdv') setMapsCell(t.value);
       else if (t.id === 'ar-tname') S.tname = t.value;
+      else if (t.id === 'ar-tcloud') S.tcloud = t.checked;
       else if (t.id === 'ar-tcell') { const v = +t.value; if (v === 1) delete S.fix.terrain; else S.fix.terrain = { key: 'cell-' + v, label: v + ' m cells', options: { cell: v } }; S.ticks.terrain = true; paint(); check(); }
     });
     host.addEventListener('input', e => { if (e.target.id === 'ar-name') { S.draftName = e.target.value; paintRun(); } });
