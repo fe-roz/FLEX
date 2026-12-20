@@ -189,6 +189,12 @@ const flush = () => new Promise(r => setTimeout(r, 20));
     !spText.includes(os.homedir()) && !spText.includes(here) && !spText.includes(userB) && !spText.includes(proj) && !spText.includes('/home/someone') && !spText.includes(os.userInfo().username + '/'), spText);
   ok('paths: replaced by short labels', spText.includes('<user files>/areas') && spText.includes('<project>/FLEX/x') && spText.includes('~/.cache/y'), spText);
   delete handlers.paths;
+  handlers.final = { label: 'Final', run: async () => { throw Object.assign(new Error('cannot run here'), { final: true }); } };
+  const sf = F.submit('p1', { kind: 'final', params: { n: 1 } });
+  for (let i = 0; i < 4 && !fs.existsSync(path.join(proj, '.flex', 'jobs', sf.job.id, 'state-pcBBBB.json')); i++) { await B.tick(); clock += 31e3; await B.tick(); await flush(); }
+  const jf = F.status('p1').jobs.find(x => x.id === sf.job.id);
+  ok('final error: failed at once, no retry', jf.status === 'failed' && jf.attempts === 1 && jf.nextTry == null && /would not help/.test(jf.message), jf);
+  delete handlers.final;
 
   // ── a heartbeat goes stale ──
   B.beat(true); clock += 6 * 60e3;

@@ -992,6 +992,9 @@ const jobsApi = require('./jobs_api')({ sources: {
 // The job kinds it can run; more come as each kind of job learns to run from a request.
 const flexWorker = require('./worker')({ library, userFiles: path.dirname(library.ROOT), log: m => console.log(m), handlers: {
     check: { label: 'Worker check', run: async ctx => { ctx.progress(50, 'Checking'); await new Promise(r => setTimeout(r, 1000)); return { summary: 'The worker is running and can write to this project.' }; } },
+    area:  { label: 'Process area', run: ctx => areaGen.workerJob(ctx.params, ctx) },          // results: FLEX/Areas/<id>.zip
+}, collectors: {
+    area: (job, dir, files) => Promise.all(files.filter(f => f.endsWith('.zip')).map(f => areaGen.collectPack(f))),
 } });
 try { flexWorker.start(); } catch (e) { console.warn('[worker] not started:', e.message); }
 

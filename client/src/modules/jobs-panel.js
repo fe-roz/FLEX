@@ -20,6 +20,7 @@
 //        server:   true = id is "<kind>.<jobId>" of a server job: progress, Cancel and Log come from the server
 //   handle: { id, progress(frac 0..1, step?), done(note?), fail(reason), cancelled(), log(line), waiting(text) }
 //   list()  recent()  dismiss(id)  showLog(id)  toggle(open)  config({ doneMs })  notifyAsk()
+//   setWorker({ text, online, onClick } | null)   the server line in the foot (run-on.js)
 // }
 // A finished job: "Done ✓" stays doneMs (30 s; localStorage flex.jobs.doneMs or config() to change), a failed one
 // until dismissed; the last 10 finished jobs stay behind the "Recent jobs" link. Browser notification when a job
@@ -67,6 +68,7 @@
   let recent = [];                // finished jobs, newest first (at most 10)
   let folded = lget(LS.fold) === '1', recentOpen = false, logId = null, logTimer = null, seq = 0;
   let pollTimer = null, ui = null, askWanted = false;
+  let worker = null;              // the server line in the foot (run-on.js): { text, online, onClick }
   const rowEls = new Map();       // id → { el, refs }
   const FINISHED = { done: 1, failed: 1, cancelled: 1 };
 
@@ -94,10 +96,11 @@
     const recentBox = el('div', 'jp-recent'); recentBox.hidden = true;
     const foot = el('div', 'jp-foot');
     const recentLink = btn('recent', 'Recent jobs'); recentLink.className = 'jp-link';
-    foot.append(recentLink);
+    const workerLink = btn('worker', '', 'The server (a FLEX worker for this project): open its settings'); workerLink.className = 'jp-link jp-worker'; workerLink.hidden = true;
+    foot.append(workerLink, recentLink);
     host.append(head, ask, logbox, rows, recentBox, foot);
     host.addEventListener('click', onClick);
-    ui = { host, head, pillLabel, caret, ask, rows, logbox, logTitle, logPre, recentBox, foot, recentLink };
+    ui = { host, head, pillLabel, caret, ask, rows, logbox, logTitle, logPre, recentBox, foot, recentLink, workerLink };
     return ui;
   }
 
@@ -289,9 +292,11 @@
     u.rows.hidden = folded || !vis.length;
     u.ask.hidden = !(askWanted && vis.length && !folded);
     u.recentLink.hidden = !recent.length;
-    u.foot.hidden = !recent.length || (folded && !!vis.length);
+    u.workerLink.hidden = !worker;
+    if (worker) { u.workerLink.textContent = worker.text; u.workerLink.classList.toggle('off', !worker.online); }
+    u.foot.hidden = (!recent.length && !worker) || (folded && !!vis.length);
     u.host.classList.toggle('idle', !vis.length);
-    u.host.hidden = !vis.length && !recent.length;
+    u.host.hidden = !vis.length && !recent.length && !worker;
     u.recentBox.hidden = !recentOpen || !recent.length;
     if (recentOpen && recent.length) paintRecent();
     if (logId && !J.has(logId)) closeLog();
@@ -343,6 +348,7 @@
     switch (b.dataset.act) {
       case 'fold': folded = !folded; lset(LS.fold, folded ? '1' : '0'); render(); break;
       case 'recent': recentOpen = !recentOpen; render(); break;
+      case 'worker': if (worker && worker.onClick) { try { worker.onClick(); } catch (_) {} } break;
       case 'log': if (id) showLog(id); break;
       case 'log-close': closeLog(); break;
       case 'cancel': if (j && j.cancel) { try { const r = j.cancel(); if (r && r.catch) r.catch(() => {}); } catch (_) {} } break;
@@ -375,5 +381,6 @@
     toggle: open => { folded = open == null ? !folded : !open; lset(LS.fold, folded ? '1' : '0'); render(); },
     config: o => { if (o && +o.doneMs >= 0) cfg.doneMs = +o.doneMs; render(); return Object.assign({}, cfg); },
     notifyAsk: () => { lset(LS.asked, ''); },
+    setWorker: o => { worker = o && o.text ? { text: String(o.text), online: !!o.online, onClick: o.onClick } : null; render(); },
   };
 })(typeof window !== 'undefined' ? window : null);
