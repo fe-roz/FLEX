@@ -6,7 +6,7 @@
 //
 //   - The server choice is greyed out, with the reason on hover, when it can't run there: no project folder, no worker
 //     has checked in, the worker is offline, it can't run that kind of job, or the point cloud is only on this computer.
-//   - A job asked from here gets a row in the Jobs panel ("Server: Process: North Slope"): waiting, running with its
+//   - A job asked from here gets a row in the Jobs panel ("Server: Process: Test Area"): waiting, running with its
 //     percent, retrying, done or failed; Cancel writes the project's cancel file.
 //   - When it is done, its results are taken into this computer once (POST /api/worker/collect: an area package into
 //     the processed areas …), then "flex-worker-collected" (detail: { kind, job }) is fired.
@@ -51,8 +51,11 @@
     return { text: `Server: ${w.name} · ` + (w.online ? 'online' + (w.job ? ` · ${w.job.label} ${Math.round(w.job.pct || 0)} %` : '') + (w.queued ? ` · ${w.queued} queued` : '') : 'offline, last seen ' + ago((now || Date.now()) - w.at)), online: !!w.online };
   }
   /** A job's state → what its Jobs-panel row shows: { state: running|waiting|done|failed|cancelled, frac, step }. */
-  function rowOf(j, now) {
+  function rowOf(j, now, workers) {
     const t = now || Date.now();
+    const w = j.worker && (workers || []).find(x => x.dev === j.worker);
+    if (w && !w.online && ['running', 'claimed', 'retrying'].includes(j.status))
+      return { state: 'waiting', step: `${w.name} stopped answering (last seen ${ago(t - w.at)}). The job goes on when it is back, or another worker takes it over after 15 minutes.` };
     switch (j.status) {
       case 'running': return { state: 'running', frac: (j.pct || 0) / 100, step: j.message || '' };
       case 'claimed': return { state: 'waiting', step: 'Starting on the server…' };
@@ -104,7 +107,7 @@
       if (!j.askedHere) continue;
       const id = 'worker.' + j.id;
       let h = rows.get(id);
-      const r = rowOf(j);
+      const r = rowOf(j, Date.now(), ST.workers);
       const finished = j.status === 'failed' || j.status === 'cancelled' || (j.status === 'done' && (j.collected || !j.collectable));
       if (!h) {
         if (finished || (j.requestedAt || 0) < recentCut) continue;           // only open jobs get a row (after a reload too)
