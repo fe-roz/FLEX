@@ -25,7 +25,7 @@
 export function askPointName(title, preview, w = (typeof window !== "undefined" ? window : {})) {
   const ask = w._pjApi && w._pjApi.dialog;
   if (!ask) { const v = typeof w.prompt === "function" ? w.prompt(title, preview) : preview; return Promise.resolve(v === null || v === undefined ? null : String(v)); }
-  return ask({ title, input: { value: preview }, buttons: [{ label: "Cancel", value: null }, { label: "Add", value: "ok", primary: true }] })
+  return ask({ title, input: { value: preview, select: true }, buttons: [{ label: "Cancel", value: null }, { label: "Add", value: "ok", primary: true }] })
     .then(r => (r && r.button === "ok" ? String(r.value) : null));
 }
 
