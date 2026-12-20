@@ -84,5 +84,9 @@ ok('sizeKm', (() => { const [w, h] = M.sizeKm([[-100.5678, 45.1234], [-100.5378,
 ok('shortDate', M.shortDate('2026-11-22T08:00:00Z') === '22 Nov');
 ok('fmtMB', M.fmtMB(189e6) === '189 MB' && M.fmtMB(5.2e6) === '5.2 MB' && M.fmtMB(12000) === '12 KB');
 
+// Terrain cell size from the Terrain row (the old ⛰ Terrain › Generate choices 0.5 / 1 / 2 m) reaches the run options
+ok('terrain cell 0.5 → options.terrain.cell', JSON.stringify(M.optionsOf({ terrain: { key: 'cell-0.5', label: '0.5 m cells', options: { cell: 0.5 } } })) === '{"terrain":{"cell":0.5}}');
+ok('terrain cell fix shows as used', /Using: 0\.5 m cells/.test(M.toolRows({ tools: { terrain: { status: 'fits', why: '' } } }, { fix: { terrain: { key: 'cell-0.5', label: '0.5 m cells', options: { cell: 0.5 } } } })[0].why));
+
 console.log(`test_analyze_area: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -603,6 +603,8 @@
       if (r.why) h += `<div class="ar-why">${esc(r.why)}</div>`;
       if (r.offers) h += `<div class="ar-offers">${r.offers.map((o, i) => `<button type="button" class="ar-btn" data-act="fix" data-id="${r.id}" data-i="${i}">${esc(o.label || o.key)}</button>`).join('')}</div>`;
       if (r.used) h += `<div class="ar-offers"><button type="button" class="ar-btn" data-act="unfix" data-id="${r.id}">Back to the normal setting</button></div>`;
+      if (r.id === 'terrain') { const tc = String((S.fix.terrain && S.fix.terrain.options && S.fix.terrain.options.cell) || 1);      // cell size (was only in ⛰ Terrain › Generate)
+        h += `<div class="ar-set ar-why">Cell <select id="ar-tcell" class="ar-in" aria-label="Terrain cell size">${['0.5', '1', '2'].map(v => `<option value="${v}"${v === tc ? ' selected' : ''}>${v} m</option>`).join('')}</select> · named after the area</div>`; }
       if (r.id === 'bush') h += '<div class="ar-set" id="ar-set-bush"></div>';       // its settings (#brush_void_settings of index.html) fold in here
       h += '</div>';
     });
@@ -703,6 +705,7 @@
       else if (t.dataset.act === 'tick') { S.ticks[t.dataset.id] = t.checked; paintRun(); }
       else if (t.name === 'ar-md') { if (t.value === 'auto') setMapsCell(''); else { const i = $('ar-mdv'); setMapsCell((i && i.value) || '0.5'); } }
       else if (t.id === 'ar-mdv') setMapsCell(t.value);
+      else if (t.id === 'ar-tcell') { const v = +t.value; if (v === 1) delete S.fix.terrain; else S.fix.terrain = { key: 'cell-' + v, label: v + ' m cells', options: { cell: v } }; S.ticks.terrain = true; paint(); check(); }
     });
     host.addEventListener('input', e => { if (e.target.id === 'ar-name') { S.draftName = e.target.value; paintRun(); } });
     ['areas-terrain-host'].forEach(id => { const e = $(id); if (e) e.addEventListener('click', onClick); });
