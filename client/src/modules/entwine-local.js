@@ -1,6 +1,7 @@
-// Local Entwine server integration: the "Link Entwine" / "Enable Entwine" /
-// "Entwine Datasets" button, the link dialog, the dataset picker and the server
-// start. Moved out of flex.js unchanged (the flex.js split, wave 2; see
+// Local Entwine server integration: your own scans. The "Add my own scans…" /
+// "Serve my scans" / "My scans…" button (in LiDAR → Local LiDAR since Dec 2026;
+// it was "Link Entwine" under Point Clouds), the link dialog, the dataset picker
+// and the server start and stop. Moved out of flex.js unchanged (the flex.js split, wave 2; see
 // client/src/README.md for the pattern).
 //
 // Setup:
@@ -29,26 +30,27 @@ export function setupEntwineLocal({ ic: _ic } = {}) {
     const btn = document.getElementById('entwine-btn');
     if (!btn) return;
     if (!_entwineConfig) {
-      btn.innerHTML = _ic('server') + 'Link Entwine';
+      btn.innerHTML = _ic('server') + 'Add my own scans…';
       btn.style.background = 'rgba(80,180,120,0.1)';
       btn.style.borderColor = 'rgba(80,180,120,0.3)';
       btn.style.color = '#8ecfa8';
-      btn.title = 'Link your local Entwine server';
+      btn.title = 'Link the folder of point clouds you built yourself with Entwine, so FLEX can serve and load them';
     } else if (!_entwineConfig.enabled) {
-      btn.textContent = '▶ Enable Entwine';
+      btn.textContent = '▶ Serve my scans';
       btn.style.background = 'rgba(255,200,80,0.1)';
       btn.style.borderColor = 'rgba(255,200,80,0.3)';
       btn.style.color = '#f5c842';
-      btn.title = 'Enable local Entwine server (' + _entwineConfig.url + ')';
+      btn.title = 'Start serving your own scans (' + _entwineConfig.url + ')';
     } else {
-      btn.innerHTML = _ic('folder-open') + 'Entwine Datasets';
+      btn.innerHTML = _ic('folder-open') + 'My scans…';
       btn.style.background = 'rgba(80,180,120,0.2)';
       btn.style.borderColor = 'rgba(80,180,120,0.45)';
       btn.style.color = '#6ee08a';
-      btn.title = 'Browse local EPT datasets';
+      btn.title = 'Your own point clouds (EPT): load one, start or stop serving, unlink';
     }
   }
 
+  window._entwineRender = _renderEntwineBtn;     // lidar-local.js makes the button later than this runs
   window._entwineBtn = function() {
     if (!_entwineConfig) {
       window._entwineLink();
