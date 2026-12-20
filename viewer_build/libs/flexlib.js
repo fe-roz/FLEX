@@ -143,6 +143,7 @@
     doc: did => 'doc:' + did,
     segment: (cid, sid) => 'segment:' + cid + ':' + sid,
     feature: fid => 'feature:' + fid,          // a surface point (a lead at a dig, a spring…)
+    place: name => 'place:' + String(name || '').trim().slice(0, 80),   // somewhere with no map position (a storage unit, a truck): inventories
   };
   function parseTarget(t) {
     const s = String(t || ''), i = s.indexOf(':');
@@ -153,6 +154,7 @@
     if (kind === 'lead') return { kind, lead: rest };
     if (kind === 'doc') return { kind, doc: rest };
     if (kind === 'feature') return { kind, feature: rest };
+    if (kind === 'place') return { kind, place: rest };
     if (kind === 'survey' || kind === 'station' || kind === 'area' || kind === 'segment') {
       const j = rest.indexOf(':');
       const cave = j < 0 ? rest : rest.slice(0, j), v = j < 0 ? '' : rest.slice(j + 1);

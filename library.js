@@ -705,7 +705,7 @@ function makeDir(pid, rel) {
   return { ok: true, path: r.r };
 }
 
-// ── Project index.html (project_index.js) ───────────────────────────────────
+// ── Project index.html and Inventory/*.csv (project_index.js) ───────────────
 // Rewritten a moment after any change to the project's records (or to documents), only when its content
 // changed. Not for My data. FLEX_PROJECT_INDEX=0 turns it off (tests that count files).
 const PIX = require('./project_index');
@@ -718,10 +718,39 @@ function writeIndex(pid) {
   const es = entriesOf('p-' + pid), P = FL.replayProject(es, pid), D = FL.replayDocs(entriesOf('docs'));
   if (!P.name) P.name = p.name || '';
   const last = es.concat(entriesOf('docs')).reduce((m, e) => (e.t && e.t > m ? e.t : m), '');
+  const inv = writeInventoryFiles(pd, P);
   const text = PIX.html(PIX.model(FL, P, D), last), f = path.join(pd, PIX.NAME);
-  try { if (fs.readFileSync(f, 'utf8') === text) return { path: f, same: true }; } catch (_) {}
+  try { if (fs.readFileSync(f, 'utf8') === text) return { path: f, same: true, inventory: inv }; } catch (_) {}
   fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
-  return { path: f, same: false };
+  return { path: f, same: false, inventory: inv };
+}
+/**
+ * Inventory/<name>.csv for each of the project's inventories (project_index.js). Only FLEX's own files (marked on their
+ * first line) are rewritten or taken away; a file of someone else's with the same name is left, and the CSV gets "(FLEX)".
+ */
+function writeInventoryFiles(pd, P) {
+  const want = PIX.inventoryFiles(FL, P, safeName), dir = path.join(pd, 'Inventory');
+  const res = { written: [], removed: [] };
+  let have = [];
+  try { have = fs.readdirSync(dir).filter(n => /\.csv$/i.test(n)); } catch (_) {}
+  if (!want.length && !have.length) return res;
+  const mine = new Map();                                 // file name → inventory id, for FLEX's own files
+  have.forEach(n => { try { const fd = fs.openSync(path.join(dir, n), 'r'), b = Buffer.alloc(200); const k = fs.readSync(fd, b, 0, 200, 0); fs.closeSync(fd); const id = PIX.invMarkOf(b.slice(0, k).toString('utf8')); if (id) mine.set(n, id); } catch (_) {} });
+  const keep = new Set();
+  for (const w of want) {
+    let n = w.name;
+    if (have.includes(n) && !mine.has(n)) n = n.replace(/\.csv$/, ' (FLEX).csv');           // someone's own list by that name
+    keep.add(n);
+    const f = path.join(dir, n);
+    let cur = null; try { cur = fs.readFileSync(f, 'utf8'); } catch (_) {}
+    if (cur === w.text) continue;
+    if (cur != null && PIX.invMarkOf(cur) == null) continue;                                // never over a file that isn't FLEX's
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(f + '.part', w.text); fs.renameSync(f + '.part', f);
+    res.written.push('Inventory/' + n);
+  }
+  mine.forEach((id, n) => { if (!keep.has(n)) { try { fs.unlinkSync(path.join(dir, n)); res.removed.push('Inventory/' + n); } catch (_) {} } });
+  return res;
 }
 function scheduleIndex(pid) {
   if (process.env.FLEX_PROJECT_INDEX === '0') return;

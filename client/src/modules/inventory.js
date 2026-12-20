@@ -1,4 +1,5 @@
-// inventory.js — inventories: a small chest at a cave station or a surface point, with a dated log of what was
+// inventory.js — inventories: a small chest at a cave station, a surface point or a place off the map (a storage unit,
+// a truck: target place:<where>, no marker; its card opens in the details panel), with a dated log of what was
 // left, taken and checked there (the rules, replay and the maths are in viewer_build/libs/flexlib.js, "Inventories").
 // Works like leads (flex-leads.js): where it is kept, the marker, the right-click item, the list in ❓ Leads, the export.
 //
@@ -24,7 +25,7 @@
 //
 // window._inventory = { all, lookup, load, redraw, visible, setVisible, addAtStation, addAtFeature, addEntry, editEntry,
 //   editInventory, setMode, subject, card, cardSection, cardButton, cardNoProject, paneSection, exportAt, exportSurface,
-//   stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints }
+//   stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints, addOffMap }
 (function () {
   'use strict';
   const A = window._pjApi, FL = window.FlexLib;
@@ -96,6 +97,7 @@
   function labelOf(target) {
     const p = FL.parseTarget(target);
     if (p.kind === 'feature') { const F = featureOf(p.feature); return F && F.f.name ? F.f.name + ' (surface)' : 'a surface point'; }
+    if (p.kind === 'place') return (p.place || 'somewhere') + ' (off the map)';
     if (window._flexLeads) return window._flexLeads.labelOf(target);
     return A.targetLabel(target);
   }
@@ -202,6 +204,12 @@
   /** Select an inventory's marker on the map (its card opens in the details panel); fly there with fly: true. */
   function open(x, opts) {
     const v = V(), id = x.inv ? x.inv.id : x, e = src && src.entities.getById('inv-' + id);
+    const hit = lookup(id);
+    if (hit && FL.parseTarget(hit.inv.target).kind === 'place') {          // off the map: no marker, its card straight away
+      const s = subject(id);
+      if (s && window._info && window._info.show) { window._info.show(s); return true; }
+      editInventory(hit); return true;
+    }
     if (!v || !e) { toast('That place isn’t on the map (is its cave loaded?)'); return false; }
     if (opts && opts.fly) { const pos = e.position.getValue(Cesium.JulianDate.now()); if (pos) v.camera.flyToBoundingSphere(new Cesium.BoundingSphere(pos, 25), { duration: 1.2 }); }
     v.selectedEntity = e;
@@ -281,6 +289,17 @@
     await mineLoad();
     const w = stationWhere(imp, code, station);
     return createAt(w.target, w.store, w.label);
+  }
+  /** A cache somewhere with no map position (a storage unit, a truck): the open project's, or My data's with none open. */
+  async function addOffMap() {
+    await mineLoad();
+    if (pj.pid && pj.readonly) { toast('This project is read-only'); return null; }
+    const known = [...new Set(all().map(x => FL.parseTarget(x.inv.target)).filter(t => t.kind === 'place').map(t => t.place))];
+    const r = await A.dialog({ title: 'A cache off the map', text: 'Gear kept somewhere that is not on the map: a storage unit, a truck, someone’s garage. Moving gear from here to a cave cache is “took” here and “left” there.' + (known.length ? ' Places so far: ' + known.join(', ') + '.' : ''),
+      input: { value: '', placeholder: 'Where is it? e.g. Storage unit' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Next', value: 'ok', primary: true }] });
+    const where = r && String(r.value || '').trim().slice(0, 80);
+    if (!where) return null;
+    return createAt(FL.T.place(where), pj.pid ? projectStore : mineStore, where);       // (createAt opens its card)
   }
   /** "Add inventory here…" at a surface point (a project feature or a My data point). */
   async function addAtFeature(fid) {
@@ -648,12 +667,16 @@
   function paneSection(root, section) {
     section(root, 'Inventories', true, b => {
       const list = all();
-      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Right-click a station or a surface point on the map and choose Add inventory here… The chest keeps a dated log of what was left, taken and checked there.'));
+      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Right-click a station or a surface point on the map and choose Add inventory here…, or add a cache off the map (storage, a truck). The chest keeps a dated log of what was left, taken and checked there.'));
       else {
         const old = list.filter(x => x.inv.stale).length;
         b.appendChild(el('div', 'pj-sub', `${list.length} inventor${list.length === 1 ? 'y' : 'ies'}` + (old ? ` · ${old} possibly out of date` : '')));
       }
       list.slice(0, 200).forEach(x => b.appendChild(rowEl(x)));
+      const add = btn(['plus', 'Cache off the map…'], () => addOffMap(), 'small');
+      add.title = 'Gear kept somewhere with no map position: a storage unit, a truck';
+      b.appendChild(add);
+      if (pj.pid) b.appendChild(el('div', 'pj-sub', 'FLEX writes each of the project’s inventories as a readable list in the project folder: Inventory/<name>.csv.'));
     });
   }
 
@@ -752,5 +775,5 @@
   wrapMenu();
 
   window._inventory = { all, lookup, load: mineLoad, redraw, visible, setVisible, addAtStation, addAtFeature, addEntry, editEntry, editInventory, setMode, subject, card, cardSection, cardButton, cardNoProject,
-    paneSection, exportAt, exportSurface, stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints };
+    paneSection, exportAt, exportSurface, stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints, addOffMap };
 })();

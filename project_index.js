@@ -133,4 +133,50 @@ ${M.other.files.length || M.other.noFile.length ? `<h2>Project files not tagged 
 `;
 }
 
-module.exports = { NAME, model, html };
+// ── Inventory/<name>.csv: each inventory of the project as a readable list ────────────────────────────────────
+// One CSV per inventory (cache): what it is and where, then its contents (item, quantity, when first left, last
+// changed, last checked), then its dated log, or its simple list. The first line marks it as FLEX-made, with the
+// inventory's id, so FLEX can find its own files again (a renamed or removed inventory's old file is taken away;
+// any other file in Inventory/ is never touched).
+const INV_MARK = 'Made by FLEX from the project; change it in FLEX';
+const csvCell = v => { const t = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v); return /[",\r\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"' : t; };
+const csvRow = a => a.map(csvCell).join(',');
+function invWhere(FL, P, target) {
+  const t = FL.parseTarget(target);
+  if (t.kind === 'station') { const c = P.caves && P.caves[t.cave]; return (c && c.name ? c.name : 'a cave') + ', station ' + t.name; }
+  if (t.kind === 'feature') { const f = P.features && P.features[t.feature]; return (f && f.name ? f.name : 'a surface point') + ' (surface)'; }
+  if (t.kind === 'place') return (t.place || 'somewhere') + ' (off the map)';
+  return '';
+}
+function inventoryCsv(FL, P, inv) {
+  const L = [csvRow([INV_MARK, 'inv:' + inv.id]), csvRow(['Inventory', inv.name || 'Inventory']), csvRow(['At', invWhere(FL, P, inv.target)])];
+  if (inv.desc) L.push(csvRow(['Description', inv.desc]));
+  L.push(csvRow(['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log']));
+  if (inv.mode === 'list') {
+    L.push('', csvRow(['List']));
+    String(inv.list || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(x => L.push(csvRow([x])));
+  } else {
+    L.push(csvRow(['Last checked', inv.checked || 'never']), '', csvRow(['Contents']), csvRow(['Item', 'Quantity', 'First left', 'Last changed', 'Last checked']));
+    (inv.contents || []).forEach(c => L.push(csvRow([c.name, c.qty, c.first || '', c.changed || '', c.checked || ''])));
+    L.push('', csvRow(['Log']), csvRow(['Date', 'By', 'What', 'Items', 'Note', 'Photos']));
+    (inv.log || []).forEach(e => L.push(csvRow([e.date, e.by || (e.created && e.created.who) || '', e.action + (e.all ? ' (all)' : ''),
+      (e.items || []).map(i => (i.qty !== 1 ? i.qty + ' × ' : '') + i.name).join('; '), e.text || '', (e.photos || []).length || ''])));
+  }
+  return L.join('\r\n') + '\r\n';
+}
+/** The files FLEX should have in Inventory/: [{ id, name (file name), text }], names made unique in id order. */
+function inventoryFiles(FL, P, safeName) {
+  const invs = FL.liveInventories(P).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
+  const used = new Set(), out = [];
+  invs.forEach(inv => {
+    const base = safeName(inv.name || 'Inventory');
+    let n = base + '.csv', k = 2;
+    while (used.has(n.toLowerCase())) n = `${base} (${k++}).csv`;
+    used.add(n.toLowerCase());
+    out.push({ id: inv.id, name: n, text: inventoryCsv(FL, P, inv) });
+  });
+  return out;
+}
+const invMarkOf = text => { const m = /^Made by FLEX from the project; change it in FLEX,inv:([A-Za-z0-9_-]+)\r?\n/.exec(text || ''); return m ? m[1] : null; };
+
+module.exports = { NAME, model, html, inventoryCsv, inventoryFiles, invMarkOf, INV_MARK };

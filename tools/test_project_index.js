@@ -64,6 +64,28 @@ const H = '0'.repeat(63);
   add('lead.set', { lead: 'L5', target: 'station:c2:X1', fields: { status: 'open', desc: 'New one' } });
   await new Promise(r => setTimeout(r, 1800));
   ok('a change rewrites it by itself', fs.readFileSync(f, 'utf8').includes('New one'));
+  // Inventory/<name>.csv: one per inventory, a cache off the map too
+  add('inv.set', { inv: 'i1', target: 'station:c1:A4', fields: { name: 'Rope cache', desc: 'Dry bag behind the rock', mode: 'log' }, prev: null });
+  add('inv.log', { inv: 'i1', log: 'g1', date: '2026-02-01', by: 'Tester', action: 'left', items: [{ name: 'Rope 30 m', qty: 2 }, { name: 'Bolts', qty: 10 }] });
+  add('inv.log', { inv: 'i1', log: 'g2', date: '2026-02-09', by: 'Tester B', action: 'took', items: [{ name: 'Bolts', qty: 4 }], text: 'used, "=1+1" not a formula' });
+  add('inv.set', { inv: 'i2', target: FL.T.place('Storage unit'), fields: { name: 'Garage shelf', mode: 'list', list: 'Helmets x3\nSpare lights' }, prev: null });
+  ok('a place off the map is a target', FL.parseTarget(FL.T.place('Storage unit')).kind === 'place' && FL.parseTarget('place:Storage unit').place === 'Storage unit');
+  fs.writeFileSync(path.join(pd, 'Inventory', 'Garage shelf.csv'), 'my own list');           // someone's own file by that name
+  const r2 = lib.writeIndex('px1');
+  const rope = fs.readFileSync(path.join(pd, 'Inventory', 'Rope cache.csv'), 'utf8');
+  ok('inventory csv: marked, where, contents and log', rope.startsWith('Made by FLEX') && rope.includes('At,"Sample Pit, station A4"') && rope.includes('Rope 30 m,2,2026-02-01') && rope.includes('Bolts,6,') &&
+    rope.includes('2026-02-09,Tester B,took,4 × Bolts'), rope);
+  ok('inventory csv: no formula in a cell', rope.includes('"used, ""=1+1"" not a formula"') && !/,=/.test(rope));
+  ok('inventory csv: someone\'s own file is left; FLEX\'s gets (FLEX)', fs.readFileSync(path.join(pd, 'Inventory', 'Garage shelf.csv'), 'utf8') === 'my own list' &&
+    fs.readFileSync(path.join(pd, 'Inventory', 'Garage shelf (FLEX).csv'), 'utf8').includes('Storage unit (off the map)') && r2.inventory.written.length === 2, r2.inventory);
+  add('inv.set', { inv: 'i1', fields: { name: 'Rope dump' }, prev: { name: 'Rope cache' } });
+  lib.writeIndex('px1');
+  ok('inventory renamed: new file, FLEX\'s old one taken away', fs.existsSync(path.join(pd, 'Inventory', 'Rope dump.csv')) && !fs.existsSync(path.join(pd, 'Inventory', 'Rope cache.csv')));
+  add('inv.del', { inv: 'i2' });
+  lib.writeIndex('px1');
+  ok('inventory removed: its file goes, the other file stays', !fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf (FLEX).csv')) && fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf.csv')));
+  ok('unchanged: nothing written', lib.writeIndex('px1').inventory.written.length === 0);
+
   lib.makeFolder(path.join(dir, 'md'), 'md1', 'My data'); lib.registerPrivate('md1', 'My data', path.join(dir, 'md'));
   ok('My data gets no index', lib.writeIndex('md1') === null && !fs.existsSync(path.join(dir, 'md', 'Project index.html')));
 
