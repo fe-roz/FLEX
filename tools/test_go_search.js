@@ -63,5 +63,15 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   ok('sectionPath', G.sectionPath('LiDAR', 'Scene') === 'LiDAR › Scene' && G.sectionPath('Caves', '') === 'Caves');
 }
 
+{ // mapRows: what the Map column shows while typing; nothing there is sent anywhere
+  const c = G.mapRows('45.5, -100.25');
+  ok('coordinates row', c.length === 1 && c[0].type === 'Coordinates' && c[0].lat === 45.5, c);
+  const o = G.mapRows('Lantern Sink');
+  ok('words give only the online row', o.length === 1 && o[0].online === true && o[0].type === 'Online' && o[0].query === 'Lantern Sink', o);
+  ok('the online row says it goes online', /online/i.test(o[0].label) && /Cesium ion/.test(o[0].sub), o);
+  ok('short words: nothing', G.mapRows('ab').length === 0 && G.mapRows('').length === 0);
+  ok('never a place result while typing', ['route', 'section', 'terrain', 'mount example'].every(q => G.mapRows(q).every(r => r.type !== 'Place')));
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

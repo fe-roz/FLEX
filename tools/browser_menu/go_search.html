@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#1c241f;height:100vh;font:13px system-ui;color:#ddd} #toolbar .collapse{display:none} #toolbar .collapse.show{display:block;position:absolute;left:70px;top:10px;width:320px;max-height:90vh;overflow:auto;background:#222}</style></head>
+<body><div id="host"></div>
+<script type="module">
+const html = await (await fetch('/index.html')).text();
+const d = new DOMParser().parseFromString(html, 'text/html');
+const host = document.getElementById('host');
+['flex-dock', 'toolbar'].forEach(id => { const n = d.getElementById(id); n.querySelectorAll('script').forEach(s => s.remove()); host.appendChild(document.importNode(n, true)); });
+window._lpToggle = h => { const b = h.nextElementSibling; b.classList.toggle('open'); };
+window.opened = [];
+window._rail = { open: sel => { window.opened.push(sel); document.querySelectorAll('#toolbar .collapse.show').forEach(x => x.classList.remove('show')); const t = document.querySelector(sel); if (t) t.classList.add('show'); } };
+window.toasts = []; window.flown = [];
+window._pjApi = { toast: t => window.toasts.push(t), partsOf: cid => cid === 'c1' ? [{ imp: { parsed: { stations: [{ name: 'B12', survey: 'B' }, { name: 'B13', survey: 'B' }] } } }] : [],
+  flyTo: (cid, n) => window.flown.push(cid + ':' + n), targetLabel: t => 'B12 · Owl Hollow Cave', docOpen: id => window.flown.push('doc:' + id),
+  FL: { liveFeatures: P => Object.values(P.features), parseTarget: t => ({ kind: 'station', cave: 'c1', name: 'B12' }) } };
+window._pj = { pid: 'p1', P: { name: 'Juniper Ridge', caves: { c1: { name: 'Owl Hollow Cave' }, c2: { name: 'Lantern Sink' } }, leads: { l1: { id: 'l1', target: 't', fields: { desc: 'Tight crawl, needs rope' } } }, features: { f1: { id: 'f1', kind: 'point', name: 'Parking', coords: [[-117.5, 36.1]] } } }, D: { docs: { d1: { id: 'd1', title: 'Field book 2', pages: [{}, {}] } } } };
+class Rect {} class Carto { static fromDegrees(lon, lat) { return { longitude: lon * Math.PI / 180, latitude: lat * Math.PI / 180 }; } static fromCartesian(c) { return c; } }
+const Cesium = { Rectangle: Object.assign(Rect, { center: r => r.c }), Cartographic: Carto, Math: { toDegrees: r => r * 180 / Math.PI, toRadians: d => d * Math.PI / 180 }, GeocodeType: { AUTOCOMPLETE: 'a' },
+  IonGeocoderService: class { async geocode(q) { (window.geoCalls = window.geoCalls || []).push(q); const r = new Rect(); r.c = Carto.fromDegrees(-100, 45); return q.toLowerCase().startsWith('mou') ? [{ displayName: 'Mount Example, California', destination: r }] : []; } } };
+window.pins = [];
+const { setupGoSearch } = await import('/client/src/modules/go-search.js');
+window.G = setupGoSearch({ Cesium, cesiumViewer: { scene: {}, geocoder: null }, dropSearchPin: (n, c) => window.pins.push([n, +Cesium.Math.toDegrees(c.latitude).toFixed(3), +Cesium.Math.toDegrees(c.longitude).toFixed(3)]) });
+window.ready = true;
+</script></body></html>
