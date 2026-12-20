@@ -324,6 +324,7 @@ function append(scope, entry, pid) {
   const e = Object.assign({}, entry, { id: dev + '.' + seq, dev, seq });
   if (!e.t) e.t = new Date().toISOString();
   fs.appendFileSync(path.join(d, `log-${dev}.jsonl`), JSON.stringify(e) + '\n');
+  scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
   return e;
 }
 /** Entries from a sync file: those not known yet (anywhere in the scope), into their devices' files. */
@@ -340,6 +341,7 @@ function merge(scope, entries, pid) {
   byDev.forEach((ls, dev) => fs.appendFileSync(path.join(d, `log-${dev}.jsonl`), ls.join('\n') + '\n'));
   if (byDev.has(device())) _seq.delete(scope);       // our own entries came back (a restore): renumber from the files
   if (fresh.some(e => e.op === 'project.archive') && scopeProject(scope)) mirrorArchived(scopeProject(scope));   // archived on another device
+  if (fresh.length) scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
   return fresh.length;
 }
 const scopeProject = scope => (String(scope).startsWith('p-') ? String(scope).slice(2) : null);
@@ -703,6 +705,35 @@ function makeDir(pid, rel) {
   return { ok: true, path: r.r };
 }
 
+// ── Project index.html (project_index.js) ───────────────────────────────────
+// Rewritten a moment after any change to the project's records (or to documents), only when its content
+// changed. Not for My data. FLEX_PROJECT_INDEX=0 turns it off (tests that count files).
+const PIX = require('./project_index');
+const _ixTimers = new Map();
+function writeIndex(pid) {
+  const p = projects().find(x => x.id === pid);
+  if (!p || !p.dir || p.private) return null;
+  const pd = absDir(p.dir);
+  if (!fs.existsSync(path.join(pd, '.flex', 'project.json'))) return null;
+  const es = entriesOf('p-' + pid), P = FL.replayProject(es, pid), D = FL.replayDocs(entriesOf('docs'));
+  if (!P.name) P.name = p.name || '';
+  const last = es.concat(entriesOf('docs')).reduce((m, e) => (e.t && e.t > m ? e.t : m), '');
+  const text = PIX.html(PIX.model(FL, P, D), last), f = path.join(pd, PIX.NAME);
+  try { if (fs.readFileSync(f, 'utf8') === text) return { path: f, same: true }; } catch (_) {}
+  fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
+  return { path: f, same: false };
+}
+function scheduleIndex(pid) {
+  if (process.env.FLEX_PROJECT_INDEX === '0') return;
+  const ids = pid ? [pid] : folderProjects().filter(x => !(projects().find(p => p.id === x.id) || {}).private).map(x => x.id);
+  for (const id of ids) {
+    clearTimeout(_ixTimers.get(id));
+    const t = setTimeout(() => { _ixTimers.delete(id); try { writeIndex(id); } catch (e) { console.warn('[project index]', id, e.message); } }, 1500);
+    if (t.unref) t.unref();
+    _ixTimers.set(id, t);
+  }
+}
+
 /** /api/lib/<rest> */
 async function handle(req, res, rest, query) {
   try {
@@ -735,7 +766,7 @@ async function handle(req, res, rest, query) {
     // Open a project folder…: browse folders on this computer, open (or make) a project in one.
     if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
     if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
-    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.id) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
     if (req.method === 'GET' && rest === 'stamp') return json(res, { stamp: stamp(pidOf(q)) });
     if (req.method === 'POST' && rest === 'projects') { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); setProject(o.id, o.name); return json(res, projectsOut()); }
     // A project's card numbers and footprint (computed by the page from its
@@ -809,6 +840,7 @@ async function handle(req, res, rest, query) {
     if (req.method === 'POST' && rest === 'move' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); return json(res, moveInProject(pidOf(q), o.from, o.to, o.who)); }
     if (req.method === 'POST' && rest === 'mkdir' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, makeDir(pidOf(q), o.path)); }
     if (req.method === 'GET' && rest === 'layout') return json(res, { layout: LAYOUT });
+    if (req.method === 'POST' && rest === 'index' && pidOf(q)) return json(res, Object.assign({ ok: true }, writeIndex(pidOf(q)) || { none: true }));
     if (req.method === 'POST' && rest === 'survey-export' && pidOf(q)) { const o = JSON.parse((await body(req, 32 << 20)).toString('utf8')); return json(res, surveyExport(pidOf(q), o.cave, o.files)); }
     if (req.method === 'GET' && rest === 'kv') return json(res, { v: kv()[q.k] ?? null });
     if (req.method === 'POST' && rest === 'kv') { const o = JSON.parse((await body(req, 1 << 20)).toString('utf8')); kvSet(o.k, o.v); return json(res, { ok: true }); }
@@ -831,4 +863,4 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
