@@ -61,7 +61,7 @@ const { initWorkflowPanel, updateWorkflowButtons, stopAoiDrawMode, stopWorkflowP
 
 import { setupCesiumViewer, setupInfoBox, setupCesiumScene, setupCameraController, addPhotorealisticTileset,
          setupLayerActivation } from "./client/src/modules/cesium-viewer.js";
-import { setupPotreeViewer, createApplyPcMatrix } from "./client/src/modules/potree-viewer.js";
+import { setupPotreeViewer } from "./client/src/modules/potree-viewer.js";
 import { setupRenderLoop } from "./client/src/modules/render-loop.js";
 import { setupSessionRestore } from "./client/src/modules/session-restore.js";
 import { setupSceneControls } from "./client/src/modules/scene-controls.js";
@@ -249,7 +249,13 @@ initializeContextMenu({ Cesium, cesiumViewer });
 initSession(cesiumViewer, viewModel);
 
 // Moved to client/src/modules/potree-viewer.js (the Z matrix for the egm96 / usgsRef toggles).
-const applyPcMatrix = createApplyPcMatrix({ viewModel, meanSeaLevel });
+// Several clouds at once: one scene frame for all, each cloud's own fix (pointcloud-frame.js).
+// applyPcMatrix keeps its name and callers (the egm96 / usgsRef switches re-apply every cloud).
+const pcFrame = window._pcFrame = createPcFrame({
+  proj4, viewModel, meanSeaLevel, getClouds: () => potreeViewer?.scene?.pointclouds || [],
+  onFrameChange: () => { if (window._hagStore && window._hagStore.rebin) window._hagStore.rebin(); },
+});
+const applyPcMatrix = pc => pcFrame.apply(pc);
 
 // Moved to client/src/modules/cesium-viewer.js: activate layers from the saved session or the first-run defaults.
 // subscribeLayerToSession / renderLayerList are set up later (layer-list.js); the callback runs after layers load.
@@ -284,6 +290,7 @@ initWorkflowPanel();
 // Moved to client/src/modules/update-checker.js (window._checkForUpdates).
 setupUpdateChecker();
 import { setupPotreePointcloud } from "./client/src/modules/potree-pointcloud.js";
+import { createPcFrame } from "./client/src/modules/pointcloud-frame.js";
 import { setupPointcloudIncidence } from "./client/src/modules/pointcloud-incidence.js";
 import { setupPointcloudHag } from "./client/src/modules/pointcloud-hag.js";
 import { setupSplatMode } from "./client/src/modules/splat-mode.js";

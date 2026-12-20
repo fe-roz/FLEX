@@ -31,6 +31,7 @@ export function pcUrlKey(url) {
 
 import { setupPointcloudOptions } from "./pointcloud-options.js";
 import { classifyProjection, applyAutoUsgsRef } from "./usgs-auto.js";
+import { FIX_MODES, FIX_LABELS, registerEptSrs } from "./pointcloud-frame.js";
 
 export function setupPotreePointcloud({
   THREE, Potree, proj4, potreeViewer, viewModel,
@@ -58,26 +59,27 @@ export function setupPotreePointcloud({
       console.log("Assuming PC Projection is EPSG:3857");
     }
   
-    let mapProjection = proj4.defs("WGS84");
-    // console.log(e.pointcloud.projection);
-
-    window.toMap = proj4(pointcloudProjection, mapProjection);
-    window.toScene = proj4(mapProjection, pointcloudProjection);
-
     e.pointcloud.matrixAutoUpdate = false;
-    // e.pointcloud.matrix.set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, Zshift, 1);
-    var pcx = ((e.pointcloud.boundingBox.max.x + e.pointcloud.boundingBox.min.x)/2);
-    var pcy = ((e.pointcloud.boundingBox.max.y + e.pointcloud.boundingBox.min.y)/2);
-    var pcz = ((e.pointcloud.boundingBox.max.z + e.pointcloud.boundingBox.min.z)/2);
-    var pcCenterC = toMap.forward([pcx,pcy,pcz]);
-    var pcZscale = 1/(Math.cos((pcCenterC[1]*Math.PI)/180));
-    e.pointcloud._pcZscale = pcZscale;       // stash for live toggle updates
-    e.pointcloud._pcLat   = pcCenterC[1];   // stash for EGM96 reactive re-apply
-    e.pointcloud._pcLon   = pcCenterC[0];
-    // console.log(pcZscale);
+    e.pointcloud._pcUrl = url;               // its fix is remembered by its link (pointcloud-frame.js)
     e.pointcloud._usgsKind = classifyProjection(e.pointcloud.projection);
     applyAutoUsgsRef(viewModel, potreeViewer.scene.pointclouds, console.log);   // unless set by hand
-    applyPcMatrix(e.pointcloud);
+    if (window._pcFrame) {
+      // One scene frame for every cloud; this one is drawn in it exactly, or fitted to it
+      // (pointcloud-frame.js). It sets window.toScene / toMap and the cloud's matrix.
+      window._pcFrame.added(e.pointcloud);
+    } else {
+      // No frame (old wiring): the scene is in this cloud's projection, as it always was.
+      const mapProjection = proj4.defs("WGS84");
+      window.toMap = proj4(pointcloudProjection, mapProjection);
+      window.toScene = proj4(mapProjection, pointcloudProjection);
+      const pcx = ((e.pointcloud.boundingBox.max.x + e.pointcloud.boundingBox.min.x)/2);
+      const pcy = ((e.pointcloud.boundingBox.max.y + e.pointcloud.boundingBox.min.y)/2);
+      const pcCenterC = window.toMap.forward([pcx, pcy]);
+      e.pointcloud._pcZscale = 1/(Math.cos((pcCenterC[1]*Math.PI)/180));
+      e.pointcloud._pcLat = pcCenterC[1];
+      e.pointcloud._pcLon = pcCenterC[0];
+      applyPcMatrix(e.pointcloud);
+    }
   
 
     let material = e.pointcloud.material;
@@ -224,7 +226,11 @@ export function setupPotreePointcloud({
   if (/ept\.json/i.test(url)) {
     fetch(url)
       .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(() => _loadPC(), err => {
+      .then(j => {
+        // A UTM code proj4 doesn't know (NAD83(HARN) / UTM ...): define it from the WKT first.
+        try { const d = registerEptSrs(proj4, j && j.srs); if (d) console.log(`[pointcloud] "${_pcName}": projection from its WKT: ${d}`); } catch (_) {}
+        _loadPC();
+      }, err => {
         console.warn(`[pointcloud] couldn't load "${_pcName}" (${url}): ${err && err.message || err}`);
         if (window._pjApi && window._pjApi.toast) window._pjApi.toast(`Couldn't load the point cloud "${_pcName}" — its server didn't answer`);
       });
@@ -297,6 +303,9 @@ export function setupPotreePointcloud({
   function renderPcList() {
     const container = document.getElementById('lp-pc-list');
     if (!container) return;
+    // Typing in a cloud's fix: don't rebuild the list under the cursor (the load poll calls this).
+    const act = document.activeElement;
+    if (act && container.contains(act) && /^(INPUT|SELECT)$/.test(act.tagName)) return;
     const pcs = potreeViewer?.scene?.pointclouds || [];
     if (pcs.length === 0) {
       container.innerHTML = '<div class="lp-empty">No point clouds loaded</div>';
@@ -307,18 +316,57 @@ export function setupPotreePointcloud({
       const row = document.createElement('div');
       row.className = 'lp-row';
       const name = pc.name || pc.pcoGeometry?.url?.split('/').slice(-2, -1)[0] || `PC ${i + 1}`;
+      const F = window._pcFrame;
+      const info = F ? F.describe(pc) : null;
+      const fixed = info && (info.fix.h !== 'auto' || info.fix.e || info.fix.n || info.fix.u);
       row.innerHTML =
         `<button class="lp-eye-btn ui-eye${pc.visible !== false ? ' on' : ' half'}" title="${pc.visible !== false ? 'Hide' : 'Show'}"></button>` +
-        `<span class="lp-row-name" title="${name}">${name}</span>` +
+        `<span class="lp-row-name"></span>` +
+        (F ? `<button class="lp-fix-btn${fixed ? ' on' : ''}${pc._pcFixOpen ? ' open' : ''}" title="Height and position fix for this cloud">±</button>` : '') +
         `<button class="lp-remove-btn" title="Remove">✕</button>`;
+      const nm = row.querySelector('.lp-row-name');
+      nm.textContent = name; nm.title = name;
       row.querySelector('.lp-eye-btn').addEventListener('click', () => {
         pc.visible = pc.visible === false ? true : false;
         renderPcList();
       });
       row.querySelector('.lp-remove-btn').addEventListener('click', () => removePc(pc));
+      if (F) row.querySelector('.lp-fix-btn').addEventListener('click', () => { pc._pcFixOpen = !pc._pcFixOpen; renderPcList(); });
       if (window._pjWs && window._pjWs.pcRow) window._pjWs.pcRow(row, _pcUrlByName[pc.name]);   // 📁 in / add to the open project
       container.appendChild(row);
+      if (F && pc._pcFixOpen) container.appendChild(fixPanel(pc, info));
     });
+  }
+
+  // A cloud's own fix: which height correction, and a shift in metres (pointcloud-frame.js).
+  let _rebinTimer = null;
+  function fixChanged() {
+    clearTimeout(_rebinTimer);
+    // The height filter's ground grid was binned under the old matrix: bin it again, once typing stops.
+    _rebinTimer = setTimeout(() => { if (window._hagStore && window._hagStore.rebin) window._hagStore.rebin(); }, 800);
+  }
+  function fixPanel(pc, info) {
+    const F = window._pcFrame;
+    const box = document.createElement('div');
+    box.className = 'lp-fix';
+    const L = { auto: 'Auto: ' + (FIX_LABELS[info.auto] || info.auto), usgs: FIX_LABELS.usgs, egm96: FIX_LABELS.egm96, default: FIX_LABELS.default, none: FIX_LABELS.none };
+    box.innerHTML =
+      `<label class="lp-fix-line">Heights <select class="lp-fix-h">` +
+        FIX_MODES.map(m => `<option value="${m}"${info.fix.h === m ? ' selected' : ''}>${L[m]}</option>`).join('') +
+      `</select></label>` +
+      `<div class="lp-fix-line">Shift m` +
+        ['e', 'n', 'u'].map(k => ` <label title="${{ e: 'East', n: 'North', u: 'Up' }[k]}, metres">${{ e: 'E', n: 'N', u: 'Up' }[k]} <input class="lp-fix-${k}" type="number" step="0.5" value="${+info.fix[k] || 0}"></label>`).join('') +
+        ` <button class="lp-fix-reset" title="Back to Auto, no shift">Reset</button></div>` +
+      `<div class="lp-fix-note"></div>`;
+    box.querySelector('.lp-fix-note').textContent = info.proj + (info.fitted ? ', fitted to the map around the camera (' + info.frame + ')' : '');
+    box.querySelector('.lp-fix-h').addEventListener('change', ev => { F.setFix(pc, { h: ev.target.value }); fixChanged(); pc._pcFixOpen = true; ev.target.blur(); renderPcList(); });
+    ['e', 'n', 'u'].forEach(k => box.querySelector('.lp-fix-' + k).addEventListener('input', ev => {
+      const v = parseFloat(ev.target.value);
+      F.setFix(pc, { [k]: isFinite(v) ? v : 0 }); fixChanged();
+    }));
+    ['e', 'n', 'u'].forEach(k => box.querySelector('.lp-fix-' + k).addEventListener('change', () => { document.activeElement && document.activeElement.blur(); renderPcList(); }));
+    box.querySelector('.lp-fix-reset').addEventListener('click', () => { F.setFix(pc, { h: 'auto', e: 0, n: 0, u: 0 }); fixChanged(); renderPcList(); });
+    return box;
   }
 
   function removePc(pc) {
@@ -329,6 +377,7 @@ export function setupPotreePointcloud({
     if (ci !== -1) children.splice(ci, 1);
     const pi = pcs.indexOf(pc);
     if (pi !== -1) pcs.splice(pi, 1);
+    if (window._pcFrame) window._pcFrame.removed();
     renderPcList();
     saveSession();
   }

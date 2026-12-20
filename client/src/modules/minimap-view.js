@@ -175,7 +175,7 @@
       if (cloudFeatures.has(pc)) continue;
       try {
         const bb = typeof pc.getBoundingBoxWorld === 'function' ? pc.getBoundingBoxWorld() : pc.boundingBox;
-        const conv = proj4(pc.projection || 'EPSG:3857', 'WGS84');
+        const conv = proj4((window._pcFrame && window._pcFrame.def()) || pc.projection || 'EPSG:3857', 'WGS84');   // world coords are in the scene frame (pointcloud-frame.js)
         const c = [[bb.min.x, bb.min.y], [bb.max.x, bb.min.y], [bb.max.x, bb.max.y], [bb.min.x, bb.max.y]].map(q => merc([0, 0], ...conv.forward(q)));
         c.push(c[0].slice());
         const f = new ol.Feature({ geometry: new ol.geom.Polygon([c]) });

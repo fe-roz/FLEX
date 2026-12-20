@@ -247,7 +247,7 @@ export function setupSplatMode({ Cesium, proj4, potreeViewer, cesiumViewer, hag,
   }
 
   function toLonLat(pc) {
-    let src = pc && pc.projection;
+    let src = (window._pcFrame && window._pcFrame.def()) || (pc && pc.projection);   // world coords: the scene frame (pointcloud-frame.js)
     if (!src) src = proj4.defs('EPSG:3857');
     const f = proj4(src, proj4.defs('WGS84'));
     const D = Math.PI / 180;
@@ -304,7 +304,7 @@ export function setupSplatMode({ Cesium, proj4, potreeViewer, cesiumViewer, hag,
     const pc = boxes[0].pc, layer = found.layer, prov = layer.imageryProvider;
     if (!prov || !prov.tilingScheme || typeof prov.requestImage !== 'function') { at.err = 'this layer cannot give tiles'; return status(); }
     const t0 = performance.now();
-    const lid = idOf(layer), crsKey = pc.projection || '';
+    const lid = idOf(layer), crsKey = (window._pcFrame && window._pcFrame.def()) || pc.projection || '';
     const scheme = schemeOf(prov);
     const tw = prov.tileWidth || 256;
     const single = tw > 512 || (prov.maximumLevel === 0 && scheme.nx0 === 1 && scheme.ny0 === 1 && tw > 256);
