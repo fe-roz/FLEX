@@ -99,14 +99,23 @@
   }
   // Clear of the north compass at the top centre (#north_compass_overlay): beside it on its right, or under it
   // when there is no room there.
+  /** Top left of the map, just right of the strip and any open pane (Felipe 2026-12-20), clear of the north compass. */
+  function leftEdge() {
+    let x = 0;
+    for (const sel of ['#flex-rail', '#toolbar > .collapse.show']) {
+      const e = document.querySelector(sel), r = e && e.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && r.left < window.innerWidth / 2) x = Math.max(x, r.right);
+    }
+    return Math.round(x + 12);
+  }
   function place() {
     if (!host || host.hidden) return;
-    const c = document.getElementById('north_compass_overlay');
+    const left = leftEdge(), c = document.getElementById('north_compass_overlay');
     const r = c && c.getBoundingClientRect(), vis = r && r.width > 0 && r.height > 0 && getComputedStyle(c).display !== 'none';
-    if (!vis) { host.style.left = '50%'; host.style.top = '10px'; host.style.transform = 'translateX(-50%)'; host.style.maxWidth = ''; return; }
-    const room = window.innerWidth - r.right - 12 - 12;
-    if (room >= 220) { host.style.left = Math.round(r.right + 12) + 'px'; host.style.top = '10px'; host.style.transform = 'none'; host.style.maxWidth = Math.min(760, room) + 'px'; host.style.justifyContent = 'flex-start'; }
-    else { host.style.left = '50%'; host.style.top = Math.round(r.bottom + 6) + 'px'; host.style.transform = 'translateX(-50%)'; host.style.maxWidth = ''; host.style.justifyContent = ''; }
+    host.style.left = left + 'px'; host.style.transform = 'none'; host.style.justifyContent = 'flex-start';
+    const before = vis ? r.left - 12 - left : window.innerWidth - 12 - left;      // room between the pane and the compass
+    if (before >= 220 || !vis) { host.style.top = '10px'; host.style.maxWidth = Math.max(160, Math.min(760, before)) + 'px'; }
+    else { host.style.top = Math.round(r.bottom + 6) + 'px'; host.style.maxWidth = Math.max(160, Math.min(760, window.innerWidth - 12 - left)) + 'px'; }   // narrow window: under the compass, still from the left
   }
   function paint(force) {
     if (!host) build();
@@ -143,6 +152,10 @@
 
   W._onScreen = { add, refresh, items, mode, setMode, collect };
   window.addEventListener('resize', place);
+  // a pane opening or closing moves the left edge
+  const tb = document.getElementById('toolbar');
+  if (tb && typeof MutationObserver === 'function') new MutationObserver(() => place()).observe(tb, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  document.body && typeof MutationObserver === 'function' && new MutationObserver(() => place()).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // the strip folding (rail-rest)
   const start = () => { paint(true); setInterval(() => { if (!document.hidden) paint(false); }, 1500); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })(typeof window !== 'undefined' ? window : globalThis);
