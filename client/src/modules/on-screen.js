@@ -8,6 +8,7 @@
 // What it lists (sources, in order; each is skipped when its part of FLEX is not there):
 //   Map      the imagery layers in the Layers list (the base map is listed without ×)
 //   LiDAR    each point cloud that is showing; one chip for hidden classes (× shows them all again)
+//   Terrain  each terrain patch that is showing (× hides it, like its eye in Map › Terrain)
 //   Caves    the cave surveys that are showing (× hides them all, like the Caves panel's eye)
 // More sources can be added with window._onScreen.add(fn), fn() → [{ id, group, name, off? }].
 //
@@ -52,6 +53,18 @@
       if (!h || !pcs.length) return [];
       return [{ id: 'pc:classes', group: 'LiDAR', name: h + ' class' + (h === 1 ? '' : 'es') + ' hidden', off: () => o.set({ hidden: [] }) }];
     },
+    // Terrain patches (Map › Terrain) that are showing; × hides that patch, like its eye. The list is read
+    // from the Terrain panel without waiting (the last answer is used, a fresh one asked for next time).
+    (function () {
+      let cache = [], asking = false;
+      return function terrain() {
+        const tp = W._terrainPanel, cl = W._customLayers;
+        if (!tp || !tp.items || !cl || !cl.api || !cl.api.viewOf) return [];
+        if (!asking) { asking = true; Promise.resolve().then(() => tp.items()).then(its => { cache = its || []; }).catch(() => {}).then(() => { asking = false; }); }
+        return cache.filter(it => it.terrains && it.terrains.length && cl.api.viewOf(it.terrains[0].id).show).map(it => ({ id: 'terrain:' + it.key, group: 'Terrain', name: it.name || 'Terrain',
+          off: () => { it.terrains.forEach(l => cl.api.setView(l.id, { show: false })); Promise.resolve(cl.sync && cl.sync()).then(() => tp.render && tp.render(true)); } }));
+      };
+    })(),
     function caves() {
       const cs = (W._caveImports || []).filter(c => c && c.visible !== false);
       if (!cs.length) return [];
