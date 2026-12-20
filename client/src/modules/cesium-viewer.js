@@ -36,11 +36,14 @@ export function cesiumViewerOptions(Cesium, terrainProvider) {
 export const GLOBE_TRANSLUCENCY = { nearDistance: 400.0, nearAlpha: 0.0, farDistance: 1000.0, farAlpha: 1.0, nearValue: 0.7, farValue: 1 };
 
 // First-run layer stack (bottom -> top). Only OSM is visible; the others are in the list but off.
+// Bottom → top (each one is added on top of the last): the base maps first, then the overlays over them, so
+// switching Slope or NGMDB on shows it over OpenStreetMaps. (Until Dec 2026 OpenStreetMaps came last and was
+// drawn over the overlays on a fresh setup.) Saved sessions keep their own order.
 export const DEFAULT_LAYERS = [
+  { name: 'OpenStreetMaps',   show: true,  alpha: 1.0 },
   { name: 'Bing Maps Aerial', show: false, alpha: 1.0 },
   { name: 'NGMDB Mosaic',     show: false, alpha: 1.0 },
   { name: 'Slope Angle',      show: false, alpha: 1.0 },
-  { name: 'OpenStreetMaps',   show: true,  alpha: 1.0 },
 ];
 
 export function setupCesiumViewer({ Cesium, terrainProvider }) {
