@@ -128,7 +128,7 @@ const srv = http.createServer((q, s) => {
 
   // ── run: ground, veg, bush, terrain; notes; second run reuses ground
   const L = [U('all')];
-  r = await post('run', { name: 'Run area', ring: RING, project: 'p1', lidar: L, tools: ['veg', 'bush', 'terrain'], options: { veg: { detail: 'low' }, bush: { cell: 2 } } });
+  r = await post('run', { name: 'Run area', ring: RING, project: 'p1', lidar: L, tools: ['veg', 'bush', 'terrain'], options: { veg: { detail: 'low' }, bush: { cell: 2 }, terrain: { cell: 0.5, name: '  Test terrain ', z_offset: -32 } } });
   ok('run → runId + areaId', r.j.ok && r.j.runId && r.j.areaId, r.j);
   const AR = r.j.areaId; let s = await waitRun(r.j.runId);
   ok('run done, steps in order', s.status === 'done' && s.steps.map(x => x.key).join() === 'ground,veg,bush,terrain' && s.steps.every(x => x.status === 'done') && s.progress === 100 && s.areaId === AR, s);
@@ -140,6 +140,8 @@ const srv = http.createServer((q, s) => {
   ok('veg got area-dir', JSON.parse(fs.readFileSync(path.join(root, AR, 'veg/veg.json'))).ad === path.join(root, AR) && JSON.parse(fs.readFileSync(path.join(root, AR, 'veg/veg.json'))).detail === 'low');
   ok('terrain called with ring bbox, polygon, project, ept', terrainCalls[0].project === 'p1' && terrainCalls[0].bbox.length === 4 && terrainCalls[0].polygon.length === 4 && terrainCalls[0].ept[0] === L[0], terrainCalls[0]);
   ok('terrain pointer written', fs.existsSync(path.join(root, AR, 'terrain/ref.json')));
+  ok('terrain gets the typed name and 0.5 m cells', terrainCalls[0].name === 'Test terrain' && terrainCalls[0].resolution === 0.5, terrainCalls[0]);
+  ok('terrain gets the page height fix (z_offset)', terrainCalls[0].z_offset === -32, terrainCalls[0]);
   ok('terrain request carries the area id, and ground ran first', terrainCalls[0].area === AR && s.steps.map(x => x.key).indexOf('ground') < s.steps.map(x => x.key).indexOf('terrain') && fs.existsSync(path.join(root, AR, 'ground/grid.json')), terrainCalls[0]);
   const gOnce = fs.readFileSync(path.join(root, 'ground-count.txt'), 'utf8').length;
   const before = a.results.veg.date;
@@ -161,6 +163,9 @@ const srv = http.createServer((q, s) => {
   ok('failing ground: plain error', s.status === 'error' && /no points/.test(s.error), s);
   r = await post('run', { id: AF, lidar: [U('all') + '?failterrain'], tools: ['terrain'] }); s = await waitRun(r.j.runId);
   ok('failing terrain: its error', s.status === 'error' && /terrain broke/.test(s.error), s);
+  ok('default terrain source: the area\'s Ground (area id sent), area name when none typed', terrainCalls[terrainCalls.length - 1].area === AF && terrainCalls[terrainCalls.length - 1].name === 'Fail area', terrainCalls[terrainCalls.length - 1]);
+  r = await post('run', { id: AR, lidar: L, tools: ['terrain'], options: { terrain: { source: 'cloud', z_offset: 999 } } }); s = await waitRun(r.j.runId);
+  ok('source cloud: no area id (reads the point cloud, as the old Generate); silly z_offset dropped', terrainCalls[terrainCalls.length - 1].area === undefined && terrainCalls[terrainCalls.length - 1].z_offset === undefined, terrainCalls[terrainCalls.length - 1]);
 
   // ── run refusals
   r = await post('run', { id: AF, lidar: [], tools: ['veg'] }); ok('run without lidar → 400', r.code === 400);

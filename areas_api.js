@@ -438,7 +438,10 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
   async function terrainStep(job, step, area, lidar, options, notes) {
     const s = settingsOf('terrain', options);
     const payload = { project: area.project || undefined, dest: area.project ? undefined : 'mine', bbox: bboxOf(area.ring), polygon: area.ring.slice(0, -1),
-      ept: lidar, resolution: s.cell, name: area.name, area: area.id };
+      ept: lidar, resolution: s.cell, name: (options && options.terrain && typeof options.terrain.name === 'string' && options.terrain.name.trim().slice(0, 60)) || area.name };
+    const ot = (options && options.terrain) || {};
+    if (ot.source !== 'cloud') payload.area = area.id;                       // 'cloud': read the point cloud itself, as the old ⛰ Generate form did
+    if (typeof ot.z_offset === 'number' && Number.isFinite(ot.z_offset) && Math.abs(ot.z_offset) < 200) payload.z_offset = ot.z_offset;   // the page's height fix (USGS fix), as the old form sent
     const req = Readable.from([JSON.stringify(payload)]); req.method = 'POST';
     const answer = await new Promise(resolve => {
       let txt = '';

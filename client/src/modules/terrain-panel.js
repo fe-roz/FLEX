@@ -55,7 +55,7 @@
         <div class="tp-where" id="tp-where"></div>
         <div id="tp-list"></div>
         <div class="tp-bar"><button type="button" data-t="dem" title="A DEM GeoTIFF baked into precise terrain for its area">＋ Add DEM GeoTIFF…</button>
-          <button type="button" data-t="gen" id="tp-gen-btn" title="Terrain and a hillshade made from LiDAR for an area, once">⛰ Generate…</button></div>
+          <button type="button" data-t="gen" id="tp-gen-btn" title="Terrain and a hillshade made from LiDAR for an area: opens Process with Terrain ticked">⛰ Generate…</button></div>
         <div class="tp-gen" id="tp-gen" hidden>
           <div class="tp-t">⛰ Terrain + hillshade from the LiDAR</div>
           <div id="tp-picker"></div>
@@ -92,7 +92,7 @@
     const html = where + '\u0001' + `<div class="tp-row tp-base"><span></span><span class="tp-nm">🌍 World terrain <small>everywhere</small></span><span></span></div>${rows}`
       + (!its.length ? '<div class="tp-empty">No terrain patches yet. Add a DEM GeoTIFF or generate one from LiDAR.</div>' : '');
     if (html !== last) { last = html; $('tp-where').innerHTML = where; $('tp-list').innerHTML = html.split('\u0001')[1]; }
-    $('tp-gen-btn').title = 'Terrain and a hillshade made from LiDAR for an area, once; kept ' + (pj.pid ? 'in 📁 ' + pjName() : 'in 👤 My data');
+    $('tp-gen-btn').title = 'Terrain and a hillshade made from LiDAR for an area (opens Process with Terrain ticked); kept ' + (pj.pid ? 'in 📁 ' + pjName() : 'in 👤 My data');
     if (genOpen) { if (!busy) fillDatasets(); refresh(); }
   }
   const find = key => ITEMS.find(i => i.key === key);
@@ -102,7 +102,7 @@
     const t = b.dataset.t, row = b.closest('.tp-item'), it = row && find(row.dataset.key);
     try {
       if (t === 'dem') return CL().pickFile(true);
-      if (t === 'gen') return generate();
+      if (t === 'gen') return toProcess();
       if (t === 'run') return run();
       if (t === 'close') return generate(false);
       if (!it) return;
@@ -164,6 +164,14 @@
     toast(`“${m.name}” moved ${m.dir === 'out' ? 'to My data' : m.dir === 'in' ? 'into the project' : 'to “' + (m.toName || 'the other project') + '”'}`);
   }
 
+  /** ⛰ Generate… opens Process with Terrain ticked: one place to make terrain (Felipe, 2026-12-20). Process › Terrain has the
+   *  same generator, cell sizes 0.5 / 1 / 2 m, any ticked clouds together, and keeps it in the project or My data. */
+  function toProcess() {
+    const P = window._process, A = window._areas;
+    if (!P || !A || !A.setTicks || !PJ().pid) return generate();   // no project open (Process areas live in a project: terrain for My data) or no Process pane: the form below, as before
+    P.open(); A.setTicks(Object.assign(A.ticks(), { terrain: true }));
+    toast('Choose the area in Process, then Run: Terrain is ticked.');
+  }
   // ── ⛰ Generate ───────────────────────────────────────────────────────────
   const JK = 'flex.cl.genjob';                      // a job still running (survives a reload)
   let genOpen = false, busy = false, poll = null, picker = null;
