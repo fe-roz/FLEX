@@ -4,8 +4,10 @@
 const html = await (await fetch('/index.html')).text();
 const d = new DOMParser().parseFromString(html, 'text/html');
 d.querySelectorAll('head style').forEach(st => document.head.appendChild(document.importNode(st, true)));
-const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/ui_kit.css'; document.head.appendChild(css);
+for (const h of ['/ui_kit.css', '/flex_look.css']) { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = h; document.head.appendChild(css); await new Promise(r => { css.onload = r; css.onerror = r; }); }
+document.documentElement.dataset.look = new URLSearchParams(location.search).get('look') || 'instrument';
 const host = document.getElementById('host');
+const cv = document.createElement('canvas'); cv.id = 'map'; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; host.appendChild(cv);
 ['flex-rail', 'flex-dock', 'toolbar'].forEach(id => { const n = d.getElementById(id); n.querySelectorAll('script').forEach(s => s.remove()); host.appendChild(document.importNode(n, true)); });
 // a fake project and project API
 window._pj = { pid: null, projects: [] };

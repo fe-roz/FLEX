@@ -1,0 +1,114 @@
+/* flex_look.css — the Instrument look in the Carbide palette (menu redesign, 2026-12).
+ *
+ * Every rule here is scoped to html[data-look="instrument"], so the old look ("Classic") is the same page
+ * with the attribute off: Settings → Look switches between them (look.js). Nothing here hides, moves or
+ * removes a control; it changes colours, type, corners and borders only.
+ *
+ *   Carbide:    ground #111317, panel #1b1e24, line #2d313a, text #eceef2, muted #969cab,
+ *               flame accent #ff6b3d, green #6fcf97, amber #ffd166.
+ *   Instrument: JetBrains Mono (client/fonts, no font service), 2 px corners, hairline borders,
+ *               upper-case section titles.
+ *
+ * The scope is FLEX's own chrome: the icon strip, the menu panels (#toolbar), the dock (Speed, Settings,
+ * Help), G, the details panel, the project card and dialogs, the right-click menu, the Jobs strip and the
+ * minimap controls. Not the map itself, Cesium's or Potree's own widgets, or colours drawn on the map.
+ */
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("client/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 600 700; font-display: swap;
+  src: url("client/fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2"); }
+
+html[data-look="instrument"] {
+  --fx-ground: #111317;
+  --fx-panel: rgba(27, 30, 36, .97);
+  --fx-panel-solid: #1b1e24;
+  --fx-line: #2d313a;
+  --fx-text: #eceef2;
+  --fx-muted: #969cab;
+  --fx-accent: #ff6b3d;
+  --fx-accent-soft: rgba(255, 107, 61, .15);
+  --fx-ok: #6fcf97;
+  --fx-warn: #ffd166;
+  --fx-r: 2px;
+  --fx-font: "JetBrains Mono", ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
+  --ui-focus: var(--fx-accent);
+  --ui-on: #3fa36b;
+  --ui-text: rgba(236, 238, 242, .88);
+}
+
+/* ── Type: one monospace face across FLEX's chrome ──────────────────────── */
+html[data-look="instrument"] :is(#flex-rail, #toolbar, #flex-dock, #go-search, #rail-pick, #flex-inspector, #pj-card,
+  .pj-modal, .map-context-menu, #row-menu, #jobs-panel, #mini_map_controls),
+html[data-look="instrument"] :is(#flex-rail, #toolbar, #flex-dock, #go-search, #rail-pick, #flex-inspector, #pj-card,
+  .pj-modal, .map-context-menu, #row-menu, #jobs-panel, #mini_map_controls) :not(svg, svg *, .ico, i[class^="fa"]) {
+  font-family: var(--fx-font) !important;
+}
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) { letter-spacing: -.01em; }
+
+/* ── Panels: graphite, hairline border, square corners ─────────────────── */
+html[data-look="instrument"] #flex-rail {
+  background: var(--fx-ground); border: 1px solid var(--fx-line); border-radius: var(--fx-r);
+}
+html[data-look="instrument"] #toolbar {
+  background: var(--fx-panel); border: 1px solid var(--fx-line); border-radius: var(--fx-r); color: var(--fx-text);
+}
+html[data-look="instrument"] :is(#flex-dock .dock-panel, #rail-pick, #go-search .go-box, #flex-inspector, .pj-modal-box,
+  .map-context-menu, #row-menu) {
+  background: var(--fx-panel); border: 1px solid var(--fx-line); border-radius: var(--fx-r); color: var(--fx-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45); backdrop-filter: none;
+}
+html[data-look="instrument"] #pj-card:not(#flex-inspector #pj-card) {
+  background: var(--fx-panel); border: 1px solid var(--fx-line); border-radius: var(--fx-r); color: var(--fx-text);
+}
+html[data-look="instrument"] :is(#flex-dock .dock-bar, #toolbar .rail-tabs) { background: var(--fx-panel-solid); border-bottom-color: var(--fx-line); }
+
+/* ── The strip ─────────────────────────────────────────────────────────── */
+html[data-look="instrument"] #flex-rail button { border-radius: var(--fx-r); color: var(--fx-muted); }
+html[data-look="instrument"] #flex-rail button small { text-transform: uppercase; letter-spacing: .04em; font-size: 7.5px; }
+html[data-look="instrument"] #flex-rail button:hover { background: rgba(255, 255, 255, .06); color: var(--fx-text); }
+html[data-look="instrument"] #flex-rail button.on { background: var(--fx-accent-soft); color: var(--fx-text); }
+html[data-look="instrument"] #flex-rail button.on::before { background: var(--fx-accent); border-radius: 0; }
+html[data-look="instrument"] #flex-rail button.pj-open,
+html[data-look="instrument"] #flex-rail button.pj-open small { color: var(--fx-ok); }
+html[data-look="instrument"] #flex-rail button:focus-visible { outline-color: var(--fx-accent); }
+html[data-look="instrument"] #flex-rail .rail-sep { background: var(--fx-line); }
+html[data-look="instrument"] #flex-rail .rail-dot { background: var(--fx-warn); border-radius: 0; }
+
+/* ── Tabs on top of Project and Map ────────────────────────────────────── */
+html[data-look="instrument"] #toolbar .rail-tab { text-transform: uppercase; letter-spacing: .06em; font-size: 11px; color: var(--fx-muted); }
+html[data-look="instrument"] #toolbar .rail-tab.on { color: var(--fx-text); border-bottom-color: var(--fx-accent); }
+html[data-look="instrument"] #toolbar .rail-tab-dot { background: var(--fx-warn); border-radius: 0; }
+
+/* ── Sections ──────────────────────────────────────────────────────────── */
+html[data-look="instrument"] .lp-section { border-bottom-color: var(--fx-line); }
+html[data-look="instrument"] .lp-section-header { color: var(--fx-muted); letter-spacing: .1em; text-transform: uppercase; }
+html[data-look="instrument"] .lp-section-header:hover { color: var(--fx-text); }
+
+/* ── Buttons and fields in FLEX's own panels ───────────────────────────── */
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal, #jobs-panel) :is(.btn, button.btn) {
+  border-radius: var(--fx-r);
+}
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) .btn-primary {
+  background: var(--fx-accent); border-color: var(--fx-accent); color: #14161a; font-weight: 600;
+}
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) .btn-primary:hover:not(:disabled) {
+  background: #ff8257; border-color: #ff8257;
+}
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) :is(input[type=text], input[type=number],
+  input[type=search], input:not([type]), select, textarea) {
+  border-radius: var(--fx-r); border-color: var(--fx-line); background: var(--fx-ground); color: var(--fx-text);
+}
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) input[type=range] { accent-color: var(--fx-accent); }
+html[data-look="instrument"] :is(#toolbar, #flex-dock, #flex-inspector, #pj-card, .pj-modal) a { color: var(--fx-accent); }
+
+/* ── G ─────────────────────────────────────────────────────────────────── */
+html[data-look="instrument"] #go-search input { border-bottom-color: var(--fx-line); }
+html[data-look="instrument"] #go-search .go-col { border-right-color: var(--fx-line); }
+html[data-look="instrument"] #go-search .go-col.cur .go-h { color: var(--fx-accent); }
+html[data-look="instrument"] #go-search .go-i { border-radius: var(--fx-r); }
+html[data-look="instrument"] #go-search .go-t { border-radius: 0; }
+html[data-look="instrument"] .go-flash { outline-color: var(--fx-accent) !important; }
+
+/* ── Right-click menu, project picker, small menus ─────────────────────── */
+html[data-look="instrument"] #rail-pick .rp-i { border-radius: var(--fx-r); }
+html[data-look="instrument"] #rail-pick .rp-i.on { color: var(--fx-ok); }

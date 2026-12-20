@@ -249,6 +249,30 @@
     (docs || []).forEach(d => { const g = (opts.of || docGroupOf)(d); (by[g] || (by[g] = [])).push(d); });
     return DOC_GROUPS.map(g => ({ id: g.id, label: g.label, docs: by[g.id] || [] })).filter(g => opts.all || g.docs.length);
   }
+  // Scans and how far they are turned into survey data (the Project pane's bar). A scan is a page of a document in
+  // Survey notes or Sketches (a TopoDroid export is counted apart: it was digital from the start). A page carries
+  // scan: 'digitized' once it has been read into shots (by a person, or an AI pass, which never sets more), and
+  // 'confirmed' once a person has checked it against the shots. Removed documents do not count.
+  // → { scans, digitized, confirmed, topodroid } (digitized counts the confirmed ones too).
+  function scanStatus(docs) {
+    const out = { scans: 0, digitized: 0, confirmed: 0, topodroid: 0 };
+    (docs || []).forEach(d => {
+      if (!d || d.deleted) return;
+      const td = /^topodroid/.test(String(d.kind || '').toLowerCase());
+      if (td) { out.topodroid++; return; }
+      const pages = d.pages && d.pages.length ? d.pages : [];
+      pages.forEach(pg => {
+        const g = pageGroup(d, pg);
+        if (g !== 'notes' && g !== 'sketches') return;
+        if (pg && /^topodroid/.test(String(pg.kind || '').toLowerCase())) return;
+        out.scans++;
+        const st = pg && pg.scan;
+        if (st === 'digitized' || st === 'confirmed') out.digitized++;
+        if (st === 'confirmed') out.confirmed++;
+      });
+    });
+    return out;
+  }
   // A sensible kind for a file being added (the person can change it): { name, type, camera } → kind.
   // `camera`: the picture carries camera data (exifCamera). A photo from a camera is Media; a scan (TIFF, a scanner
   // app's file name, a PDF) is Survey notes or Other; a TopoDroid export is Survey notes.
@@ -737,7 +761,15 @@
             ['title', 'kind', 'date', 'desc'].forEach(k => { if (e.fields && e.fields[k] != null) d[k] = String(e.fields[k]); });
             if (e.fields && e.fields.has_coordinates != null) d.has_coordinates = !!e.fields.has_coordinates;
             break;
-          case 'doc.page': d.pages.forEach(p => { if (p.h === e.h) ['kind', 'date'].forEach(k => { if (e.fields && e.fields[k] != null) p[k] = String(e.fields[k]); }); }); break;
+          case 'doc.page': d.pages.forEach(p => {
+            if (p.h !== e.h || !e.fields) return;
+            ['kind', 'date'].forEach(k => { if (e.fields[k] != null) p[k] = String(e.fields[k]); });
+            // A scanned page's progress: '' (not looked at), 'digitized' (read into shots, by a person or the AI
+            // pass) or 'confirmed' (a person checked it). Any other value is ignored.
+            if (e.fields.scan != null && ['', 'digitized', 'confirmed'].includes(String(e.fields.scan))) {
+              if (e.fields.scan) p.scan = String(e.fields.scan); else delete p.scan;
+            }
+          }); break;
           case 'doc.pages': {
             const at = e.at != null && e.at >= 0 ? Math.min(e.at, d.pages.length) : d.pages.length;
             const add = (e.add || []).filter(p => !d.pages.some(q => q.h === p.h)).map(putPage);
@@ -2373,7 +2405,7 @@
     T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
-    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
+    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
     segmentsOf, segmentIndex, segmentsAt, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,
