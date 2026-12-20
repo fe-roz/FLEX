@@ -134,6 +134,7 @@
       #flex-rail button.pj-open small { font-weight: 700; }
       #flex-rail .rail-sep { width: 28px; height: 1px; flex: none; background: rgba(255,255,255,0.12); margin: 4px 0; }
       #flex-rail .rail-grow { flex: 1; min-height: 6px; }
+      #flex-rail button[hidden] { display: none; }   /* a tab of Project or Map (flex-rail.js), opened from the tabs on top of that panel */
       #flex-rail .rail-dot { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #f2c24e; }
       #flex-rail button:focus { outline: none; }
       #flex-rail button:focus-visible { outline: 2px solid #ff9a62; outline-offset: 1px; }
@@ -836,20 +837,23 @@
       <div id="loadingOverlay"><h1>Loading...</h1></div>
       <!-- ── Icon strip: one panel per kind of thing (flex-rail.js). Each icon
            opens one of the panels in #toolbar, one at a time; the project-only
-           ones (Docs, Leads, Review) are greyed with no project open. -->
+           ones (Docs, Review) are greyed with no project open. Project holds the
+           tabs Project / Docs / Review and Map holds Layers / Terrain: their own
+           buttons stay here, hidden, and the tabs on top of the panel press them
+           (flex-rail.js). -->
       <nav id="flex-rail" aria-label="Panels">
-        <button type="button" data-target="#projectCollapsible" id="rail-pj" title="Projects"><svg class="ico"><use href="#i-folder"/></svg><small id="rail-pj-name">Project</small></button>
+        <button type="button" data-target="#projectCollapsible" id="rail-pj" title="Projects"><svg class="ico"><use href="#i-folder"/></svg><small id="rail-pj-name">Project</small><span class="rail-dot" id="rail-pj-dot" hidden></span></button>
         <div class="rail-sep"></div>
-        <button type="button" data-target="#mapLayersCollapsible" title="Map layers"><svg class="ico"><use href="#i-map"/></svg><small>Layers</small></button>
-        <button type="button" data-target="#terrainCollapsible" title="Terrain: precise ground from a DEM or from the LiDAR"><svg class="ico"><use href="#i-mountain"/></svg><small>Terrain</small></button>
+        <button type="button" data-target="#mapLayersCollapsible" id="rail-map" title="Map: layers and terrain"><svg class="ico"><use href="#i-map"/></svg><small>Map</small></button>
+        <button type="button" data-target="#terrainCollapsible" data-rail-member hidden title="Terrain: precise ground from a DEM or from the LiDAR"><svg class="ico"><use href="#i-mountain"/></svg><small>Terrain</small></button>
         <button type="button" data-target="#lidarCollapsible" title="LiDAR: point clouds, scene, ground and height, incidence"><svg class="ico"><use href="#i-cloud"/></svg><small>LiDAR</small></button>
         <div class="rail-sep"></div>
         <button type="button" data-target="#featuresCollapsible" title="Surface: points, CalTopo, data files"><svg class="ico"><use href="#i-pin"/></svg><small>Surface</small></button>
         <button type="button" data-target="#caveCollapsible" title="Caves"><svg class="ico"><use href="#i-cave"/></svg><small>Caves</small></button>
         <div class="rail-sep"></div>
-        <button type="button" data-target="#docsCollapsible" data-pj-only title="The project's folder and documents"><svg class="ico"><use href="#i-doc"/></svg><small>Docs</small></button>
+        <button type="button" data-target="#docsCollapsible" data-pj-only data-rail-member hidden title="The project's folder and documents"><svg class="ico"><use href="#i-doc"/></svg><small>Docs</small></button>
         <button type="button" data-target="#leadsCollapsible" title="Leads and inventories: the project's, or My data's without a project"><svg class="ico"><use href="#i-help"/></svg><small>Leads</small></button>
-        <button type="button" data-target="#reviewCollapsible" data-pj-only title="Suggestions to review, segments"><svg class="ico"><use href="#i-check"/></svg><small>Review</small><span class="rail-dot" id="rail-review-dot" hidden></span></button>
+        <button type="button" data-target="#reviewCollapsible" data-pj-only data-rail-member hidden title="Suggestions to review, segments"><svg class="ico"><use href="#i-check"/></svg><small>Review</small><span class="rail-dot" id="rail-review-dot" hidden></span></button>
         <div class="rail-sep"></div>
         <button type="button" data-target="#processCollapsible" title="Process an area: make its ground, brush, trees, ridgewalking, prospects; show them on the map; make a map for the phone"><svg class="ico"><use href="#i-process"/></svg><small>Process</small></button>
         <div class="rail-grow"></div>

@@ -3,7 +3,8 @@
 // Moved out of flex.js unchanged (flex.js split, wave 2; see client/src/README.md).
 //
 // Pure export (node-testable):  escapeHtml(s)
-// Setup: setupSearchPins({ Cesium, cesiumViewer, savedSession, notifySearchPinsChanged }) -> { escapeHtml }
+// Setup: setupSearchPins({ Cesium, cesiumViewer, savedSession, notifySearchPinsChanged }) -> { escapeHtml, dropSearchPin }
+// (dropSearchPin(name, cartographic): the same pin and fly-in, for G's Map column; go-search.js)
 // window._clearSearchPins is defined here.
 
 export function escapeHtml(s) {
@@ -149,5 +150,5 @@ export function setupSearchPins({ Cesium, cesiumViewer, savedSession: _savedSess
   }
 
 
-  return { escapeHtml };
+  return { escapeHtml, dropSearchPin: _dropSearchPin };
 }

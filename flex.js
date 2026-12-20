@@ -66,6 +66,7 @@ import { setupRenderLoop } from "./client/src/modules/render-loop.js";
 import { setupSessionRestore } from "./client/src/modules/session-restore.js";
 import { setupSceneControls } from "./client/src/modules/scene-controls.js";
 import { setupSearchPins } from "./client/src/modules/search-pins.js";
+import { setupGoSearch } from "./client/src/modules/go-search.js";
 import { setupSelectionMonitor } from "./client/src/modules/selection-monitor.js";
 import { setupUpdateChecker } from "./client/src/modules/update-checker.js";
 import { setupPoiList } from "./client/src/modules/poi-list.js";
@@ -73,7 +74,9 @@ import { setupWorkspaceHooks } from "./client/src/modules/workspace-hooks.js";
 import { setupMeasureMode } from "./client/src/modules/measure-mode.js";
 import { setupHtmlLabels } from "./client/src/modules/html-labels.js";
 // Moved to client/src/modules/search-pins.js: search pins (geocoder result -> pin + fly-in), window._clearSearchPins.
-const { escapeHtml: _escapeHtml } = setupSearchPins({ Cesium, cesiumViewer, savedSession: _savedSession, notifySearchPinsChanged });
+const { escapeHtml: _escapeHtml, dropSearchPin: _dropSearchPin } = setupSearchPins({ Cesium, cesiumViewer, savedSession: _savedSession, notifySearchPinsChanged });
+// G: one search for functions, the project and places (go-search.js); a place drops a search pin as above.
+setupGoSearch({ Cesium, cesiumViewer, dropSearchPin: _dropSearchPin });
 // Moved to client/src/modules/poi-list.js (called here, earlier than its old line: renderPoiList is reached from
 // callbacks that can run before it).
 const { renderPoiList } = setupPoiList({ Cesium, cesiumViewer, downloadBlob });

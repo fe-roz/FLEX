@@ -396,6 +396,23 @@ touchFlyDirection = Cesium.Cartesian3.clone(cesiumViewer.camera.direction);
 //   document.removeEventListener("pointermove", function (e) {runTouchFly(e)}, false);
 // }
 
+// 0 removes every point cloud at once, so it asks first (one question at a time; nothing loaded, nothing asked).
+let removeAsking = false;
+async function confirmRemoveClouds() {
+  const n = potreeViewer.scene.pointclouds.length;
+  if (!n || removeAsking) return false;
+  removeAsking = true;
+  try {
+    const title = n === 1 ? 'Remove the point cloud?' : `Remove all ${n} point clouds?`;
+    const text = 'Key 0 takes every loaded point cloud off the map. You can load them again from the LiDAR panel.';
+    const dlg = window._pjApi && window._pjApi.dialog;
+    if (dlg) {
+      const r = await dlg({ title, text, buttons: [{ label: 'Cancel', value: null }, { label: 'Remove', value: 'ok', primary: true }] });
+      return !!(r && r.button === 'ok');
+    }
+    return window.confirm(title + '\n' + text);
+  } finally { removeAsking = false; }
+}
 
 document.addEventListener(
 "keydown",
@@ -528,6 +545,8 @@ function (e) {
         });
         console.log(cesiumViewer.entities);
       }
+    }else if (flagName == "removePC"){ // 0: asks first; on yes the tick removes every point cloud, as before
+      confirmRemoveClouds().then(yes => { if (yes) flags.removePC = true; });
     }else{
       flags[flagName] = true;
     }
