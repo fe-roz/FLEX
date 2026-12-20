@@ -50,7 +50,7 @@ export const CLASS_LIST = [
 
 // Keys 1-5: 1 other and unclassified, 2 ground, 3 vegetation (and buildings), 4 low noise, 5 all.
 export const KEY_CLASS_GROUPS = {
-  1: [0, 1, 8, 9, 12, OTHER_CLASS],
+  1: [0, 1, 8, 9, 12, 17, OTHER_CLASS],          // 17 Bridge: before Dec 2026 it fell under DEFAULT, which key 1 hid
   2: [2],
   3: [3, 4, 5, 6],
   4: [7],

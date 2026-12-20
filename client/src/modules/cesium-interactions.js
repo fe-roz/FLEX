@@ -449,7 +449,7 @@ function (e) {
       if (pco && pco.toggleGroup) flags[flagName] = pco.toggleGroup(key);
       else {                                    // the look controls are not loaded: the classes directly, as before
         flags[flagName] = !flags[flagName];
-        const codes = { 1: [0, 1, 8, 9, 12, "DEFAULT"], 2: [2], 3: [3, 4, 5, 6], 4: [7], 5: [0, 1, 8, 9, 12, "DEFAULT", 2, 3, 4, 5, 6, 7] }[key];
+        const codes = { 1: [0, 1, 8, 9, 12, 17, "DEFAULT"], 2: [2], 3: [3, 4, 5, 6], 4: [7], 5: [0, 1, 8, 9, 12, 17, "DEFAULT", 2, 3, 4, 5, 6, 7] }[key];
         codes.forEach(c => potreeViewer.setClassificationVisibility(c, flags[flagName]));
       }
     }else if (flagName == "pointS"){ // add entity point where camera is currently located

@@ -137,7 +137,7 @@ const near = (a, b, t = 1e-9) => Math.abs(a - b) <= t;
   ok('keys: 2 hides ground, again shows it', J(T([], 2)) === '[2]' && J(T([2], 2)) === '[]');
   ok('keys: 3 hides vegetation and buildings, keeps others', J(T([7], 3)) === '[3,4,5,6,7]');
   ok('keys: 3 with one vegetation class already hidden hides the rest', J(T([4], 3)) === '[3,4,5,6]');
-  ok('keys: 1 covers other, unclassified and any other class', J(T([], 1)) === J([O.OTHER_CLASS, 0, 1, 8, 9, 12]));
+  ok('keys: 1 covers other, unclassified, bridge and any other class', J(T([], 1)) === J([O.OTHER_CLASS, 0, 1, 8, 9, 12, 17]));
   ok('keys: 4 is low noise only (high noise has its own switch)', J(T([], 4)) === '[7]');
   const all = T([], 5);
   ok('keys: 5 hides every switch, again shows all', all.length === O.CLASS_LIST.length && J(T(all, 5)) === '[]');
