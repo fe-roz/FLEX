@@ -55,14 +55,15 @@ const H = '0'.repeat(63);
   ok('page: relative links, each part encoded', page.includes('href="Sketches/Sample%20Pit/A%20plan%20%231.pdf"') && page.includes('href="Media/entrance.jpg"'));
   ok('page: nothing from elsewhere (no http, no src=)', !/https?:\/\//.test(page) && !/\ssrc=/.test(page));
   ok('page: a search box', page.includes('id="q"'));
-  const page2 = PIX.html(M, '2026-03-04T05:06:07Z', { at: '2026-03-05T10:20:30Z', by: 'test-pc' });
-  ok('page: last updated, date and computer, and the last change', page2.includes('Last updated 2026-03-05 10:20 UTC by FLEX on test-pc') && page2.includes('last change in the project 2026-03-04'));
+  const page2 = PIX.html(M, '2026-03-04T05:06:07Z', { at: '2026-03-05T10:20:30Z', by: 'Tester' });
+  ok('page: last updated, date and the FLEX name, and the last change', page2.includes('Last updated 2026-03-05 10:20 UTC by FLEX for Tester') && page2.includes('last change in the project 2026-03-04'));
   ok('page: "1 file", "1 open lead"', page.includes('1 open lead · 2 files') && page.includes('0 open leads · 1 file<'), page.match(/class="cc">[^<]*/g));
 
   // Written into the folder by the server, a moment after a change; the same content is not written again
   const r1 = lib.writeIndex('px1');
   const f = path.join(pd, 'Project index.html');
-  ok('writeIndex: at the top of the project, with this computer\'s name', r1 && r1.path === f && fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('Sample Pit') && fs.readFileSync(f, 'utf8').includes('by FLEX on ' + os.hostname()));
+  ok('writeIndex: at the top of the project, with the FLEX name of who changed it here', r1 && r1.path === f && fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('Sample Pit') && fs.readFileSync(f, 'utf8').includes('by FLEX for ' + w.who));
+  ok('writeIndex: the computer\'s own name is not in the shared page', !fs.readFileSync(f, 'utf8').includes(os.hostname()));
   ok('writeIndex: unchanged → not written again', lib.writeIndex('px1').same === true);
   add('lead.set', { lead: 'L5', target: 'station:c2:X1', fields: { status: 'open', desc: 'New one' } });
   await new Promise(r => setTimeout(r, 1800));

@@ -58,7 +58,7 @@ function model(FL, P, D) {
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
 /**
- * The page. last: the newest change's time. updated: { at (ISO time), by (computer) } — when and where it was written,
+ * The page. last: the newest change's time. updated: { at (ISO time), by (the FLEX name of who last changed something on that computer) } — when and for whom it was written,
  * shown at the top (the page is written by the computer that made the change, while FLEX has the project open).
  */
 function html(M, last, updated) {
@@ -113,7 +113,7 @@ details > summary { cursor: pointer; } .none { color: var(--muted); font-size: 1
 </style></head><body>
 <h1>${escH(M.name || 'Project')}</h1>
 ${M.desc ? `<p>${escH(M.desc)}</p>` : ''}
-${updated ? `<p class="upd">Last updated ${escH(String(updated.at).slice(0, 16).replace('T', ' '))} UTC by FLEX on ${escH(updated.by || 'a computer')}${last ? ' · last change in the project ' + escH(String(last).slice(0, 10)) : ''}</p>` : ''}
+${updated ? `<p class="upd">Last updated ${escH(String(updated.at).slice(0, 16).replace('T', ' '))} UTC by FLEX${updated.by ? ' for ' + escH(updated.by) : ''}${last ? ' · last change in the project ' + escH(String(last).slice(0, 10)) : ''}</p>` : ''}
 <p class="note">Made by FLEX and rewritten when the project changes on a computer that has it open in FLEX. Change things in FLEX, not here. Links open files in this folder; they work from a synced copy of the folder (Google Drive for desktop, Dropbox …), not on the Drive website.</p>
 <input id="q" type="search" placeholder="Search caves, files and leads" autocomplete="off">
 <h2>Caves (${M.caves.length})</h2>

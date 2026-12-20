@@ -728,7 +728,10 @@ function writeIndex(pid) {
   // without that line rides in the page.
   const key = sha256(Buffer.from(PIX.html(M, last, null))).slice(0, 16);
   try { if (fs.readFileSync(f, 'utf8').includes(`<meta name="flex-index" content="${key}">`)) return { path: f, same: true, inventory: inv }; } catch (_) {}
-  const text = PIX.html(M, last, { at: new Date().toISOString(), by: os.hostname() }).replace('<meta name="generator" content="FLEX">', `<meta name="generator" content="FLEX">\n<meta name="flex-index" content="${key}">`);
+  // "by": the FLEX name of whoever last made a change on this computer (as in the "added 1 change" note), never the
+  // computer's own name: hostnames often hold a person's name, and this page sits in the shared folder.
+  const me = device(), mine = es.concat(entriesOf('docs')).filter(e => e.dev === me && e.who).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+  const text = PIX.html(M, last, { at: new Date().toISOString(), by: mine.length ? String(mine[mine.length - 1].who).slice(0, 40) : '' }).replace('<meta name="generator" content="FLEX">', `<meta name="generator" content="FLEX">\n<meta name="flex-index" content="${key}">`);
   fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
   return { path: f, same: false, inventory: inv };
 }
