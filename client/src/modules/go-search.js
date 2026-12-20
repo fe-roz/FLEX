@@ -7,14 +7,18 @@
 //               stay on the keyboard.
 //   Project   — caves, stations of the loaded caves, leads, surface features and documents of the open project.
 //               Picking one flies there and opens its card (or the document).
-//   Map       — typed coordinates (lat, long in decimal degrees, or UTM "14T 500000 5000000") and Cesium's
-//               place search, the same as the search box at the top right. Picking one drops a search pin there
-//               and flies in, as that box does (search-pins.js).
+//   Map       — typed coordinates (lat, long in decimal degrees, or UTM "14T 500000 5000000"), read here on
+//               this computer, and a row "Search places online for …". Nothing typed in G leaves this computer
+//               while you type (a cave name typed to find it must never reach an online service): Cesium's place
+//               search (the same as the box at the top right) runs only when you pick that row, by Enter in the
+//               Map column or a click. Picking a place or coordinates drops a search pin there and flies in, as
+//               that box does (search-pins.js).
 // Every result says what it is (Panel, Button, Key, Cave, Lead, Place …). ↑ ↓ move, Tab / Shift+Tab change
-// column, Enter picks, Esc closes. With nothing typed, Functions lists the panels (a way to browse) and
+// column, Enter picks, Esc closes. The online row is never selected for you (not by typing, not by Tab): it
+// takes ↓ in the Map column, then Enter, or a click. With nothing typed, Functions lists the panels (a way to browse) and
 // Project lists the caves.
 //
-// Pure exports (node-testable): PANELS, KEYS, normalize, scoreText, searchItems, parseCoordinates, sectionPath.
+// Pure exports (node-testable): PANELS, KEYS, normalize, scoreText, searchItems, parseCoordinates, mapRows, sectionPath.
 // Setup: setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) -> { open, close, isOpen }
 
 import { utmToLatLon } from './compass-plt.js';
@@ -125,6 +129,16 @@ export function parseCoordinates(q) {
   return null;
 }
 
+/** The Map column while typing: typed coordinates, else (3 letters or more) the row that searches places online
+ *  when picked. Never a place result: those come only from that row (nothing typed is sent while typing). */
+export function mapRows(q) {
+  const c = parseCoordinates(q);
+  if (c) return [{ type: 'Coordinates', label: c.label, sub: 'drop a pin and fly there', lat: c.lat, lon: c.lon }];
+  const t = String(q || '').trim();
+  if (normalize(t).length < 3) return [];
+  return [{ type: 'Online', online: true, label: 'Search places online for “' + (t.length > 40 ? t.slice(0, 40) + '…' : t) + '”', sub: 'sends these words to Cesium ion’s place search', query: t }];
+}
+
 /** "Panel › Section" for a found control. */
 export const sectionPath = (panel, section) => [panel, section].filter(Boolean).join(' › ');
 
@@ -132,7 +146,7 @@ export const sectionPath = (panel, section) => [panel, section].filter(Boolean).
 export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   const doc = document, w = window;
   const $ = id => doc.getElementById(id);
-  let root = null, input = null, cols = null, lists = [[], [], []], at = [0, -1, -1], col = 0, seq = 0, geoTimer = null;
+  let root = null, input = null, cols = null, lists = [[], [], []], at = [0, -1, -1], col = 0, seq = 0;
 
   // Functions: the panels, every section header and button found in them now, and the keys.
   const clean = t => String(t || '').replace(/\s+/g, ' ').replace(/^[▸▾►▼\s]+/, '').trim();
@@ -265,9 +279,19 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   }
 
   // Map: typed coordinates now, places after a pause in typing.
-  function coordItems(q) {
-    const c = parseCoordinates(q);
-    return c ? [{ type: 'Coordinates', label: c.label, sub: 'drop a pin and fly there', run: () => pinAt(c.label, Cesium.Cartographic.fromDegrees(c.lon, c.lat)) }] : [];
+  function mapItems(q) {
+    return mapRows(q).map(r => r.online ? Object.assign(r, { run: () => searchOnline(r.query) })
+      : Object.assign(r, { run: () => pinAt(r.label, Cesium.Cartographic.fromDegrees(r.lon, r.lat)) }));
+  }
+  // Only from the "Search places online" row: the one place where G sends anything out.
+  async function searchOnline(q) {
+    const my = ++seq;
+    lists[2] = []; at[2] = -1; col = 2;
+    paint(2, q, true);
+    const got = await placeItems(q);
+    if (my !== seq || !isOpen()) return;
+    lists[2] = got; at[2] = got.length ? 0 : -1;
+    paint(2, q, false);
   }
   function geocoders() {
     const gvm = cesiumViewer && cesiumViewer.geocoder && cesiumViewer.geocoder.viewModel;
@@ -314,6 +338,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
     #go-search .go-t { font-size: 10px; color: #12161a; background: rgba(255,255,255,.55); border-radius: 3px; padding: 0 5px; flex: none; }
     #go-search .go-t.k-Panel, #go-search .go-t.k-Section, #go-search .go-t.k-Button, #go-search .go-t.k-Key { background: #8ab4ec; }
     #go-search .go-t.k-Place, #go-search .go-t.k-Coordinates { background: #6fd39a; }
+    #go-search .go-t.k-Online { background: #f2994e; }
     #go-search .go-t.k-Cave, #go-search .go-t.k-Station, #go-search .go-t.k-Lead, #go-search .go-t.k-Point, #go-search .go-t.k-Line, #go-search .go-t.k-Area, #go-search .go-t.k-Document { background: #f2c24e; }
     #go-search .go-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #go-search .go-s { font-size: 11px; color: rgba(255,255,255,.5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,13 +361,13 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   function emptyText(i, q) {
     if (i === 0) return 'No function by that name.';
     if (i === 1) return w._pj && w._pj.pid ? 'Nothing in the project matches.' : 'Open a project to search its caves, leads, points and documents.';
-    return q ? 'Looking for places…' : 'Type a place name, or lat, long, or UTM (14T 500000 5000000).';
+    return q ? 'Searching places online…' : 'Type lat, long or UTM (14T 500000 5000000), or a place name, then pick “Search places online”.';
   }
   function paint(i, q, pending) {
     const list = cols[i].querySelector('.go-list'), items = lists[i];
     list.innerHTML = '';
     cols[i].querySelector('.go-n').textContent = items.length ? String(items.length) : '';
-    if (!items.length) { const e = doc.createElement('div'); e.className = 'go-empty'; e.textContent = i === 2 && q && !pending ? 'No place found.' : emptyText(i, q); list.appendChild(e); }
+    if (!items.length) { const e = doc.createElement('div'); e.className = 'go-empty'; e.textContent = i === 2 && q && !pending ? (normalize(q).length < 3 ? emptyText(2, '') : 'No place found.') : emptyText(i, q); list.appendChild(e); }
     items.forEach((it, j) => {
       const b = doc.createElement('button'); b.type = 'button'; b.className = 'go-i' + (it.off ? ' off' : ''); b.setAttribute('role', 'option');
       b.innerHTML = '<span class="go-top"><span class="go-t"></span><span class="go-l"></span></span><span class="go-s"></span>';
@@ -366,31 +391,25 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   }
   let fnCache = null, pjCache = null;
   function refresh() {
-    const q = input.value, my = ++seq;
+    const q = input.value; seq++;                       // typing on cancels an online search still on its way
     const fns = fnCache || (fnCache = functionItems());
     const pjs = pjCache || (pjCache = projectItems());
     lists[0] = normalize(q) ? searchItems(fns, q, 40) : fns.filter(f => f.type === 'Panel');
     lists[1] = normalize(q) ? searchItems(pjs, q, 40) : pjs.filter(f => f.type === 'Cave').slice(0, 40);
-    lists[2] = coordItems(q);
-    at = lists.map(l => (l.length ? 0 : -1));
-    col = lists[col].length ? col : Math.max(0, lists.findIndex(l => l.length));
-    [0, 1].forEach(i => paint(i, q));
-    clearTimeout(geoTimer);
-    const askPlaces = normalize(q).length >= 3 && !lists[2].length;
-    paint(2, askPlaces ? q : '', true);
-    if (askPlaces) geoTimer = setTimeout(async () => {
-      const got = await placeItems(q);
-      if (my !== seq || !isOpen()) return;
-      lists[2] = got; at[2] = got.length ? 0 : -1;
-      if (!lists[col].length && got.length) col = 2;
-      paint(2, q, false);
-    }, 350);
+    lists[2] = mapItems(q);
+    at = lists.map(l => (l.length && !l[0].online ? 0 : -1));   // the online row is never chosen for you: ↓ or a click
+    // Stay in the column you are in. Otherwise the first column with results, but never the online row
+    // alone: Enter must not send what you typed out unless you went to the Map column yourself.
+    const local = i => lists[i].some(it => !it.online);
+    if (!lists[col].length || (col !== 2 && !local(col))) { const n = [0, 1, 2].find(local); col = n === undefined ? 0 : n; }
+    [0, 1, 2].forEach(i => paint(i, q, false));
   }
   function onKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key === 'Tab') {
       e.preventDefault();
-      for (let k = 1; k <= 3; k++) { const n = (col + (e.shiftKey ? 3 - k : k)) % 3; if (lists[n].length) { col = n; break; } }
+      col = (col + (e.shiftKey ? 2 : 1)) % 3;            // every column, empty ones too: Tab, Enter never reaches the online row
+      if (lists[col].length && lists[col][0].online) at[col] = -1;
       mark(); return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -403,6 +422,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   function pick(i, j) {
     const it = lists[i][j]; if (!it) return;
     if (it.off) { toast('Open a project first'); return; }
+    if (it.online) { col = 2; it.run(); return; }        // stays open: the places replace the row
     close();
     try { it.run(); } catch (e) { console.warn('[G] could not go there', e); toast('Could not go there'); }
   }
@@ -415,7 +435,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
     refresh();
     input.focus();
   }
-  function close() { if (!root) return; root.classList.remove('open'); clearTimeout(geoTimer); seq++; if (doc.activeElement === input) input.blur(); }
+  function close() { if (!root) return; root.classList.remove('open'); seq++; if (doc.activeElement === input) input.blur(); }
 
   // G on the map (not while typing, not with a dialog or menu on top, no modifier keys).
   doc.addEventListener('keydown', e => {

@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;background:#1c241f;height:100vh;position:relative;overflow:hidden"><div id="host" style="position:absolute;inset:0"></div>
+<script type="module">
+const html = await (await fetch('/index.html')).text();
+const d = new DOMParser().parseFromString(html, 'text/html');
+d.querySelectorAll('head style').forEach(st => document.head.appendChild(document.importNode(st, true)));
+const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/ui_kit.css'; document.head.appendChild(css);
+const host = document.getElementById('host');
+['flex-rail', 'flex-dock', 'toolbar'].forEach(id => { const n = d.getElementById(id); n.querySelectorAll('script').forEach(s => s.remove()); host.appendChild(document.importNode(n, true)); });
+// a fake project and project API
+window._pj = { pid: null, projects: [] };
+window._pjApi = { render() {}, toast: t => (window.toasts = (window.toasts || [])).push(t), FL: { reviewQueue: () => [1, 2] } };
+const run = async src => { const t = await (await fetch(src)).text(); (0, eval)(t); };
+await run('/client/src/page/page-glue.js');
+document.dispatchEvent(new Event('DOMContentLoaded'));
+await run('/client/src/modules/flex-rail.js');
+window.ready = true;
+</script></body></html>

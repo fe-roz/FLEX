@@ -1,0 +1,61 @@
+// Browser check of the menu shell (the 7-icon strip and its tabs: flex-rail.js, page-glue.js) against the real panels of index.html,
+// with a made-up project and stand-ins for Cesium / the project API. Not part of tools/test_*.js: it needs Playwright
+// and Chromium (npm i playwright; the cloud and LidarDungeon have them).
+//
+//   node tools/browser_menu/check_strip.js
+const { chromium } = require('playwright'); const http = require('http'); const fs = require('fs'); const path = require('path');
+const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8732;
+const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); const f = p === '/strip.html' ? path.join(__dirname, 'strip.html') : path.join(ROOT, p);
+  fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html' }); r.end(b); }); }).listen(PORT);
+let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL', l, i === undefined ? '' : JSON.stringify(i)); } };
+(async () => {
+  const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+  await pg.goto('http://localhost:' + PORT + '/strip.html'); await pg.waitForFunction(() => window.ready, null, { timeout: 15000 });
+  const S = () => pg.evaluate(() => ({
+    shown: [...document.querySelectorAll('#toolbar > .collapse.show')].map(x => x.id),
+    icons: [...document.querySelectorAll('#flex-rail button:not([hidden])')].filter(x => x.offsetParent).map(x => x.textContent.trim()),
+    on: [...document.querySelectorAll('#flex-rail button.on:not([hidden])')].map(x => x.textContent.trim()),
+    tabs: [...document.querySelectorAll('#toolbar > .collapse.show > .rail-tabs .rail-tab')].map(t => t.textContent + (t.classList.contains('on') ? '*' : '') + (t.disabled ? '(off)' : '')) }));
+  let s = await S();
+  ok('7 icons + dock', s.icons.join('|') === 'Project|Map|LiDAR|Surface|Caves|Leads|Process|Speed|Settings|Help', s.icons);
+  await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
+  ok('Map opens Layers', s.shown.join() === 'mapLayersCollapsible' && s.on.join() === 'Map', s);
+  ok('Map tabs', s.tabs.join() === 'Layers*,Terrain', s.tabs);
+  await pg.click('#mapLayersCollapsible .rail-tab[data-tab="#terrainCollapsible"]'); await pg.waitForTimeout(50); s = await S();
+  ok('Terrain tab', s.shown.join() === 'terrainCollapsible' && s.on.join() === 'Map' && s.tabs.join() === 'Layers,Terrain*', s);
+    await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
+  ok('icon closes a later tab', s.shown.length === 0 && s.on.length === 0, s);
+  await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
+  ok('icon opens the first tab', s.shown.join() === 'mapLayersCollapsible', s);
+  await pg.click('#mapLayersCollapsible .rail-tab[data-tab="#terrainCollapsible"]'); await pg.waitForTimeout(50);
+  await pg.click('#terrainCollapsible .rail-tab[data-tab="#mapLayersCollapsible"]'); await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
+  ok('icon toggles first tab closed', s.shown.length === 0, s);
+  // project: no project open, Docs/Review greyed
+  await pg.click('#rail-pj'); await pg.waitForTimeout(50); s = await S();
+  ok('Project tabs greyed without a project', s.shown.join() === 'projectCollapsible' && s.tabs.join() === 'Project*,Docs(off),Review(off)', s);
+  // open a project
+  await pg.evaluate(() => { window._pj.pid = 'p1'; window._pj.P = { name: 'Juniper Ridge' }; document.getElementById('rail-pj-name').textContent = 'x'; });
+  await pg.waitForTimeout(3200); s = await S();
+  ok('tabs live with a project', s.tabs.join() === 'Project*,Docs,Review', s.tabs);
+  ok('review dot on Project icon and tab', await pg.evaluate(() => !document.getElementById('rail-pj-dot').hidden && !document.querySelector('#projectCollapsible .rail-tab[data-tab="#reviewCollapsible"] .rail-tab-dot').hidden));
+  await pg.click('#projectCollapsible .rail-tab[data-tab="#reviewCollapsible"]'); await pg.waitForTimeout(50); s = await S();
+  ok('Review tab', s.shown.join() === 'reviewCollapsible' && s.on.join() === 'Juniper Ridge', s);
+    // _rail.open of a member (as Project stats and G do)
+  await pg.evaluate(() => window._rail.open('#docsCollapsible')); await pg.waitForTimeout(50); s = await S();
+  ok('_rail.open a tab', s.shown.join() === 'docsCollapsible' && s.tabs.includes('Docs*'), s);
+  await pg.evaluate(() => window._rail.open('#terrainCollapsible')); await pg.waitForTimeout(50); s = await S();
+  ok('_rail.open Terrain', s.shown.join() === 'terrainCollapsible', s);
+  // 📁 on its first tab = picker, as before
+  await pg.click('#terrainCollapsible .rail-tab[data-tab="#mapLayersCollapsible"]');
+  await pg.click('#rail-pj'); await pg.waitForTimeout(50);
+  await pg.click('#rail-pj'); await pg.waitForTimeout(50);
+  ok('📁 again on Project tab = picker', await pg.evaluate(() => !!document.getElementById('rail-pick')));
+  // closing the project closes Docs/Review
+  await pg.evaluate(() => { document.getElementById('rail-pick') && document.getElementById('rail-pick').remove(); window._rail.open('#reviewCollapsible'); });
+  await pg.waitForTimeout(50);
+  await pg.evaluate(() => { window._pj.pid = null; }); await pg.waitForTimeout(3200); s = await S();
+  ok('project closed: review panel closed', !s.shown.includes('reviewCollapsible'), s);
+  ok('no page errors', errs.length === 0, errs);
+  await b.close(); srv.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+})();
