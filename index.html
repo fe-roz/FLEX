@@ -922,6 +922,11 @@
                   <div style="margin-top:4px; color:rgba(255,255,255,0.4);">Colours, type and corners only: every panel and button stays where it is.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="rail-rest-on" onchange="window._railRest &amp;&amp; window._railRest.set(this.checked)"> Fold the strip on a map click</label>
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">A click on the map closes the open panel and slides the icon strip away; move to the left edge to bring it back.</div>
+                  <div style="margin-top:8px;">On screen (the pill at the top of the map):
+                    <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="folded" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> folded</label>
+                    <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="open" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> always open</label>
+                    <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="hidden" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> hidden</label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -934,6 +939,7 @@
               };
               window._setLook(document.documentElement.dataset.look);
               try { document.getElementById('rail-rest-on').checked = localStorage.getItem('flex.rail.rest') !== '0'; } catch (e) {}
+              try { var osm = localStorage.getItem('flex.onScreen') || 'folded'; document.querySelectorAll('input[name="on-screen-mode"]').forEach(function (r) { r.checked = r.value === osm || (osm !== 'open' && osm !== 'hidden' && r.value === 'folded'); }); } catch (e) {}
             </script>
 
             <!-- Units (units.js): metric by default, imperial option; kept on this computer -->
@@ -2249,6 +2255,7 @@
 <script src="client/src/modules/map-update.js"></script>  <!-- Make an update: a phone map again as only what changed (window._mapUpdate) -->
 <script src="client/src/modules/phone-send.js"></script>  <!-- Send to phone over USB: the box under the export's download button (window._phone) -->
 <script src="client/src/modules/jobs-panel.js"></script>  <!-- the Jobs panel along the bottom of the map: running, waiting and failed jobs (window._jobs) -->
+<script src="client/src/modules/on-screen.js"></script>  <!-- the "On screen: N" pill at the top of the map: what is showing, each with × (window._onScreen) -->
 <script src="client/src/modules/surface-route.js"></script>  <!-- 🔬 Analyze → Surface route: picks, weights, Find routes (route_cost.py on the server), cards, graph, save as line, overlays (window._surfRoute) -->
 <script src="client/src/modules/veg-draw.js"></script>  <!-- vegetation shapes on the globe: crowns / shell, see-through, lit rims, follows the terrain shown (window._vegDraw) -->
 <script src="client/src/modules/veg-panel.js"></script>  <!-- 🔬 Analyze → Trees and brush: the look / sliders / switches for the area trees shown with window._vegDraw (window._vegPanel) -->
