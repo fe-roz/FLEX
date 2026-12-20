@@ -226,3 +226,34 @@ export function createPcFrame({ proj4, viewModel, meanSeaLevel, getClouds, onFra
 
   return { def: () => def, merc, added, removed, apply, applyAll, tick, fixOf, setFix, describe };
 }
+
+/** A proj4 definition for a UTM projection proj4 doesn't know by code (e.g. NAD83(HARN) / UTM, EPSG:3744),
+ *  worked out from its WKT: zone, hemisphere, datum, units. null when the WKT isn't a UTM one. */
+export function utmDefFromWkt(wkt) {
+  if (!wkt || typeof wkt !== 'string') return null;
+  const head = (wkt.match(/(?:PROJCS|PROJCRS)\["([^"]+)"/i) || [])[1] || '';
+  const m = head.match(/UTM zone (\d{1,2})\s*([NS])?/i) || wkt.match(/UTM zone (\d{1,2})\s*([NS])?/i);
+  if (!m) return null;
+  const zone = +m[1];
+  if (!(zone >= 1 && zone <= 60)) return null;
+  const south = (m[2] || 'N').toUpperCase() === 'S';
+  const nad83 = /NAD\s?83|North American Datum 1983|HARN|NSRS|CSRS/i.test(head || wkt);
+  // Units of the projected axes: the last UNIT before the AXIS / AUTHORITY of the PROJCS, else metres.
+  const proj = wkt.slice(0, (wkt.search(/VERT_?CS|VERTCRS|VERTICALCRS/i) + 1 || wkt.length + 1) - 1);
+  const units = /UNIT\["US survey foot"|UNIT\["foot_survey_us"|US_survey_foot/i.test(proj) ? 'us-ft'
+    : /UNIT\["(foot|international foot|ft)"/i.test(proj) ? 'ft' : 'm';
+  return `+proj=utm +zone=${zone}${south ? ' +south' : ''} ${nad83 ? '+ellps=GRS80 +towgs84=0,0,0,0,0,0,0' : '+datum=WGS84'} +units=${units} +no_defs`;
+}
+
+/** Before Potree reads an ept.json: if its EPSG code is unknown to proj4 but its WKT is a UTM one, define
+ *  the code, so the cloud gets its real projection instead of none (none = taken as Web Mercator). */
+export function registerEptSrs(proj4, srs) {
+  if (!proj4 || !srs || !srs.wkt) return null;
+  const code = srs.authority && srs.horizontal ? `${srs.authority}:${srs.horizontal}` : null;
+  if (code) { try { if (proj4.defs(code)) return null; } catch (_) {} }
+  try { proj4(srs.wkt); return null; } catch (_) {}            // proj4 reads the WKT itself
+  const def = utmDefFromWkt(srs.wkt);
+  if (!def) return null;
+  if (code) proj4.defs(code, def);
+  return def;
+}

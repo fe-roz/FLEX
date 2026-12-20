@@ -131,5 +131,21 @@ global.window = {};
   ok('fix remembered by link', mk().fixOf(a).u === 3);
 }
 
+{ // a UTM code proj4 doesn't know: defined from the ept.json WKT
+  const WKT = 'COMPD_CS["NAD83(HARN) / UTM zone 14N + NAVD88 height",PROJCS["NAD83(HARN) / UTM zone 14N",GEOGCS["NAD83(HARN)",DATUM["NAD83_High_Accuracy_Reference_Network",SPHEROID["GRS 1980",6378137,298.257222101]],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],UNIT["metre",1],AUTHORITY["EPSG","3744"]],VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005],UNIT["metre",1]]]';
+  ok('utm def from WKT', F.utmDefFromWkt(WKT) === '+proj=utm +zone=14 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs', F.utmDefFromWkt(WKT));
+  ok('south + feet + WGS84', F.utmDefFromWkt('PROJCS["WGS 84 / UTM zone 33S",GEOGCS["WGS 84"],UNIT["US survey foot",0.3048006096]]') === '+proj=utm +zone=33 +south +datum=WGS84 +units=us-ft +no_defs');
+  ok('not UTM: null', F.utmDefFromWkt('PROJCS["NAD83 / Some State Plane",x]') === null && F.utmDefFromWkt('') === null);
+  const p = (() => { const vm = require('vm'), fs = require('fs'), ctx = vm.createContext({});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'PotreeCopied', 'libs', 'proj4', 'proj4.js'), 'utf8'), ctx); return ctx.proj4; })();
+  let known = true; try { p('EPSG:3744'); } catch (_) { known = false; }
+  const d = F.registerEptSrs(p, { authority: 'EPSG', horizontal: '3744', wkt: WKT });
+  let works = false; try { p('EPSG:3744', 'WGS84').forward([500000, 4400000]); works = true; } catch (_) {}
+  ok('registered: EPSG:3744 now converts', !known && !!d && works, { known, d });
+  const ll = p('EPSG:3744', 'WGS84').forward([500000, 4400000]);
+  ok('zone 14 central meridian', Math.abs(ll[0] + 99) < 1e-6, ll);
+  ok('known code untouched', F.registerEptSrs(p, { authority: 'EPSG', horizontal: '3857', wkt: WKT }) === null);
+}
+
 console.log(`pointcloud-frame: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

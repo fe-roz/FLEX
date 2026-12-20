@@ -31,7 +31,7 @@ export function pcUrlKey(url) {
 
 import { setupPointcloudOptions } from "./pointcloud-options.js";
 import { classifyProjection, applyAutoUsgsRef } from "./usgs-auto.js";
-import { FIX_MODES, FIX_LABELS } from "./pointcloud-frame.js";
+import { FIX_MODES, FIX_LABELS, registerEptSrs } from "./pointcloud-frame.js";
 
 export function setupPotreePointcloud({
   THREE, Potree, proj4, potreeViewer, viewModel,
@@ -226,7 +226,11 @@ export function setupPotreePointcloud({
   if (/ept\.json/i.test(url)) {
     fetch(url)
       .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(() => _loadPC(), err => {
+      .then(j => {
+        // A UTM code proj4 doesn't know (NAD83(HARN) / UTM ...): define it from the WKT first.
+        try { const d = registerEptSrs(proj4, j && j.srs); if (d) console.log(`[pointcloud] "${_pcName}": projection from its WKT: ${d}`); } catch (_) {}
+        _loadPC();
+      }, err => {
         console.warn(`[pointcloud] couldn't load "${_pcName}" (${url}): ${err && err.message || err}`);
         if (window._pjApi && window._pjApi.toast) window._pjApi.toast(`Couldn't load the point cloud "${_pcName}" — its server didn't answer`);
       });
