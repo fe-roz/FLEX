@@ -21,9 +21,9 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('7 icons + dock', s.icons.join('|') === 'Project|Map|LiDAR|Surface|Caves|Leads|Process|Speed|Settings|Help', s.icons);
   await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
   ok('Map opens Layers', s.shown.join() === 'mapLayersCollapsible' && s.on.join() === 'Map', s);
-  ok('Map tabs', s.tabs.join() === 'Layers*,Terrain', s.tabs);
+  ok('Map tabs', s.tabs.join() === 'Layers*,Terrain,Offline', s.tabs);
   await pg.click('#mapLayersCollapsible .rail-tab[data-tab="#terrainCollapsible"]'); await pg.waitForTimeout(50); s = await S();
-  ok('Terrain tab', s.shown.join() === 'terrainCollapsible' && s.on.join() === 'Map' && s.tabs.join() === 'Layers,Terrain*', s);
+  ok('Terrain tab', s.shown.join() === 'terrainCollapsible' && s.on.join() === 'Map' && s.tabs.join() === 'Layers,Terrain*,Offline', s);
     await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
   ok('icon closes a later tab', s.shown.length === 0 && s.on.length === 0, s);
   await pg.click('#rail-map'); await pg.waitForTimeout(50); s = await S();
@@ -56,6 +56,47 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await pg.waitForTimeout(50);
   await pg.evaluate(() => { window._pj.pid = null; }); await pg.waitForTimeout(3200); s = await S();
   ok('project closed: review panel closed', !s.shown.includes('reviewCollapsible'), s);
+  // the look: Instrument (Carbide) by default, Classic with the attribute off
+  const look = () => pg.evaluate(async () => {
+    await document.fonts.ready;
+    const cs = sel => getComputedStyle(document.querySelector(sel));
+    return { rail: cs('#flex-rail').backgroundColor, font: cs('#flex-rail button small').fontFamily, mono: document.fonts.check('12px "JetBrains Mono"'),
+      bar: getComputedStyle(document.querySelector('#flex-rail button.on') || document.body, '::before').backgroundColor, radius: cs('#toolbar').borderTopLeftRadius };
+  });
+  await pg.click('#rail-map'); await pg.waitForTimeout(50);
+  let L = await look();
+  ok('Instrument: graphite strip', L.rail === 'rgb(17, 19, 23)', L);
+  ok('Instrument: JetBrains Mono, from the repo', /JetBrains Mono/.test(L.font) && L.mono, L);
+  ok('Instrument: flame bar on the open icon', L.bar === 'rgb(255, 107, 61)', L);
+  ok('Instrument: 2 px corners', L.radius === '2px', L);
+  await pg.evaluate(() => { document.documentElement.dataset.look = 'classic'; });
+  L = await look();
+  ok('Classic: the old strip and bar', L.rail === 'rgba(12, 15, 21, 0.9)' && L.bar === 'rgb(255, 154, 98)' && !/JetBrains/.test(L.font), L);
+  await pg.evaluate(() => { document.documentElement.dataset.look = 'instrument'; });
+  // Map › Offline: the offline maps section lives there now (offline-cache.js fills #offline-cache-body)
+  await pg.evaluate(() => window._rail.open('#offlineCollapsible')); await pg.waitForTimeout(50); s = await S();
+  ok('Offline tab holds Offline maps', s.shown.join() === 'offlineCollapsible' && s.tabs.join() === 'Layers,Terrain,Offline*' && s.on.join() === 'Map' &&
+    await pg.evaluate(() => !!document.querySelector('#offlineCollapsible #offline-cache-body') && document.querySelectorAll('#offline-cache-body').length === 1), s);
+  // At rest: a plain map click closes the panel and folds the strip; the left edge brings it back
+  const rest = () => pg.evaluate(() => document.body.classList.contains('rail-rest'));
+  await pg.mouse.click(800, 450); await pg.waitForTimeout(250); s = await S();
+  ok('map click closes the panel and folds the strip', s.shown.length === 0 && await rest(), s);
+  ok('…the strip is out of the way', await pg.evaluate(() => document.getElementById('flex-rail').getBoundingClientRect().right <= 0 || getComputedStyle(document.getElementById('flex-rail')).opacity === '0'));
+  await pg.mouse.move(4, 450); await pg.waitForTimeout(250);
+  ok('left edge brings it back', !(await rest()));
+  await pg.mouse.click(800, 450); await pg.waitForTimeout(100);
+  await pg.evaluate(() => window._rail.open('#caveCollapsible')); await pg.waitForTimeout(100);
+  ok('opening a panel (G, a link) brings it back', !(await rest()));
+  await pg.mouse.move(800, 300); await pg.mouse.down(); await pg.mouse.move(900, 350, { steps: 5 }); await pg.mouse.up(); await pg.waitForTimeout(100); s = await S();
+  ok('a drag on the map changes nothing', s.shown.join() === 'caveCollapsible' && !(await rest()), s);
+  await pg.evaluate(() => window._rail.open('#processCollapsible')); await pg.waitForTimeout(50);
+  await pg.mouse.click(800, 450); await pg.waitForTimeout(100); s = await S();
+  ok('Process stays open, and the strip with it', s.shown.join() === 'processCollapsible' && !(await rest()), s);
+  await pg.click('#rail-process').catch(() => pg.evaluate(() => document.getElementById('processCollapsible').classList.remove('show'))); await pg.waitForTimeout(50);
+  await pg.evaluate(() => window._railRest.set(false)); await pg.evaluate(() => window._rail.open('#caveCollapsible'));
+  await pg.mouse.click(800, 450); await pg.waitForTimeout(100); s = await S();
+  ok('setting off: the click closes the panel, the strip stays', s.shown.length === 0 && !(await rest()), s);
+  await pg.evaluate(() => window._railRest.set(true));
   ok('no page errors', errs.length === 0, errs);
   await b.close(); srv.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 })();

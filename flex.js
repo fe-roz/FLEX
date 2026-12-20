@@ -401,6 +401,7 @@ const caveDisplay = setupCaveDisplay({
 // to be function declarations; code that runs before this point, or passes them
 // into a setup call earlier in the file, still finds them).
 function setCaveSurveyVisible(...a) { return caveDisplay.setCaveSurveyVisible(...a); }
+window._setCaveSurveyVisible = setCaveSurveyVisible;   // the On screen pill's × on Caves (on-screen.js)
 function _renderCaveList(...a) { return caveDisplay.renderCaveList(...a); }
 function _buildCaveStations(...a) { return caveDisplay.buildCaveStations(...a); }
 function _caveColourChanged(...a) { return caveDisplay.caveColourChanged(...a); }
@@ -465,6 +466,7 @@ const { incidenceState, updateIncidenceLines } = setupPointcloudIncidence({ THRE
 // Moved to client/src/modules/measure-mode.js (depth / distance measurement, V) and
 // html-labels.js (screen-space label overlay); loop() calls the two update functions.
 const { toggleMeasureMode, updateMeasureDisplay } = setupMeasureMode({ Cesium, cesiumViewer, ic: _ic });
+window._toggleMeasure = () => toggleMeasureMode();   // the ring menu's Depth (context-menu.js); the same as V
 const { updateHtmlLabels } = setupHtmlLabels({ Cesium, cesiumViewer, notifyPoiVisibilityChanged });
 // Moved to client/src/modules/render-loop.js: the per-frame loop (Cesium render, Cesium -> Potree camera sync,
 // Potree update + render, incidence / compass / labels / measure updates).

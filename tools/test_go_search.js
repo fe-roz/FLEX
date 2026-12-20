@@ -49,7 +49,7 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   ok('utm easting range', G.parseCoordinates('11 950000 4000000') === null);
 }
 { // the lists
-  ok('13 panels incl. dock', G.PANELS.length === 13 && G.PANELS.filter(p => p.dock).length === 3);
+  ok('14 panels incl. dock (Offline maps under Map)', G.PANELS.length === 14 && G.PANELS.filter(p => p.dock).length === 3);
   ok('panels have selectors', G.PANELS.every(p => /^#[\w-]+$/.test(p.sel) && p.name));
   ok('keys listed once', new Set(G.KEYS.map(k => k.key)).size === G.KEYS.length);
   const kz = G.KEYS.find(k => k.key === 'Z');
