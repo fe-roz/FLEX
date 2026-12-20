@@ -58,7 +58,7 @@ const FILES = {
 const IMPORT_MAX = 2048 * 1048576;    // an area package (zip) for POST /api/areas/import
 const MIME = { '.png': 'image/png', '.json': 'application/json', '.geojson': 'application/json', '.tif': 'image/tiff', '.kml': 'application/vnd.google-earth.kml+xml', '.csv': 'text/csv; charset=utf-8' };
 
-module.exports = function areasApi({ python, groundScript, vegScript, lidarScript, prospectScript, mapsScript, ridgeScript, ridgeAreaScript, root, terrainGen, pollMs, fetchTimeoutMs }) {
+module.exports = function areasApi({ python, groundScript, vegScript, lidarScript, prospectScript, mapsScript, ridgeScript, ridgeAreaScript, root, terrainGen, pollMs, fetchTimeoutMs, localCloudsOnWorker }) {
   const jobs = {};
   const tiles = require('./area_tiles.js')({ root });     // the area's maps as coloured tiles (GET tiles/…, maps/…)
   const eptCache = new Map();
@@ -758,6 +758,53 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
     return out;
   }
 
-  return { jobs, pctOf, handle, check, LIMITS, reuse };
+  // ── As a worker job (worker.js): "Run on: server" ────────────────────────
+  // params: what Process area sends to POST /api/areas/run (id, ring, feature, name, project, lidar, tools, options).
+  // The area is made here under the asker's id when this computer does not have it; the run is the same as a local
+  // one; the finished area goes into the project as one area package (tools/area_pack.js), FLEX/Areas/<id>.zip,
+  // which the asker's FLEX imports (collectPack). The point cache and logs stay on the worker.
+  async function workerJob(params, ctx) {
+    const o = Object.assign({}, params || {});
+    // A point cloud served by the asker's own FLEX (localhost) cannot be read here, and its address should not
+    // travel into the project's area package: say so instead of failing three times.
+    const local = (Array.isArray(o.lidar) ? o.lidar : []).find(u => { try { return /^(localhost|127\.|0\.0\.0\.0$|\[::1\]$)/i.test(new URL(String(u)).hostname); } catch (_) { return false; } });
+    if (local && !localCloudsOnWorker) throw Object.assign(new Error('This point cloud is on the computer that asked (a local copy); run it there, or use the cloud online.'), { final: true });
+    if (o.id != null && o.id !== '' && !readArea(o.id)) {
+      if (!ID_RE.test(String(o.id))) throw new Error('bad area id');
+      const r = cleanRing(o.ring); if (r.error) throw new Error(r.error);
+      const project = cleanProject(o.project); if (project === null) throw new Error('bad project id');
+      const now = new Date().toISOString(), a = { id: String(o.id), created: now, name: cleanName(o.name, 'Area'), ring: r.ring, km2: r.km2, project, lidar: [], results: {} };
+      if (o.feature && ID_RE.test(String(o.feature))) a.feature = String(o.feature);
+      writeArea(a);
+    }
+    const started = await run(o);
+    if (!started || !started.ok) throw new Error((started && started.error) || 'The run did not start.');
+    const job = jobs[started.runId];
+    const onAbort = () => { job.cancelled = true; try { if (job.proc) job.proc.kill(); } catch (_) {} };
+    ctx.signal.addEventListener('abort', onAbort);
+    let seen = 0;
+    while (job.status === 'running') {
+      await new Promise(r => setTimeout(r, pollMs || 1000));
+      job.progress.slice(seen).forEach(l => ctx.log(l)); seen = job.progress.length;
+      ctx.progress(pctOf(job) * 0.95, job.progress[job.progress.length - 1] || '');
+    }
+    ctx.signal.removeEventListener('abort', onAbort);
+    job.progress.slice(seen).forEach(l => ctx.log(l));
+    if (job.status !== 'done') throw new Error(job.error || 'The run failed.');
+    ctx.progress(97, 'Putting the results into the project');
+    const P = await require('./tools/area_pack.js').pack(areaDir(started.areaId), FILES, { from: ctx.from || '' });
+    const rel = 'FLEX/Areas/' + started.areaId + '.zip', out = path.join(ctx.projectDir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out + '.part', P.buffer); fs.renameSync(out + '.part', out);
+    const made = (o.tools || []).map(t => LABEL[t] || t).join(', ');
+    return { results: [rel], summary: `${made} made for ${P.area.name}` + (job.notes.length ? '. ' + job.notes.join(' ') : ''), areaId: started.areaId };
+  }
+  /** On the asker's FLEX: the worker's area package from the project into this computer's areas (replacing its copy). */
+  async function collectPack(zipPath) {
+    const r = await require('./tools/area_pack.js').unpack(fs.readFileSync(zipPath), root, FILES, { overwrite: true });
+    return r;
+  }
+
+  return { jobs, pctOf, handle, check, LIMITS, reuse, workerJob, collectPack };
 };
 module.exports.FILES = FILES;

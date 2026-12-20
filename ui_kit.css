@@ -160,6 +160,25 @@ span.ui-sw.ui-sw-xs { --sw-w: 20px; --sw-h: 11px; --sw-k: 7px; }
 .jobs-panel .jp-link { font: inherit; font-size: 11px; color: rgba(255,255,255,.6); background: transparent; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .jobs-panel.idle .jp-link { text-shadow: 0 0 4px #000, 0 0 2px #000; color: rgba(255,255,255,.8); }
 .jobs-panel .jp-link:hover { color: #fff; }
+.jobs-panel .jp-foot { display: flex; gap: 12px; justify-content: flex-end; }
+.jobs-panel .jp-worker { margin-right: auto; text-decoration: none; }
+.jobs-panel .jp-worker::before { content: "● "; color: var(--ui-on); }
+.jobs-panel .jp-worker.off::before { color: var(--ui-off-hover); }
+/* Run on: this computer / server (run-on.js), and the server settings it opens */
+.ro-pick { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-text); font-size: 11px; white-space: nowrap; }
+.ro-pick select { font: inherit; color: var(--ui-text); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2); border-radius: 4px; }
+.ro-pick select option { background: #1e2024; }
+.ro-settings { position: fixed; left: 72px; bottom: 56px; z-index: 41; width: min(380px, calc(100vw - 96px)); box-sizing: border-box; font: 12px/1.4 system-ui, sans-serif;
+  color: var(--ui-text); background: rgba(30,32,36,.97); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; box-shadow: 0 2px 14px rgba(0,0,0,.5); }
+.ro-settings[hidden] { display: none; }
+.ro-settings .ro-h { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.ro-settings .ro-b { padding: 6px 10px 10px; }
+.ro-settings ul { margin: 4px 0 8px; padding-left: 18px; }
+.ro-settings .ro-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.ro-settings .ro-row input[type=text] { flex: 1; font: inherit; }
+.ro-settings .ro-dim { color: rgba(255,255,255,.6); font-size: 11px; margin: 6px 0; }
+.ro-settings .ro-btns { text-align: right; }
+.ro-settings .jp-btn { font: inherit; font-size: 11px; color: var(--ui-text); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
 .jobs-panel .jp-recent { border-top: 1px solid rgba(255,255,255,.1); max-height: 30vh; overflow-y: auto; background: rgba(30,32,36,.96); border-radius: 0 0 8px 8px; }
 .jobs-panel.idle .jp-recent { border: 1px solid rgba(255,255,255,.16); border-radius: 8px; margin-bottom: 4px; }
 .jobs-panel .jp-rrow { padding: 4px 10px; }

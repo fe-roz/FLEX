@@ -380,6 +380,12 @@
     if (tools.includes('prospect') && w._areaProspects) { body.options.prospect = Object.assign({ known: await w._areaProspects.known() }, body.options.prospect || {}); }
     if (tools.includes('bush')) body.options.bush = Object.assign(bushParams(), body.options.bush || {});
     if (tools.includes('terrain') && (S.tname || '').trim()) body.options.terrain = Object.assign({}, body.options.terrain || {}, { name: S.tname.trim().slice(0, 60) });
+    if (w._runOn && w._runOn.choice('area') === 'server') {          // Run on: server: a job in the project folder for the worker (run-on.js)
+      const r = await w._runOn.submit('area', body, 'Process: ' + name);
+      if (!r.ok) { toast('Could not send it to the server: ' + r.error); return r; }
+      toast(r.existing ? `The server already has this job for "${name}": its row is in the Jobs panel.` : `Sent "${name}" to ${r.worker || 'the server'}. It runs there; the results come back through the project folder.`);
+      return { ok: true, server: true, job: r.job };
+    }
     let j;
     try { j = await post('/api/areas/run', body); } catch (e) { j = { ok: false, error: e.message || String(e) }; }
     if (!j || !j.ok) { toast('Could not start: ' + ((j && j.error) || 'no answer')); return j || { ok: false }; }
@@ -619,6 +625,7 @@
   function paintRun() {
     const t = $('ar-runtxt'), b = $('ar-run'); if (!t || !b) return;
     const R = S.running, bar = $('ar-runbar');
+    try { if (w._runOn) w._runOn.attach($('ar-runon'), 'area', { lidar: lidar() }); } catch (_) {}     // Run on: this computer / server (run-on.js)
     if (R) { t.textContent = (R.step ? (RNAME[R.step] || R.step) + ': ' : '') + Math.round(R.pct || 0) + ' %'; b.disabled = true; b.textContent = 'Running…'; bar.style.setProperty('--ar-pct', (R.pct || 0) + '%'); bar.classList.add('running'); return; }
     bar.classList.remove('running');
     const p = plan(toolRows(S.check, { ticks: S.ticks, fix: S.fix, area: curArea() }), S.check, curArea());
@@ -693,7 +700,7 @@
       <div class="ar-list" id="ar-lidar"></div><div class="ar-dim" id="ar-cov"></div>
       <h3 class="ar-h">3 · What to make <small>tick, then Process area</small></h3>
       <div class="ar-list" id="ar-tools"></div>
-      <div class="ar-runbar" id="ar-runbar"><span class="ar-dim" id="ar-runtxt"></span><button type="button" class="ar-btn ar-go" id="ar-run">Process area</button></div>
+      <div class="ar-runbar" id="ar-runbar"><span class="ar-dim" id="ar-runtxt"></span><span id="ar-runon"></span><button type="button" class="ar-btn ar-go" id="ar-run">Process area</button></div>
       <div class="ar-last" id="ar-last" hidden></div>
       <h3 class="ar-h" id="ar-sec-made">Made · Show on map <small>what was made on this computer, a switch each</small></h3>
       <div class="ar-list" id="ar-procs"></div>
@@ -765,6 +772,16 @@
     inp.click();
   }
   doc.addEventListener('click', e => { if (e.target && e.target.id === 'ar-run') run(); });
+  // A Process area run on the server has come back (run-on.js took its area package in): list it and show it, as after a local run.
+  w.addEventListener('flex-worker-collected', async e => {
+    const d = e.detail || {}; if (d.kind !== 'area' || !d.job) return;
+    const aid = d.job.params && d.job.params.id;
+    await refresh();
+    const a = aid && areaById(aid); if (!a) return;
+    toast('From the server: ' + (d.job.summary || 'results for "' + a.name + '"'));
+    dispatch({ type: 'show', id: a.id, on: true, has: Object.keys(a.results || {}) });
+    (d.job.params.tools || []).forEach(t => { if (SHOWABLE.includes(t)) dispatch({ type: 'showResult', id: a.id, result: t, on: true }); });
+  });
 
   const css = doc.createElement('style');
   css.textContent = `
