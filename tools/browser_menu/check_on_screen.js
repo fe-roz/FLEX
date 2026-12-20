@@ -6,6 +6,8 @@ const { chromium } = require('playwright'); const http = require('http'); const 
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8735;
 const PAGE = `<!doctype html><html data-look="instrument"><head><meta charset="utf-8"><link rel="stylesheet" href="/flex_look.css"></head>
 <body style="margin:0;height:100vh;background:#223">
+<div id="flex-rail" style="position:fixed;left:0;top:0;bottom:0;width:64px"></div><div id="toolbar"><div id="flex-topbar" style="position:fixed;left:64px;top:0;width:180px;height:30px"></div><div id="coord_container" style="position:fixed;left:64px;top:34px;width:260px;height:20px"></div><div id="paneA" class="collapse" style="position:fixed;left:64px;top:0;width:320px;height:400px"></div></div>
+<style>#toolbar .collapse:not(.show){display:none}</style>
 <div id="north_compass_overlay" style="position:fixed;left:50%;margin-left:-75px;top:12px;width:150px;height:150px"></div>
 <script>
 window._renders = [];
@@ -63,6 +65,21 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
     return !(a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top) && a.right <= innerWidth && a.left >= 0; });
   await pg.click('#on-screen .os-pill');
   ok('clear of the compass (wide window)', await clear());
+  // top left, just right of the strip and the Save / Coordinates boxes; with a pane open, just right of the pane (Felipe 2026-12-20)
+  const leftOf = () => pg.evaluate(() => Math.round(document.getElementById('on-screen').getBoundingClientRect().left));
+  ok('no pane: right of the Save / Coordinates boxes, not over them', Math.abs((await leftOf()) - 337) <= 3, await leftOf());
+  await pg.evaluate(() => document.getElementById('paneA').classList.add('show')); await pg.waitForTimeout(80);
+  ok('pane open: right of the pane', (await leftOf()) === 396, await leftOf());
+  ok('pane open: still clear of the compass', await clear());
+  await pg.evaluate(() => document.getElementById('paneA').classList.remove('show')); await pg.waitForTimeout(80);
+  ok('pane closed: back beside the Save / Coordinates boxes', Math.abs((await leftOf()) - 337) <= 3, await leftOf());
+  // a narrower window: chips wrapping down never cover the Coordinates box
+  await pg.setViewportSize({ width: 900, height: 800 }); await pg.waitForTimeout(80);
+  const wasOpen = await pg.evaluate(() => { const b = document.querySelector('#on-screen .os-pill'); const o = !!b && b.getAttribute('aria-expanded') === 'true'; if (b && !o) b.click(); return o; }); await pg.waitForTimeout(80);
+  ok('900 px, chips open: clear of the Coordinates box', await pg.evaluate(() => { const a = document.getElementById('on-screen').getBoundingClientRect(), c = document.getElementById('coord_container').getBoundingClientRect(), t = document.getElementById('flex-topbar').getBoundingClientRect();
+    const hit = r => !(a.right <= r.left || a.left >= r.right || a.bottom <= r.top || a.top >= r.bottom); return !hit(c) && !hit(t); }));
+  if (!wasOpen) await pg.evaluate(() => { const b = document.querySelector('#on-screen .os-pill'); if (b && b.getAttribute('aria-expanded') === 'true') b.click(); });
+  await pg.setViewportSize({ width: 1440, height: 900 }); await pg.waitForTimeout(80);
   for (const w of [1024, 700, 480]) { await pg.setViewportSize({ width: w, height: 800 }); await pg.waitForTimeout(80); ok('clear of the compass at ' + w + ' px', await clear()); }
   await pg.setViewportSize({ width: 1440, height: 900 });
   // the base map by its kind, not its place: FLEX lists OpenStreetMaps on top of the overlays (it is drawn last)
