@@ -25,6 +25,10 @@
 // cap and piled up thousands of failed builds.) A request for the same kind and settings as a job that is waiting,
 // running or done is answered by that job instead of a second run.
 //
+// Regular tasks (periodic: { [name]: { label, everyMs, run(pid, projectDir) → { ok?, note? } } }) run by themselves for each
+// project served, once switched on in worker.json (tasks: { [name]: true }): the hourly CalTopo backup. When each last ran
+// stays in user_files/worker-periodic.json; the heartbeat shows it. A failed run is tried again after 15 minutes.
+//
 // The job kinds are handlers given by server.js: { [kind]: { label, run(ctx) → { results?: [paths in the project], summary? } } }
 // with ctx = { params, projectDir, jobId, progress(pct, message), signal (AbortSignal), log(line) }.
 'use strict';
@@ -91,23 +95,27 @@ function jobView(dir, id, nowMs) {
   };
 }
 
-module.exports = function makeWorker({ library, userFiles, handlers = {}, collectors = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
+module.exports = function makeWorker({ library, userFiles, handlers = {}, collectors = {}, periodic = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
   settleMs = CLAIM_SETTLE_MS, backoffMs = BACKOFF_MS, log = () => {} }) {
   const CONFIG = path.join(userFiles, 'worker.json');
   const COLLECTED = path.join(userFiles, 'worker-collected.json');     // jobs whose results this computer has taken in
+  const PERIODIC = path.join(userFiles, 'worker-periodic.json');       // when each regular task last ran, per project
+  const RETRY_TASK_MS = 15 * 60e3;
   const me = () => library.device();
   let timer = null, running = false, beatAt = 0, busy = null, ticking = false;     // busy: { pid, id, kind, label, pct, message, started, abort }
 
   // ── This computer's own settings (never shared) ──────────────────────────────
   function config() {
     const c = readJson(CONFIG) || {};
-    return { enabled: !!c.enabled, name: cleanName(c.name), projects: Array.isArray(c.projects) ? c.projects.filter(p => DEV_RE.test(p)) : [] };
+    const tasks = {}; Object.keys(periodic).forEach(k => { tasks[k] = !!(c.tasks && c.tasks[k]); });          // regular tasks: off until switched on
+    return { enabled: !!c.enabled, name: cleanName(c.name), projects: Array.isArray(c.projects) ? c.projects.filter(p => DEV_RE.test(p)) : [], tasks };
   }
   function setConfig(o) {
     const c = config();
     if ('enabled' in o) c.enabled = !!o.enabled;
     if ('name' in o) c.name = cleanName(o.name);
     if ('projects' in o) c.projects = (Array.isArray(o.projects) ? o.projects : []).filter(p => DEV_RE.test(p)).slice(0, 200);
+    if (o.tasks && typeof o.tasks === 'object') Object.keys(periodic).forEach(k => { if (k in o.tasks) c.tasks[k] = !!o.tasks[k]; });
     fs.mkdirSync(userFiles, { recursive: true });
     writeJson(CONFIG, c);
     if (c.enabled) start(); else stop();
@@ -131,7 +139,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     for (const n of names) {
       const m = /^([A-Za-z0-9_-]{1,40})\.json$/.exec(n); if (!m) continue;
       const b = readJson(path.join(workersDir(d), n)); if (!b || b.dev !== m[1] || !Number.isFinite(b.at)) continue;
-      out.push({ dev: b.dev, name: cleanName(b.name) || 'A FLEX worker', at: b.at, online: b.state !== 'off' && t - b.at < Math.max(ONLINE_MS, 3 * (b.every || 60) * 1000),
+      out.push({ tasks: b.tasks && typeof b.tasks === 'object' ? b.tasks : {}, dev: b.dev, name: cleanName(b.name) || 'A FLEX worker', at: b.at, online: b.state !== 'off' && t - b.at < Math.max(ONLINE_MS, 3 * (b.every || 60) * 1000),
         kinds: Array.isArray(b.kinds) ? b.kinds.filter(k => KIND_RE.test(k)) : [], job: b.job || null, queued: b.queued || 0, me: b.dev === me() });
     }
     return out.sort((a, b) => b.at - a.at);
@@ -203,8 +211,10 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     for (const { pid, dir } of served()) {
       const queued = listJobs(dir).filter(j => handlers[j.kind] && ['waiting', 'claimed', 'retrying'].includes(j.status)).length;
       const job = busy && busy.pid === pid ? { id: busy.id, kind: busy.kind, label: busy.label, pct: busy.pct, message: busy.message, started: busy.started, eta: etaOf(busy) } : null;
+      const ran = readJson(PERIODIC) || {}, tasks = {};
+      Object.keys(periodic).filter(k => c.tasks[k]).forEach(k => { const r = ran[k + '|' + pid] || {}; tasks[k] = { label: periodic[k].label || k, every: Math.round(periodic[k].everyMs / 1000), at: r.at || null, ok: r.ok !== false, note: r.note || '' }; });
       writeJson(path.join(workersDir(dir), me() + '.json'), { v: VERSION, dev: me(), name: c.name, at: t, every: Math.round(beatMs / 1000), state: c.enabled ? 'on' : 'off',
-        kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued });
+        kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued, tasks });
     }
   }
   function etaOf(b) {
@@ -229,11 +239,32 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
       message: `Try ${attempts} of ${MAX_ATTEMPTS} failed; trying again later.` }));
   }
 
+  /** Regular tasks (the hourly CalTopo backup …): each switched-on task, for each project served, when it is due. */
+  let tasking = false;
+  async function runTasks() {
+    if (tasking) return; tasking = true;
+    try {
+      const c = config();
+      for (const k of Object.keys(periodic).filter(x => c.tasks[x]))
+        for (const { pid, dir } of served()) {
+          const ran = readJson(PERIODIC) || {}, r = ran[k + '|' + pid] || {}, t = now();
+          if (r.at && t - r.at < (r.ok === false ? Math.min(RETRY_TASK_MS, periodic[k].everyMs) : periodic[k].everyMs)) continue;
+          let res;
+          try { const o = (await periodic[k].run(pid, dir)) || {}; res = { at: now(), ok: o.ok !== false, note: String(o.note || '').slice(0, 300) }; }
+          catch (e) { res = { at: now(), ok: false, note: String(e && e.message || e).slice(0, 300) }; }
+          const all = readJson(PERIODIC) || {}; all[k + '|' + pid] = res;
+          fs.mkdirSync(userFiles, { recursive: true }); writeJson(PERIODIC, all);
+          log(`[worker] ${periodic[k].label || k}: ${res.ok ? 'ok' : 'failed'}${res.note ? ' (' + res.note + ')' : ''}`);
+        }
+    } finally { tasking = false; }
+  }
+
   /** Pick the next job this worker can run: claim it, wait for other claims to sync, then run it. */
   async function tick() {
     if (ticking || !running) return; ticking = true;
     try {
       beat(false);
+      runTasks().catch(e => log('[worker] ' + (e && e.message || e)));      // beside the jobs, not after them: a long job doesn't hold the backup
       if (busy) {                                                           // asked to stop it?
         const bd = served().find(p => p.pid === busy.pid);
         if (bd && fs.existsSync(path.join(jobsDir(bd.dir), busy.id, 'cancel.json'))) busy.abort.abort();
@@ -320,6 +351,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     }
   }
 
+  const taskLabels = () => { const o = {}; Object.keys(periodic).forEach(k => { o[k] = periodic[k].label || k; }); return o; };
   // ── HTTP: /api/worker/… ──────────────────────────────────────────────────────
   const json = (res, d, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(d)); };
   function body(req) {
@@ -336,13 +368,13 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
    *   POST /api/worker/cancel                { project, id, who }
    *   POST /api/worker/collect               { project, id } → a done job's results taken into this computer (once)
    *   GET  /api/worker/config                this computer as a worker: { enabled, name, projects, kinds }
-   *   POST /api/worker/config                { enabled?, name?, projects? }
+   *   POST /api/worker/config                { enabled?, name?, projects?, tasks?: { [task]: on } }
    */
   async function handle(req, res, rest, query) {
     try {
       if (rest === 'status' && req.method === 'GET') return json(res, Object.assign({ ok: true }, status(String((query || {}).project || ''))));
-      if (rest === 'config' && req.method === 'GET') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers), running }, config()));
-      if (rest === 'config' && req.method === 'POST') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers) }, setConfig(await body(req)), { running }));
+      if (rest === 'config' && req.method === 'GET') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers), taskLabels: taskLabels(), running }, config()));
+      if (rest === 'config' && req.method === 'POST') return json(res, Object.assign({ ok: true, kinds: Object.keys(handlers), taskLabels: taskLabels() }, setConfig(await body(req)), { running }));
       if (rest === 'submit' && req.method === 'POST') { const b = await body(req); return json(res, Object.assign({ ok: true }, submit(String(b.project || ''), b))); }
       if (rest === 'collect' && req.method === 'POST') { const b = await body(req); return json(res, Object.assign({ ok: true }, await collect(String(b.project || ''), String(b.id || '')))); }
       if (rest === 'cancel' && req.method === 'POST') { const b = await body(req); return json(res, { ok: true, job: cancel(String(b.project || ''), String(b.id || ''), b.who) }); }
@@ -350,7 +382,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     } catch (e) { return json(res, { ok: false, error: String(e && e.message || e) }, 400); }
   }
 
-  return { handle, config, setConfig, submit, cancel, status, collect, tick, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
+  return { handle, config, setConfig, submit, cancel, status, collect, tick, runTasks, start, stop, recover, beat, get busy() { return busy; }, MAX_ATTEMPTS };
 };
 module.exports.keyOf = keyOf;
 module.exports.stable = stable;

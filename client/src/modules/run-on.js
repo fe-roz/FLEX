@@ -199,12 +199,14 @@
     const p = pid(), pr = w._pj && (w._pj.projects || []).find(x => x.id === p), name = (pr && pr.name) || 'this project';
     const ws = ST ? ST.workers : [];
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const others = ws.filter(x => !x.me).map(x => `<li>${esc(x.name)}: ${x.online ? 'online' : 'offline, last seen ' + ago(Date.now() - x.at)}${x.kinds.length ? ' · runs ' + x.kinds.map(k => KIND_LABEL[k] || k).join(', ') : ''}</li>`).join('');
+    const taskLine = x => Object.values(x.tasks || {}).map(t => `<div class="ro-dim">${esc(t.label)}: ${t.at ? ago(Date.now() - t.at) + (t.ok ? '' : ', failed') + (t.note ? ' · ' + esc(t.note) : '') : 'not run yet'}</div>`).join('');
+    const others = ws.map(x => `<li>${esc(x.name)}${x.me ? ' (this computer)' : ''}: ${x.online ? 'online' : 'offline, last seen ' + ago(Date.now() - x.at)}${x.kinds.length ? ' · runs ' + x.kinds.map(k => KIND_LABEL[k] || k).join(', ') : ''}${taskLine(x)}</li>`).join('');
     const serving = !!(c && c.enabled && c.projects.includes(p));
     box.innerHTML = `<div class="ro-h"><b>Server</b><button type="button" class="jp-btn" data-act="close">Close</button></div>
       <div class="ro-b">${p ? `<div>Workers for ${esc(name)}:</div><ul>${others || '<li>None has checked in yet.</li>'}</ul>` : '<div>Open a project that has a folder to see its workers.</div>'}
       ${c ? `<label class="ro-row"><input type="checkbox" id="ro-on" ${serving ? 'checked' : ''} ${p ? '' : 'disabled'}> Use this computer as a worker for ${esc(name)}</label>
       <label class="ro-row">Its name for the others <input type="text" id="ro-name" maxlength="60" value="${esc(c.name || who())}" placeholder="for example Test Rig"></label>
+      ${Object.keys(c.taskLabels || {}).map(k => `<label class="ro-row"><input type="checkbox" class="ro-task" data-task="${esc(k)}" ${c.tasks && c.tasks[k] ? 'checked' : ''}> ${k === 'caltopo-backup' ? 'Back up the project\u2019s CalTopo maps every hour into FLEX/CalTopo backup (reads CalTopo with this computer\u2019s key)' : esc(c.taskLabels[k])}</label>`).join('')}
       <div class="ro-dim">A worker runs jobs friends ask for in this project, while FLEX is open here, and writes the results into the project folder. Runs: ${esc((c.kinds || []).map(k => KIND_LABEL[k] || k).join(', ') || 'nothing yet')}. Its name and a random id are shown to everyone with the folder; the computer's own name is not.</div>
       <div class="ro-btns"><button type="button" class="jp-btn" data-act="save">Save</button></div>` : '<div>This FLEX has no worker.</div>'}</div>`;
     box.hidden = false;
@@ -214,7 +216,8 @@
       if (a === 'save') {
         const on = doc.getElementById('ro-on').checked, nm = doc.getElementById('ro-name').value;
         const projects = (c.projects || []).filter(x => x !== p).concat(on && p ? [p] : []);
-        await getJson('/api/worker/config', { enabled: projects.length > 0, name: nm, projects });
+        const tasks = {}; box.querySelectorAll('.ro-task').forEach(t => { tasks[t.dataset.task] = t.checked; });
+        await getJson('/api/worker/config', { enabled: projects.length > 0, name: nm, projects, tasks });
         await loadCfg(); box.hidden = true; refresh();
       }
     };

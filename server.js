@@ -993,6 +993,15 @@ const jobsApi = require('./jobs_api')({ sources: {
 const flexWorker = require('./worker')({ library, userFiles: path.dirname(library.ROOT), log: m => console.log(m), handlers: {
     check: { label: 'Worker check', run: async ctx => { ctx.progress(50, 'Checking'); await new Promise(r => setTimeout(r, 1000)); return { summary: 'The worker is running and can write to this project.' }; } },
     area:  { label: 'Process area', run: ctx => areaGen.workerJob(ctx.params, ctx) },          // results: FLEX/Areas/<id>.zip
+}, periodic: {
+    // The project's CalTopo maps into FLEX/CalTopo backup/<map>/ every hour (caltopo_backup.js); reads CalTopo with this computer's key
+    'caltopo-backup': { label: 'CalTopo backup', everyMs: 3600e3, run: async (pid, dir) => {
+        const maps = library.caltopoMaps(pid);
+        if (!maps.length) return { note: 'The project has no CalTopo map.' };
+        const r = await require('./caltopo_backup').backupProject(dir, maps, caltopoApi.pullForBackup);
+        const bad = r.filter(x => !x.ok);
+        return { ok: !bad.length, note: bad.length ? bad.map(x => x.error).join('; ') : r.map(x => x.changed ? `${x.changes} change${x.changes === 1 ? '' : 's'}` : 'no change').join(', ') };
+    } },
 }, collectors: {
     area: (job, dir, files) => Promise.all(files.filter(f => f.endsWith('.zip')).map(f => areaGen.collectPack(f))),
 } });
