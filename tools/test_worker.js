@@ -174,6 +174,22 @@ const flush = () => new Promise(r => setTimeout(r, 20));
   ok('late claim: the earlier claim wins, this worker steps back and leaves no state', !B.busy && j.worker === 'pcLATE' && !fs.existsSync(path.join(jd7, 'state-pcBBBB.json')), j);
   mode = 'ok';
 
+  // ── nothing about this computer goes into the shared files: folder paths are trimmed ──
+  const here = path.resolve(__dirname, '..');
+  handlers.paths = { label: 'Paths', run: async ctx => {
+    ctx.log(os.homedir() + '/somewhere/site-packages/x.py:3: UserWarning: made up');
+    ctx.log('Wrote ' + path.join(userB, 'areas', 'a1', 'terrain.tif'));
+    ctx.progress(50, 'Reading ' + path.join(here, 'area_ground.py'));
+    throw new Error('failed in ' + path.join(ctx.projectDir, 'FLEX', 'x') + ' and /home/someone/.cache/y'); } };
+  const sp = F.submit('p1', { kind: 'paths', params: { n: 1 } });
+  for (let i = 0; i < 4 && !fs.existsSync(path.join(proj, '.flex', 'jobs', sp.job.id, 'state-pcBBBB.json')); i++) { await B.tick(); clock += 31e3; await B.tick(); await flush(); }
+  const spText = fs.readFileSync(path.join(proj, '.flex', 'jobs', sp.job.id, 'state-pcBBBB.json'), 'utf8');
+  ok('paths: the job ran and wrote its log', /UserWarning/.test(spText) && /Wrote/.test(spText), spText);
+  ok('paths: no home folder, user name, install folder or project path in the state file',
+    !spText.includes(os.homedir()) && !spText.includes(here) && !spText.includes(userB) && !spText.includes(proj) && !spText.includes('/home/someone') && !spText.includes(os.userInfo().username + '/'), spText);
+  ok('paths: replaced by short labels', spText.includes('<user files>/areas') && spText.includes('<project>/FLEX/x') && spText.includes('~/.cache/y'), spText);
+  delete handlers.paths;
+
   // ── a heartbeat goes stale ──
   B.beat(true); clock += 6 * 60e3;
   ok('heartbeat: offline after five quiet minutes', F.status('p1').workers.find(w => w.dev === 'pcBBBB').online === false);
