@@ -6,7 +6,7 @@
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js
-  const { el, $, esc, pj, review, choose, setProject, btn, who, ensureAuthor, importSync, FL, archive, history, acceptAbove, allLeads, targetLabel, caveName, leadSummary, flyTo, editLead, addPages, docEl, makeSync, describe, when, dialog, post, api, record } = X;
+  const { el, $, esc, pj, review, choose, setProject, btn, who, ensureAuthor, importSync, FL, archive, history, acceptAbove, allLeads, targetLabel, caveName, leadSummary, flyTo, editLead, addPages, docEl, makeSync, describe, when, dialog, post, api, record, toast } = X;
 
   // ── The panel ──────────────────────────────────────────────────────────────
   function section(parent, title, open, build) {
@@ -200,6 +200,69 @@
     await record('project.set', descText ? { name, desc: descText } : { name });
     if (window._pjWs) window._pjWs.label();
   }
+  // ── Open a project folder… ─────────────────────────────────────────────────
+  // A project can live in any folder: a synced Google Drive or Dropbox folder, a USB disk. The server lists the
+  // folders of this computer (/api/lib/browse); a FLEX project folder opens as that project (same project for
+  // everyone who has the folder), any other folder can become a new project (its files stay where they are).
+  async function openFolder() {
+    const st = { path: null, info: null };
+    try { st.path = localStorage.getItem('flex.openFolder.last') || null; } catch (_) {}
+    const body = el('div', 'pjo');
+    const bar = el('div', 'pjo-bar'), up = btn('↑', () => go(st.info && st.info.parent), 'small'), field = el('input', 'pj-input pjo-path');
+    up.title = 'Up one folder'; field.placeholder = 'Folder path, e.g. G:\\My Drive\\Project or ~/Google Drive/Project';
+    field.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(field.value.trim()); } });
+    bar.append(up, field, btn('Go', () => go(field.value.trim()), 'small'));
+    const roots = el('div', 'pjo-roots'), list = el('div', 'pjo-list'), what = el('div', 'pj-sub pjo-what');
+    body.append(bar, roots, list, what);
+    async function go(p) {
+      let r;
+      try { r = await api('browse' + (p ? '?path=' + encodeURIComponent(p) : '')); }
+      catch (e) { what.textContent = 'Could not open that folder: ' + e.message; if (st.path || !p) return; r = await api('browse').catch(() => null); if (!r) return; }
+      st.info = r; st.path = r.path;
+      field.value = r.path || '';
+      up.disabled = !r.parent;
+      roots.textContent = '';
+      (r.roots || []).forEach(x => { const c = btn(x.label, () => go(x.path), 'chip'); c.title = x.path; roots.appendChild(c); });
+      list.textContent = '';
+      if (!r.path) list.appendChild(el('div', 'pj-note', 'Pick a starting place above, or type a folder path.'));
+      else if (!r.dirs.length) list.appendChild(el('div', 'pj-note', 'No folders in here.'));
+      r.dirs.forEach(d => {
+        const row = el('button', 'pjo-dir' + (d.project ? ' pjo-proj' : ''));
+        row.type = 'button';
+        row.append(el('span', '', ['folder', d.name]), el('span', 'pj-sub', d.project ? 'FLEX project' + (d.project !== d.name ? ': ' + d.project : '') : ''));
+        row.addEventListener('click', () => go(joinPath(r.path, d.name)));
+        list.appendChild(row);
+      });
+      what.textContent = !r.path ? '' : r.project ? (r.open ? `This is the project “${r.project.name}”, already in your list.` : `This folder is the FLEX project “${r.project.name}”. Open adds it to your list.`)
+        : 'Not a FLEX project yet. Open offers to make it one (its files stay where they are).';
+    }
+    const joinPath = (a, b) => a.replace(/[\\/]+$/, '') + (a.includes('\\') && !a.includes('/') ? '\\' : '/') + b;
+    go(st.path);
+    const r = await dialog({ title: 'Open a project folder', text: 'A project can live in any folder, a synced Google Drive or Dropbox folder included: everyone who has the folder opens the same project.',
+      body, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: 'Open this folder', value: 'ok', primary: true }] });
+    const dir = st.path;
+    if (!r || !dir) return;
+    try { localStorage.setItem('flex.openFolder.last', dir); } catch (_) {}
+    let out;
+    try { out = await post('open-folder', { path: dir }); } catch (e) { toast('Could not open it: ' + e.message); return; }
+    let created = false;
+    if (out.notProject) {
+      const lay = await api('layout').then(o => o.layout || []).catch(() => []);
+      const n = await dialog({ title: 'Make this folder a project?', text: `“${out.name}” is not a FLEX project yet. FLEX will add: its own hidden .flex folder (the project's records), Read me.txt, Project index.html` +
+        (lay.length ? ` and the folders ${lay.join(', ')} (those missing)` : '') + '. The files already in it stay where they are; nothing is moved or deleted.',
+        input: { value: out.name, placeholder: 'Project name' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Make it a project', value: 'ok', primary: true }] });
+      if (!n) return;
+      try { out = await post('open-folder', { path: dir, create: true, name: String(n.value || '').trim() || out.name }); } catch (e) { toast('Could not make it a project: ' + e.message); return; }
+      created = true;
+    }
+    pj.projects = out.projects || await api('projects');
+    if (out.id !== pj.pid) { if ((await setProject(out.id)) === false) return; }
+    if (created) await record('project.set', { name: out.name });
+    if (window._pjWs) window._pjWs.label();
+    render();
+    toast(created ? `New project “${out.name}” in that folder` : out.moved ? `“${out.name}” now opens from this folder` : out.already ? `“${out.name}” is open` : `“${out.name}” added to your projects`);
+  }
+
   async function editDescription() {
     const r = await dialog({ title: 'Project description', text: 'What the project is about, who works on it. Empty removes it.', input: { value: pj.P.desc || '', placeholder: 'Description' },
       buttons: [{ label: 'Cancel', value: null }, { label: 'Save', value: 'ok', primary: true }] });
@@ -225,6 +288,6 @@
 
 
   Object.assign(X, {
-    render, newProject, editDescription, renameProject,
+    render, newProject, openFolder, editDescription, renameProject,
   });
 })();

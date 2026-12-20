@@ -225,7 +225,7 @@
     m.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; m.remove(); document.removeEventListener('mousedown', off, true); acts[+b.dataset.k][1](); setTimeout(render, 50); });
   }
   // ── ⇩ Export survey… (survey-export.js) ─────────────────────────────────
-  // A cave in the open project: written into <project folder>/Caves/<cave>/Survey/
+  // A cave in the open project: written into <project folder>/FLEX/Survey exports/<cave>/
   // (POST /api/lib/survey-export). Otherwise (no project, My data): downloads.
   async function surveyOf(name) {
     const w = ws(), imp = (window._caveImports || []).find(i => i && i.parsed && i.name === name);
@@ -251,7 +251,7 @@
     const body = document.createElement('div'); body.className = 'cc-exp';
     body.innerHTML = [['svx', 'Survex (.svx)', 'shots, passage sizes, dates, team, the fixed station'], ['csv', 'CSV (.csv)', 'one row per shot, for a spreadsheet'], ['plt', 'Compass plot (.plt)', 'station positions, as FLEX reads them']]
       .map(([k, l, t]) => `<label class="cc-exp-r"><input type="checkbox" class="keep-box" data-fmt="${k}" checked> <b>${l}</b> <small>${t}</small></label>`).join('') +
-      `<div class="cc-exp-w">${inP && folder ? 'Into the project folder: <code>' + esc('Caves/' + cave + '/Survey/') + '</code> (files there are replaced).'
+      `<div class="cc-exp-w">${inP && folder ? 'Into the project folder: <code>' + esc('FLEX/Survey exports/' + cave + '/') + '</code> (files there are replaced).'
         : inP ? 'This project has no folder yet, so the files are downloaded.' : pj.pid ? 'This cave is in 👤 My data, not the project: the files are downloaded.' : 'No project open: the files are downloaded.'}</div>
       <div class="cc-exp-w">Metres and degrees. Shots are worked out from the station positions FLEX keeps; each file says what it can't carry.</div>`;
     const r = await A.dialog({ title: 'Export survey: ' + cave, body, buttons: [{ label: 'Cancel', value: null }, { label: 'Export', value: 'ok', primary: true }] });

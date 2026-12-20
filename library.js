@@ -34,6 +34,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const FL = require('./viewer_build/libs/flexlib.js');            // the rules (replay, moves) — the same file the page runs
 
 const ROOT = process.env.FLEX_LIBRARY_DIR || path.join(__dirname, 'user_files', 'library');   // env: tests
@@ -79,14 +80,30 @@ function safeName(name) {
   const s = String(name || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/, '').replace(/^[. ]+/, '').trim().slice(0, 80);
   return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) || !s ? 'Project' : s;
 }
-/** Make a project folder's skeleton (nothing is overwritten). */
+// The project folder's layout (locked 2026-12-20): every file has one home by what it is; what it is about
+// (cave, survey, station, trip) is a FLEX tag. _Originals/ is made only while a project is being sorted.
+const LAYOUT = ['Survey Data', 'Sketches', 'Carto', 'Media', 'Library', 'Trip Reports', 'Trip Packets', 'Inventory', 'Misc', 'Inbox', 'FLEX'];
+/** Make a project folder's skeleton (nothing is overwritten; an older folder's To sort/ etc. stay as they are). */
 function makeFolder(dir, id, name) {
-  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic', 'To sort']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(LAYOUT)) fs.mkdirSync(path.join(dir, d), { recursive: true });
   const pf = path.join(dir, '.flex', 'project.json');
   if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString() }, null, 1));
   const fi = path.join(dir, '.flex', 'files.json');
   if (!fs.existsSync(fi)) fs.writeFileSync(fi, '{}');
+  const rm = path.join(dir, 'Read me.txt');
+  if (!fs.existsSync(rm)) { try { fs.writeFileSync(rm, README); } catch (_) {} }
 }
+const README = [
+  'This folder is a FLEX project.',
+  '',
+  'Open it in FLEX with Project > Open a project folder... It can live anywhere, a synced',
+  'Google Drive or Dropbox folder included: everyone who has the folder opens the same project.',
+  '',
+  'The .flex folder is FLEX\'s own data. Each computer writes only its own log file there,',
+  'so several people can share the folder without overwriting each other. Do not edit or',
+  'delete anything in .flex by hand.',
+  '',
+].join('\r\n');
 /**
  * Name a project, or add a new one. A new project gets its folder
  * (default user_files/projects/<name>/, or `dir`). A project already in the
@@ -144,6 +161,88 @@ function adoptFolder(id, dir) {
   _seq.clear(); _blobIndex = null;
 }
 
+// ── Open a project folder ───────────────────────────────────────────────────
+// A project can live in any folder (a synced Google Drive folder, a USB disk…). "Open a project folder…" lists
+// folders on this computer (browse) and either registers a folder that is already a FLEX project (its
+// .flex/project.json says which) or makes a chosen folder into a new project (its files stay where they are).
+// Nothing is moved or deleted. Only the page on this computer may ask (the server answers 127.0.0.1 only by
+// default; a request from elsewhere is refused all the same).
+function folderProject(d) {
+  try { const o = JSON.parse(fs.readFileSync(path.join(d, '.flex', 'project.json'), 'utf8')); return o && ID_RE.test(o.id || '') ? { id: o.id, name: String(o.name || '').slice(0, 60) || o.id } : null; } catch (_) { return null; }
+}
+const sameDir = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch (_) { return path.resolve(a) === path.resolve(b); } };
+/** Good starting places: home, its usual folders, synced-drive folders that exist, drives (Windows), FLEX's own. */
+function browseRoots() {
+  const home = os.homedir(), out = [], seen = new Set();
+  const add = (label, p) => { try { if (!p || seen.has(p) || !fs.statSync(p).isDirectory()) return; } catch (_) { return; } seen.add(p); out.push({ label, path: p }); };
+  add('Home', home);
+  ['Desktop', 'Documents', 'Google Drive', 'GoogleDrive', 'My Drive', 'Dropbox', 'OneDrive'].forEach(n => add(n, path.join(home, n)));
+  try { fs.readdirSync(path.join(home, 'Library', 'CloudStorage')).forEach(n => add(n.replace(/^GoogleDrive-.*/, 'Google Drive'), path.join(home, 'Library', 'CloudStorage', n))); } catch (_) {}   // macOS
+  if (process.platform === 'win32') for (const c of 'CDEFGHIJKLMNOPQRSTUVWXYZ') add(c + ':', c + ':\\');
+  else add('Computer', '/');
+  add('FLEX projects', PROJECTS_DIR);
+  return out;
+}
+/** A folder's sub-folders (names only), and whether each (and it) is a FLEX project. */
+function browse(p) {
+  const dir = p ? path.resolve(String(p)) : null;
+  if (!dir) return { path: null, roots: browseRoots(), dirs: [] };
+  let ents;
+  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw new Error('cannot open that folder'); }
+  const dirs = ents.filter(e => (e.isDirectory() || e.isSymbolicLink()) && !e.name.startsWith('.') && !e.name.startsWith('$'))
+    .map(e => { const f = path.join(dir, e.name); try { if (!fs.statSync(f).isDirectory()) return null; } catch (_) { return null; } const pr = folderProject(f); return { name: e.name, project: pr ? pr.name : null }; })
+    .filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).slice(0, 2000);
+  const up = path.dirname(dir);
+  const pr = folderProject(dir), known = pr && projects().find(x => x.id === pr.id);
+  return { path: dir, parent: up !== dir ? up : null, project: pr, open: !!(known && known.dir && sameDir(absDir(known.dir), dir)), roots: browseRoots(), dirs };
+}
+/**
+ * Open a folder as a project. A FLEX project folder is added to the list (same id: the same project on every
+ * computer). Another folder becomes a new project only with create (named `name`, or after the folder).
+ * → { id, name, added | already | moved | created } or { notProject: true }.
+ */
+function openFolder(p, { create = false, name = '' } = {}) {
+  const dir = p ? path.resolve(String(p)) : null;
+  try { if (!dir || !fs.statSync(dir).isDirectory()) throw 0; } catch (_) { throw new Error('that folder does not exist'); }
+  if (dir.split(path.sep).includes('.flex')) throw new Error('choose the project folder itself, not a folder inside .flex');
+  if (sameDir(dir, USER_FILES) || sameDir(dir, ROOT) || sameDir(dir, PROJECTS_DIR)) throw new Error('that is one of FLEX\'s own folders: choose a project folder inside it');
+  const list = projects();
+  const pr = folderProject(dir);
+  if (pr) {
+    const p0 = list.find(x => x.id === pr.id);
+    if (p0 && p0.private) throw new Error('that folder is My data, which is always open');
+    if (p0 && p0.dir && sameDir(absDir(p0.dir), dir)) return { id: pr.id, name: p0.name || pr.name, already: true };
+    if (p0 && p0.dir && isProjectFolder(absDir(p0.dir), pr.id)) throw new Error(`this project is already open from another folder (${absDir(p0.dir)}). One computer opens one copy of a project.`);
+    if (p0 && !p0.dir) throw new Error('this project is in FLEX\'s old library on this computer: move it to a folder first (tools/migrate_to_project_folders.js), then open this folder');
+    if (p0) { p0.dir = relDir(dir); saveProjects(list); _seq.clear(); _blobIndex = null; mirrorArchived(pr.id); return { id: pr.id, name: p0.name || pr.name, moved: true }; }   // its old folder is gone: this is it now
+    list.push({ id: pr.id, name: pr.name, dir: relDir(dir) });
+    saveProjects(list); _seq.clear(); _blobIndex = null;
+    // Nothing is written into a project someone else made just by opening it: this computer's log, the layout's folders
+    // and so on appear only when something is actually saved or filed there.
+    mirrorArchived(pr.id);
+    return { id: pr.id, name: pr.name, added: true };
+  }
+  if (!create) return { notProject: true, name: path.basename(dir) };
+  for (const x of list) if (x.dir) {                   // not inside another project's folder, nor around one
+    const r = path.relative(absDir(x.dir), dir), r2 = path.relative(dir, absDir(x.dir));
+    if (!r.startsWith('..') && !path.isAbsolute(r)) throw new Error('that folder is inside another project\'s folder');
+    if (r2 && !r2.startsWith('..') && !path.isAbsolute(r2)) throw new Error('that folder holds another project\'s folder');
+  }
+  const id = crypto.randomBytes(8).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || ('p' + Date.now());
+  const nm = String(name || '').trim().slice(0, 60) || path.basename(dir).slice(0, 60) || 'Project';
+  makeFolder(dir, id, nm);
+  list.push({ id, name: nm, dir: relDir(dir) });
+  saveProjects(list);
+  return { id, name: nm, created: true };
+}
+/** A cheap fingerprint of a project's logs (and every docs log): it changes when another computer's log grows. */
+function stamp(pid) {
+  const dirs = (pid ? scopeDirs('p-' + pid) || [] : []).concat(scopeDirs('docs') || []);
+  const own = `log-${device()}.jsonl`;                 // this PC's own writes don't count: the page has them already
+  return dirs.map(d => logFiles(d).filter(n => n !== own).map(n => { try { const st = fs.statSync(path.join(d, n)); return n + ':' + st.size + ':' + Math.round(st.mtimeMs); } catch (_) { return n; } }).join(',')).join('|');
+}
+const loopback = req => /^(127\.|::1$|::ffff:127\.)/.test(String((req.socket && req.socket.remoteAddress) || ''));
+
 // ── Logs ─────────────────────────────────────────────────────────────────────
 /** Every folder a scope's entries live in (for reading). */
 function scopeDirs(scope) {
@@ -172,7 +271,12 @@ function writeDir(scope, pid) {
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
-const logFiles = d => { try { return fs.readdirSync(d).filter(n => /^log-[A-Za-z0-9_-]+\.jsonl$/.test(n)).sort(); } catch (_) { return []; } };
+// A device's log is log-<dev>.jsonl. A synced folder (Google Drive, Dropbox…) can leave conflict copies beside it,
+// such as "log-<dev> (1).jsonl" or "log-<dev> (conflicted copy).jsonl": they are read too, and an entry found in
+// two files counts once (same id). This PC only ever appends to its own plain log-<dev>.jsonl.
+const LOG_RE = /^log-([A-Za-z0-9_-]+)(?: [^/\\]*)?\.jsonl$/;
+const isCopy = n => !/^log-[A-Za-z0-9_-]+\.jsonl$/.test(n);
+const logFiles = d => { try { return fs.readdirSync(d).filter(n => LOG_RE.test(n)).sort((a, b) => isCopy(a) - isCopy(b) || (a < b ? -1 : a > b ? 1 : 0)); } catch (_) { return []; } };
 function lines(text) {
   return String(text || '').split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
 }
@@ -181,7 +285,12 @@ const fileText = f => { const t = fs.readFileSync(f, 'utf8'); return t && !t.end
 function read(scope, at) {
   const dirs = scopeDirs(scope);
   if (!dirs) return '';
-  const text = dirs.map(d => logFiles(d).map(n => fileText(path.join(d, n))).join('')).join('');
+  const files = dirs.flatMap(d => logFiles(d).map(n => path.join(d, n)));
+  let text = files.map(fileText).join('');
+  if (files.some(f => isCopy(path.basename(f)))) {          // conflict copies: each entry once
+    const seen = new Set();
+    text = text.split('\n').filter(l => { if (!l.trim()) return false; let id = null; try { id = JSON.parse(l).id; } catch (_) {} if (id == null) return true; if (seen.has(id)) return false; seen.add(id); return true; }).join('\n') + '\n';
+  }
   // A snapshot: only the entries up to a moment (an ISO time, or a day = the end of it).
   if (at) { const t = FL.snapshotTime(at); if (!t) return ''; return lines(text).filter(e => !e.t || e.t <= t).map(e => JSON.stringify(e)).join('\n') + '\n'; }
   return text;
@@ -195,9 +304,11 @@ function nextSeq(scope) {
   if (!_seq.has(scope)) {
     let max = 0;
     const dirs = scope === 'docs' ? [...scopeDirs('docs'), path.join(root(), 'docs')] : scopeDirs(scope);
-    for (const d of dirs) {
-      const f = path.join(d, `log-${device()}.jsonl`);
-      if (fs.existsSync(f)) lines(fs.readFileSync(f, 'utf8')).forEach(e => { if (e.seq > max) max = e.seq; });
+    for (const d of dirs) {                            // our own file and any conflict copy of it
+      for (const n of logFiles(d)) {
+        if (LOG_RE.exec(n)[1] !== device()) continue;
+        lines(fs.readFileSync(path.join(d, n), 'utf8')).forEach(e => { if (e.dev === device() && e.seq > max) max = e.seq; });
+      }
     }
     _seq.set(scope, max);
   }
@@ -214,6 +325,7 @@ function append(scope, entry, pid) {
   const e = Object.assign({}, entry, { id: dev + '.' + seq, dev, seq });
   if (!e.t) e.t = new Date().toISOString();
   fs.appendFileSync(path.join(d, `log-${dev}.jsonl`), JSON.stringify(e) + '\n');
+  scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
   return e;
 }
 /** Entries from a sync file: those not known yet (anywhere in the scope), into their devices' files. */
@@ -230,6 +342,7 @@ function merge(scope, entries, pid) {
   byDev.forEach((ls, dev) => fs.appendFileSync(path.join(d, `log-${dev}.jsonl`), ls.join('\n') + '\n'));
   if (byDev.has(device())) _seq.delete(scope);       // our own entries came back (a restore): renumber from the files
   if (fresh.some(e => e.op === 'project.archive') && scopeProject(scope)) mirrorArchived(scopeProject(scope));   // archived on another device
+  if (fresh.length) scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
   return fresh.length;
 }
 const scopeProject = scope => (String(scope).startsWith('p-') ? String(scope).slice(2) : null);
@@ -371,8 +484,8 @@ function moveCave(from, to, cid, move, who) {
       if (!fs.existsSync(dest)) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(f, dest + '.part'); fs.renameSync(dest + '.part', dest); copied++; }
       indexFile(to, r.h + '.' + r.ext, rel);
     });
-    const cdir = path.join('Caves', safeName(B.cave.name));
-    if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), path.join(tpd, cdir));
+    for (const cdir of [path.join('Caves', safeName(B.cave.name)), path.join('FLEX', 'Survey exports', safeName(B.cave.name))])     // an older cave folder; the survey export
+      if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), path.join(tpd, cdir));
   }
   // 2. The destination: the cave and what hangs on it, then its record.
   const put = (scope, pid, e) => append(scope, Object.assign({ who: by }, e), pid);
@@ -422,6 +535,17 @@ function listTree(pd) {
   walk('');
   return out;
 }
+/** Every folder under a project folder but .flex (empty ones too): ['Sketches', 'Sketches/Pit', …]. */
+function listDirs(pd) {
+  const out = [];
+  const walk = rel => {
+    if (out.length >= TREE_MAX) return;
+    let ents; try { ents = fs.readdirSync(path.join(pd, rel), { withFileTypes: true }); } catch (_) { return; }
+    for (const e of ents) if (e.isDirectory() && !e.name.startsWith('.')) { const r = rel ? rel + '/' + e.name : e.name; out.push(r); walk(r); }
+  };
+  walk('');
+  return out;
+}
 /** A file inside the project folder (never .flex, never outside it), or null. */
 function projFile(pid, rel) {
   const pd = projDir(pid);
@@ -434,7 +558,7 @@ function projFile(pid, rel) {
 }
 
 // ── A cave's survey export (survey-export.js) ───────────────────────────────
-// <project folder>/Caves/<cave>/Survey/<cave>.svx|.csv|.plt — generated files,
+// <project folder>/FLEX/Survey exports/<cave>/<cave>.svx|.csv|.plt — generated files,
 // rewritten each time, never read back (doc 14). Names are single plain path
 // parts (no / \ .. ), the folder must resolve inside the project, never .flex.
 const EXPORT_EXT = new Set(['svx', 'csv', 'plt']);
@@ -445,7 +569,7 @@ function surveyExport(pid, cave, files) {
   if (!pd) throw new Error('this project has no folder');
   if (!plainPart(cave)) throw new Error('bad cave name');
   if (!Array.isArray(files) || !files.length || files.length > 6) throw new Error('no files');
-  const rel = ['Caves', safeName(cave), 'Survey'];
+  const rel = ['FLEX', 'Survey exports', safeName(cave)];
   const base = fs.realpathSync(pd);
   let have = pd, k = 0;                                // the deepest part that exists already must be inside
   for (let i = 1; i <= rel.length && fs.existsSync(path.join(pd, ...rel.slice(0, i))); i++) { have = path.join(pd, ...rel.slice(0, i)); k = i; }
@@ -464,6 +588,190 @@ function surveyExport(pid, cave, files) {
     out.push(n);
   }
   return { ok: true, folder: rel.join('/'), path: real, files: out };
+}
+
+// ── Move… (files and folders inside the project folder) ─────────────────────
+// Anything that moves in a project folder goes through here, so nothing breaks: the file is renamed on disk,
+// FLEX's fingerprint index (.flex/files.json) and the documents whose original it is (doc.file, a new entry by
+// this PC; tags are on the document, so they stay) follow it, and every Compass project (.mak) in the folder
+// that names a moved survey file (or that moved itself) gets its paths rewritten. Never over an existing file,
+// never .flex, never outside the project.
+const relClean = r => String(r || '').replace(/\\/g, '/').split('/').filter(x => x && x !== '.').join('/');
+function safeRel(pd, rel, { dir = false } = {}) {
+  const r = relClean(rel);
+  if (r.split('/').some(x => x === '..') || (r && r.split('/')[0].toLowerCase() === '.flex')) throw new Error('bad path');
+  if (!r && !dir) throw new Error('bad path');
+  const f = path.join(pd, ...(r ? r.split('/') : []));
+  // The deepest part that exists must resolve inside the project (no links out).
+  let up = f; while (!fs.existsSync(up) && up !== pd) up = path.dirname(up);
+  const rb = fs.realpathSync(pd), ru = fs.realpathSync(up), rr = path.relative(rb, ru);
+  if (rr.startsWith('..') || path.isAbsolute(rr) || rr.split(path.sep)[0] === '.flex') throw new Error('bad path');
+  return { r, f };
+}
+/** The file entries of a Compass project: [{ line, start, end, name }] (start/end: the name's place in the text). */
+function makFiles(text) {
+  const out = [];
+  const re = /(^|;)\s*#([^,;\r\n]+)/g;
+  let m;
+  while ((m = re.exec(text))) { const name = m[2].trim(); const start = m.index + m[0].indexOf('#') + 1 + (m[2].length - m[2].trimStart().length); out.push({ name, start, end: start + name.length }); }
+  return out;
+}
+/** Rewrite one Compass project's file names after a move. old2new: Map lower-case old rel → new rel. */
+function fixMak(pd, makOld, makNew, old2new, keyOf) {
+  const f = path.join(pd, ...makNew.split('/'));
+  let text; try { text = fs.readFileSync(f, 'latin1'); } catch (_) { return 0; }   // Compass files are 8-bit text: kept byte for byte
+  const oldDir = path.posix.dirname(makOld) === '.' ? '' : path.posix.dirname(makOld), newDir = path.posix.dirname(makNew) === '.' ? '' : path.posix.dirname(makNew);
+  let n = 0, outText = '', at = 0;
+  const ents = makFiles(text);
+  // The file's own separator for every name written: back-slashes (Compass's own) unless the file only uses "/".
+  const back = ents.some(e => e.name.includes('\\')) || !ents.some(e => e.name.includes('/'));
+  for (const e of ents) {
+    const target = path.posix.normalize(path.posix.join(oldDir, e.name.replace(/\\/g, '/')));
+    if (target.startsWith('..')) continue;
+    const moved = old2new.get(keyOf(target));
+    const now = moved || target;
+    let rel = path.posix.relative(newDir, now);
+    if (!moved && oldDir === newDir) continue;
+    if (back) rel = rel.replace(/\//g, '\\');
+    if (rel === e.name) continue;
+    outText += text.slice(at, e.start) + rel; at = e.end; n++;
+  }
+  if (!n) return 0;
+  outText += text.slice(at);
+  fs.writeFileSync(f + '.part', outText, 'latin1'); fs.renameSync(f + '.part', f);
+  return n;
+}
+/**
+ * Move a file or folder `from` into the folder `to` (both relative to the project folder; to='' is the top).
+ * → { ok, path (new), moved: [[old, new]…], docs (doc.file entries written), compass: [{ file, names }] }.
+ */
+function moveInProject(pid, from, to, who) {
+  const pd = projDir(pid);
+  if (!pd) throw new Error('this project has no folder');
+  if (isArchived(pid)) throw new Error('an archived project is read-only: unarchive it first');
+  const src = safeRel(pd, from), dst = safeRel(pd, to, { dir: true });
+  if (!fs.existsSync(src.f)) throw new Error('not found');
+  const st = fs.lstatSync(src.f);
+  if (st.isSymbolicLink()) throw new Error('a link is not moved');
+  const isDir = st.isDirectory();
+  if (isDir && (dst.r === src.r || dst.r.startsWith(src.r + '/'))) throw new Error('a folder cannot go inside itself');
+  const name = path.basename(src.f), newRel = dst.r ? dst.r + '/' + name : name;
+  if (newRel === src.r) return { ok: true, path: newRel, moved: [], docs: 0, compass: [], same: true };
+  const dest = path.join(pd, ...newRel.split('/'));
+  if (fs.existsSync(dest)) throw new Error(`“${newRel}” is there already: rename one of them first`);
+  if (dst.r && fs.existsSync(dst.f) && !fs.statSync(dst.f).isDirectory()) throw new Error('the destination is a file');
+  // What moves: every file under it, old → new.
+  const pairs = [];
+  if (isDir) { const walk = (a, b) => { for (const e of fs.readdirSync(path.join(pd, ...a.split('/')), { withFileTypes: true })) { const x = a + '/' + e.name, y = b + '/' + e.name; if (e.isDirectory()) walk(x, y); else if (e.isFile()) pairs.push([x, y]); } }; walk(src.r, newRel); }
+  else pairs.push([src.r, newRel]);
+  // Compass projects anywhere in the folder, before the move (old places).
+  const caseless = process.platform === 'win32' || process.platform === 'darwin';
+  const keyOf = r => (caseless ? r.toLowerCase() : r);
+  const makOld = listTree(pd).map(x => x.p).filter(p => /\.mak$/i.test(p));
+  // 1. The move itself.
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.renameSync(src.f, dest);
+  const old2new = new Map(pairs.map(([a, b]) => [keyOf(a), b]));
+  // 2. Compass projects: names of moved survey files; a moved .mak's own names.
+  const compass = [];
+  for (const m of makOld) {
+    const now = old2new.get(keyOf(m)) || m;
+    try { const n = fixMak(pd, m, now, old2new, keyOf); if (n) compass.push({ file: now, names: n }); } catch (e) { compass.push({ file: now, error: e.message }); }
+  }
+  // 3. FLEX's fingerprint index.
+  const fi = path.join(pd, '.flex', 'files.json');
+  let idx = {}; try { idx = JSON.parse(fs.readFileSync(fi, 'utf8')) || {}; } catch (_) {}
+  let ch = false;
+  for (const [k, v] of Object.entries(idx)) { const nv = old2new.get(keyOf(relClean(v))); if (nv) { idx[k] = nv; ch = true; } }
+  if (ch) { fs.writeFileSync(fi + '.part', JSON.stringify(idx, null, 1)); fs.renameSync(fi + '.part', fi); }
+  _blobIndex = null;
+  // 4. Documents whose original moved (their tags are on the document: unchanged).
+  let docs = 0;
+  const P = FL.replayProject(entriesOf('p-' + pid), pid), D = FL.replayDocs(entriesOf('docs'));
+  const by = String(who || '').slice(0, 40) || 'FLEX';
+  FL.docsOf(D, P).concat(FL.docsOf(D, P, { deleted: true })).forEach(d => {
+    const nv = d.file && d.file.path ? old2new.get(keyOf(relClean(d.file.path))) : null;
+    if (!nv) return;
+    append('docs', { op: 'doc.file', doc: d.id, who: by, file: Object.assign({}, d.file, { path: nv }) }, pid);
+    docs++;
+  });
+  return { ok: true, path: newRel, moved: pairs, docs, compass };
+}
+/** Make a folder (for Move… "New folder"). */
+function makeDir(pid, rel) {
+  const pd = projDir(pid);
+  if (!pd) throw new Error('this project has no folder');
+  const raw = relClean(rel).split('/').filter(Boolean);
+  if (!raw.length || raw.some(x => x === '..' || x.startsWith('.'))) throw new Error('bad path');
+  const parts = raw.map(safeName);
+  const r = safeRel(pd, parts.join('/'));
+  fs.mkdirSync(r.f, { recursive: true });
+  return { ok: true, path: r.r };
+}
+
+// ── Project index.html and Inventory/*.csv (project_index.js) ───────────────
+// Rewritten a moment after any change to the project's records (or to documents), only when its content
+// changed. Not for My data. FLEX_PROJECT_INDEX=0 turns it off (tests that count files).
+const PIX = require('./project_index');
+const _ixTimers = new Map();
+function writeIndex(pid) {
+  const p = projects().find(x => x.id === pid);
+  if (!p || !p.dir || p.private) return null;
+  const pd = absDir(p.dir);
+  if (!fs.existsSync(path.join(pd, '.flex', 'project.json'))) return null;
+  const es = entriesOf('p-' + pid), P = FL.replayProject(es, pid), D = FL.replayDocs(entriesOf('docs'));
+  if (!P.name) P.name = p.name || '';
+  const last = es.concat(entriesOf('docs')).reduce((m, e) => (e.t && e.t > m ? e.t : m), '');
+  const inv = writeInventoryFiles(pd, P);
+  const M = PIX.model(FL, P, D), f = path.join(pd, PIX.NAME);
+  // Rewritten only when what it shows changed (not for the "last updated" line alone): a fingerprint of the page
+  // without that line rides in the page.
+  const key = sha256(Buffer.from(PIX.html(M, last, null))).slice(0, 16);
+  try { if (fs.readFileSync(f, 'utf8').includes(`<meta name="flex-index" content="${key}">`)) return { path: f, same: true, inventory: inv }; } catch (_) {}
+  // "by": the FLEX name of whoever last made a change on this computer (as in the "added 1 change" note), never the
+  // computer's own name: hostnames often hold a person's name, and this page sits in the shared folder.
+  const me = device(), mine = es.concat(entriesOf('docs')).filter(e => e.dev === me && e.who).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+  const text = PIX.html(M, last, { at: new Date().toISOString(), by: mine.length ? String(mine[mine.length - 1].who).slice(0, 40) : '' }).replace('<meta name="generator" content="FLEX">', `<meta name="generator" content="FLEX">\n<meta name="flex-index" content="${key}">`);
+  fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
+  return { path: f, same: false, inventory: inv };
+}
+/**
+ * Inventory/<name>.csv for each of the project's inventories (project_index.js). Only FLEX's own files (marked on their
+ * first line) are rewritten or taken away; a file of someone else's with the same name is left, and the CSV gets "(FLEX)".
+ */
+function writeInventoryFiles(pd, P) {
+  const want = PIX.inventoryFiles(FL, P, safeName), dir = path.join(pd, 'Inventory');
+  const res = { written: [], removed: [] };
+  let have = [];
+  try { have = fs.readdirSync(dir).filter(n => /\.csv$/i.test(n)); } catch (_) {}
+  if (!want.length && !have.length) return res;
+  const mine = new Map();                                 // file name → inventory id, for FLEX's own files
+  have.forEach(n => { try { const fd = fs.openSync(path.join(dir, n), 'r'), b = Buffer.alloc(200); const k = fs.readSync(fd, b, 0, 200, 0); fs.closeSync(fd); const id = PIX.invMarkOf(b.slice(0, k).toString('utf8')); if (id) mine.set(n, id); } catch (_) {} });
+  const keep = new Set();
+  for (const w of want) {
+    let n = w.name;
+    if (have.includes(n) && !mine.has(n)) n = n.replace(/\.csv$/, ' (FLEX).csv');           // someone's own list by that name
+    keep.add(n);
+    const f = path.join(dir, n);
+    let cur = null; try { cur = fs.readFileSync(f, 'utf8'); } catch (_) {}
+    if (cur === w.text) continue;
+    if (cur != null && PIX.invMarkOf(cur) == null) continue;                                // never over a file that isn't FLEX's
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(f + '.part', w.text); fs.renameSync(f + '.part', f);
+    res.written.push('Inventory/' + n);
+  }
+  mine.forEach((id, n) => { if (!keep.has(n)) { try { fs.unlinkSync(path.join(dir, n)); res.removed.push('Inventory/' + n); } catch (_) {} } });
+  return res;
+}
+function scheduleIndex(pid) {
+  if (process.env.FLEX_PROJECT_INDEX === '0') return;
+  const ids = pid ? [pid] : folderProjects().filter(x => !(projects().find(p => p.id === x.id) || {}).private).map(x => x.id);
+  for (const id of ids) {
+    clearTimeout(_ixTimers.get(id));
+    const t = setTimeout(() => { _ixTimers.delete(id); try { writeIndex(id); } catch (e) { console.warn('[project index]', id, e.message); } }, 1500);
+    if (t.unref) t.unref();
+    _ixTimers.set(id, t);
+  }
 }
 
 /** /api/lib/<rest> */
@@ -495,19 +803,27 @@ async function handle(req, res, rest, query) {
     }
     if (req.method === 'POST' && rest === 'merge') return json(res, { added: merge(q.scope, JSON.parse((await body(req)).toString('utf8')), pidOf(q)) });
     if (req.method === 'GET' && rest === 'projects') return json(res, projectsOut());
+    // Open a project folder…: browse folders on this computer, open (or make) a project in one.
+    if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
+    if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
+    if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.created) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'GET' && rest === 'stamp') {             // another computer wrote (a shared folder)? (the page checks; that computer writes the index)
+      return json(res, { stamp: stamp(pidOf(q)) });
+    }
     if (req.method === 'POST' && rest === 'projects') { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); setProject(o.id, o.name); return json(res, projectsOut()); }
     // A project's card numbers and footprint (computed by the page from its
     // survey files, kept so the Projects list needn't read them every time).
+    // Worked out from the survey files on each computer, so kept on this computer (user_files/library/stats/<id>.json),
+    // never in the shared folder. An older .flex/stats.json (or the settings) is still read until this computer has its own.
     if (rest === 'stats' && pidOf(q)) {
-      const pd = projDir(pidOf(q)), f = pd ? path.join(pd, '.flex', 'stats.json') : null;
+      const pd = projDir(pidOf(q)), mine = path.join(root(), 'stats', pidOf(q) + '.json'), old = pd ? path.join(pd, '.flex', 'stats.json') : null;
       if (req.method === 'GET') {
-        if (f) { try { return json(res, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (_) { return json(res, null); } }
+        for (const f of [mine, old]) { if (!f) continue; try { return json(res, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (_) {} }
         try { return json(res, JSON.parse(kv()['stats:' + pidOf(q)] || 'null')); } catch (_) { return json(res, null); }
       }
       if (req.method === 'POST') {
         const o = JSON.parse((await body(req, 4 << 20)).toString('utf8'));
-        if (f) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); }
-        else kvSet('stats:' + pidOf(q), JSON.stringify(o));
+        fs.mkdirSync(path.dirname(mine), { recursive: true }); fs.writeFileSync(mine + '.tmp', JSON.stringify(o)); fs.renameSync(mine + '.tmp', mine);
         return json(res, { ok: true });
       }
     }
@@ -515,7 +831,7 @@ async function handle(req, res, rest, query) {
     if (req.method === 'GET' && rest === 'tree' && pidOf(q)) {
       const pd = projDir(pidOf(q));
       if (!pd) return json(res, { folder: null, files: [] });
-      return json(res, { folder: pd, files: listTree(pd) });
+      return json(res, { folder: pd, files: listTree(pd), dirs: listDirs(pd), layout: LAYOUT });
     }
     if (req.method === 'GET' && rest === 'file' && pidOf(q)) {
       const f = projFile(pidOf(q), String(q.path || ''));
@@ -564,6 +880,10 @@ async function handle(req, res, rest, query) {
       fs.writeFileSync(dest, await body(req, 256 << 20));
       return json(res, { ok: true, path: rel });
     }
+    if (req.method === 'POST' && rest === 'move' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); return json(res, moveInProject(pidOf(q), o.from, o.to, o.who)); }
+    if (req.method === 'POST' && rest === 'mkdir' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, makeDir(pidOf(q), o.path)); }
+    if (req.method === 'GET' && rest === 'layout') return json(res, { layout: LAYOUT });
+    if (req.method === 'POST' && rest === 'index' && pidOf(q)) return json(res, Object.assign({ ok: true }, writeIndex(pidOf(q)) || { none: true }));
     if (req.method === 'POST' && rest === 'survey-export' && pidOf(q)) { const o = JSON.parse((await body(req, 32 << 20)).toString('utf8')); return json(res, surveyExport(pidOf(q), o.cave, o.files)); }
     if (req.method === 'GET' && rest === 'kv') return json(res, { v: kv()[q.k] ?? null });
     if (req.method === 'POST' && rest === 'kv') { const o = JSON.parse((await body(req, 1 << 20)).toString('utf8')); kvSet(o.k, o.v); return json(res, { ok: true }); }
@@ -586,4 +906,4 @@ async function handle(req, res, rest, query) {
   }
 }
 
-module.exports = { copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

@@ -43,6 +43,10 @@
   // file picker during an import).
   async function loadAll() {
     const pid = pj.pid;
+    // The other computers' logs as they are now (project.js checks every 10 s whether they grew since): taken
+    // before the logs are read, so a change that lands in between is still noticed.
+    const stamp = pid && !pj.at ? api('stamp?project=' + encodeURIComponent(pid)).then(o => o.stamp).catch(() => null) : Promise.resolve(null);
+    const st0 = await stamp;
     pj.projects = await api('projects');
     const at = pj.at, q = at ? '&at=' + encodeURIComponent(at) : '';        // a snapshot: the entries up to then
     const proj = pid ? parseLines(await api('read?scope=' + FL.projScope(pid) + q)) : [];
@@ -52,6 +56,7 @@
     pj.proj = pid && pj.projPid === pid && !at ? keep(proj, pj.proj) : proj;
     pj.projPid = pid;
     pj.docs = at ? docs : keep(docs, pj.docs);
+    pj.stamp = st0 != null ? { pid, s: st0 } : null;
     replay();
   }
   function replay() {

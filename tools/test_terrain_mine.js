@@ -1,7 +1,7 @@
 // Terrain kept in 👤 My data and moved between places (terrain_generate.js), no browser, no PDAL:
 //   node tools/test_terrain_mine.js
 // 1. a finished job for dest "mine" puts the patch blob in My data's folder (.flex/blobs) and the hillshade tiles in
-//    My data's FLEX maps/<name>/, served by /api/terrain/tiles/mine/…;
+//    My data's FLEX/Maps/<name>/, served by /api/terrain/tiles/mine/…;
 // 2. /generate with neither a project nor dest "mine" is refused; dest "mine" makes My data's folder;
 // 3. moveTerrain: My data → a project, a project → another project, a project → My data: files copied (patch blob,
 //    tile folder under a free name), layers written at the destination with the tiles link rewritten, the source
@@ -52,7 +52,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
   const md = library.projDir('mine');
   ok('My data folder is user_files/mine', md === process.env.FLEX_MINE_DIR, md);
   ok('patch blob in My data (.flex/blobs)', fs.existsSync(path.join(md, '.flex', 'blobs', R.terrain.blob)), R.terrain);
-  ok('tiles + a copy of the patch in My data/FLEX maps/Cave Ridge', fs.existsSync(path.join(md, 'FLEX maps', 'Cave Ridge', '17', '1', '2.png')) && fs.existsSync(path.join(md, 'FLEX maps', 'Cave Ridge', 'terrain patch.bin')));
+  ok('tiles + a copy of the patch in My data/FLEX/Maps/Cave Ridge', fs.existsSync(path.join(md, 'FLEX', 'Maps', 'Cave Ridge', '17', '1', '2.png')) && fs.existsSync(path.join(md, 'FLEX', 'Maps', 'Cave Ridge', 'terrain patch.bin')));
   ok('tiles link names "mine"', R.tiles.url.startsWith('/api/terrain/tiles/mine/Cave%20Ridge/{z}/{x}/{y}.png?dem=' + R.terrain.blob), R.tiles.url);
   const srv = http.createServer((req, res) => { const u = new URL(req.url, 'http://x'); gen.handle(req, res, decodeURIComponent(u.pathname).slice('/api/terrain/'.length), Object.fromEntries(u.searchParams)); });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -74,21 +74,21 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
   let m = await post('move', { from: 'mine', to: 'pa', layers, who: 'T' });
   ok('My data → project A: ok', m.s === 200 && m.j.ok, m);
   const pa = projDirOf('pa');
-  ok('the patch blob is in the project, the tiles folder copied', fs.existsSync(path.join(pa, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(pa, 'FLEX maps', 'Cave Ridge', '17', '1', '2.png')));
-  ok('the source still has everything (nothing removed)', fs.existsSync(path.join(md, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(md, 'FLEX maps', 'Cave Ridge', '17', '1', '2.png')));
+  ok('the patch blob is in the project, the tiles folder copied', fs.existsSync(path.join(pa, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(pa, 'FLEX', 'Maps', 'Cave Ridge', '17', '1', '2.png')));
+  ok('the source still has everything (nothing removed)', fs.existsSync(path.join(md, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(md, 'FLEX', 'Maps', 'Cave Ridge', '17', '1', '2.png')));
   const S = FL.replayProject(library.read('p-pa').split('\n').filter(Boolean).map(l => JSON.parse(l)), 'pa');
   const ls = FL.liveLayers(S);
   ok('project A has the two layers, tiles link rewritten to it', ls.length === 2 && ls.find(l => l.kind === 'tiles').url.startsWith('/api/terrain/tiles/pa/Cave%20Ridge/{z}/{x}/{y}.png?dem=') && ls.find(l => l.kind === 'terrain').blob === R.terrain.blob, ls);
   m = await post('move', { from: 'pa', to: 'pb', layers });
   const pb = projDirOf('pb');
-  ok('project A → project B', m.s === 200 && fs.existsSync(path.join(pb, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(pb, 'FLEX maps', 'Cave Ridge', 'terrain patch.bin')), m);
+  ok('project A → project B', m.s === 200 && fs.existsSync(path.join(pb, '.flex', 'blobs', R.terrain.blob)) && fs.existsSync(path.join(pb, 'FLEX', 'Maps', 'Cave Ridge', 'terrain patch.bin')), m);
   // the same terrain again into B: the same tiles folder is reused (no "(2)" copy)
   const m2 = await post('move', { from: 'pa', to: 'pb', layers });
-  ok('again: the identical tiles folder is reused, nothing copied twice', m2.j.layers.find(l => l.kind === 'tiles').url.includes('/pb/Cave%20Ridge/') && m2.j.tilesCopied === 0 && !fs.existsSync(path.join(pb, 'FLEX maps', 'Cave Ridge (2)')), m2);
+  ok('again: the identical tiles folder is reused, nothing copied twice', m2.j.layers.find(l => l.kind === 'tiles').url.includes('/pb/Cave%20Ridge/') && m2.j.tilesCopied === 0 && !fs.existsSync(path.join(pb, 'FLEX', 'Maps', 'Cave Ridge (2)')), m2);
   // a different set of tiles under the same folder name gets a free name
-  fs.writeFileSync(path.join(pb, 'FLEX maps', 'Cave Ridge', 'tiles.json'), '{"maxzoom":16}');
+  fs.writeFileSync(path.join(pb, 'FLEX', 'Maps', 'Cave Ridge', 'tiles.json'), '{"maxzoom":16}');
   const m3 = await post('move', { from: 'pa', to: 'pb', layers });
-  ok('a different folder of the same name: copied under a free name, the link follows', m3.j.layers.find(l => l.kind === 'tiles').url.includes('/pb/Cave%20Ridge%20(2)/') && fs.existsSync(path.join(pb, 'FLEX maps', 'Cave Ridge (2)', '17', '1', '2.png')), m3);
+  ok('a different folder of the same name: copied under a free name, the link follows', m3.j.layers.find(l => l.kind === 'tiles').url.includes('/pb/Cave%20Ridge%20(2)/') && fs.existsSync(path.join(pb, 'FLEX', 'Maps', 'Cave Ridge (2)', '17', '1', '2.png')), m3);
   m = await post('move', { from: 'pb', to: 'mine', layers });
   ok('project B → My data', m.s === 200 && m.j.layers.length === 2, m);
   // refusals

@@ -16,7 +16,7 @@
 //
 // The manifest names the project with an empty name on purpose: importing a sync file sets the project's name from the
 // manifest when it is not empty (project-history.js importSync → POST /api/lib/projects), and the receiving computer's
-// name must stay as it is. Hillshade tiles are folder files (FLEX maps/<name>/), not entries: they do not travel here;
+// name must stay as it is. Hillshade tiles are folder files (FLEX/Maps/<name>/), not entries: they do not travel here;
 // the tiles link carries ?dem=<patch blobs>, so the receiving FLEX draws the hillshade from the terrain patches.
 'use strict';
 const http = require('http');

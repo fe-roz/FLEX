@@ -17,7 +17,7 @@
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js (it said so)
-  const { pj, filesToPages, setProject, archive, FL, el, btn, esc, when, toast, dialog, choose, record, render, refreshCard, openCard, flyTo, caveFor, caveName, partsOf, stationPos, stationsOf, docEl, docGroupsInto, docsForCard, stationsOfSurvey, docOpen, docByPage, describe, headsFor, targetLabel, editNote, noteEl, declAt, yearOf, imps, who, ensureAuthor, linkFile, editCave, newProject, refresh, editLead, renameProject, editDescription, importSync, acceptAbove, reload, post, closeCard, stopVideos, videoEl, fileOpen, galleryClose, addPages, editTags, leadEl, leadsAt, leadSummary, blobUrl, docSub, storeBytes, pickFiles, cardTarget, $, api, loadAll, onSelect, drawField, drawLeads, banner, exportLeadId, exportLeadFields } = X;
+  const { pj, filesToPages, setProject, archive, FL, el, btn, esc, when, toast, dialog, choose, record, render, refreshCard, openCard, flyTo, caveFor, caveName, partsOf, stationPos, stationsOf, docEl, docGroupsInto, docsForCard, stationsOfSurvey, docOpen, docByPage, describe, headsFor, targetLabel, editNote, noteEl, declAt, yearOf, imps, who, ensureAuthor, linkFile, editCave, newProject, openFolder, refresh, editLead, renameProject, editDescription, importSync, acceptAbove, reload, post, closeCard, stopVideos, videoEl, fileOpen, galleryClose, addPages, editTags, leadEl, leadsAt, leadSummary, blobUrl, docSub, storeBytes, pickFiles, cardTarget, $, api, loadAll, onSelect, drawField, drawLeads, banner, exportLeadId, exportLeadFields } = X;
   delete window._pjParts;
 
   pj._filesToPages = filesToPages;               // tests
@@ -27,7 +27,7 @@
   // ── For project-segments.js (segments and the review queue) ───────────────
   window._pjApi = { pj, FL, el, btn, esc, when, toast, dialog, choose, record, render, refreshCard, openCard, flyTo,
     caveFor, caveName, partsOf, stationPos, stationsOf, docEl, docGroupsInto, docsForCard, stationsOfSurvey, docOpen, docByPage, describe, headsFor, targetLabel,
-    editNote, noteEl, declAt, yearOf, imps, who, ensureAuthor, linkFile, editCave, newProject, refresh, editLead, renameProject, editDescription, setProject, importSync, acceptAbove, reload, archive, post, closeCard,
+    editNote, noteEl, declAt, yearOf, imps, who, ensureAuthor, linkFile, editCave, newProject, openFolder, refresh, editLead, renameProject, editDescription, setProject, importSync, acceptAbove, reload, archive, post, closeCard,
     stopVideos, videoEl, fileOpen, galleryClose, addPages, editTags, leadEl, leadsAt, leadSummary, blobUrl, docSub,
     filesToPages, storeBytes, pickFiles, cardTarget, drawLeads, exportLeadId, exportLeadFields };
 
@@ -64,6 +64,27 @@
     }, 1500);
     // Another tab may have written: reload when coming back.
     window.addEventListener('focus', async () => { if (pj.ready && !document.querySelector('.pj-modal')) { await loadAll(); render(); refreshCard(); if (window._pjSeg) window._pjSeg.changed(null); } });
+    // Another computer wrote (a shared folder synced by Google Drive, Dropbox…): its log grew. Read again and say
+    // who added what. Checked every 10 s while a project is open (not a snapshot, not while a dialog is open).
+    // The baseline is the stamp taken when the project's logs were read (loadAll), so changes made right after
+    // opening are noticed too.
+    setInterval(async () => {
+      if (!pj.ready || !pj.pid || pj.at || document.querySelector('.pj-modal') || document.hidden) return;
+      let s; try { s = (await api('stamp?project=' + encodeURIComponent(pj.pid))).stamp; } catch (_) { return; }
+      if (!pj.stamp || pj.stamp.pid !== pj.pid) { pj.stamp = { pid: pj.pid, s }; return; }
+      if (s === pj.stamp.s) return;
+      const before = new Set(pj.proj.concat(pj.docs).map(e => e.id)), pid = pj.pid;
+      await loadAll();
+      if (pid !== pj.pid) return;
+      if (!pj.stamp || pj.stamp.pid !== pid) pj.stamp = { pid, s };       // (the read's own stamp failed: not again for the same change)
+      const fresh = pj.proj.concat(pj.docs).filter(e => !before.has(e.id) && e.dev !== pj.dev);
+      if (!fresh.length) return;
+      render(); refreshCard(); drawField(); drawLeads();
+      if (window._pjSeg) window._pjSeg.changed(null);
+      if (window._pjf) window._pjf.changed(null);
+      const names = [...new Set(fresh.map(e => e.who || 'someone'))];
+      toast(`${names.slice(0, 2).join(' and ')}${names.length > 2 ? ' and others' : ''} added ${fresh.length} change${fresh.length === 1 ? '' : 's'} (shared folder)`);
+    }, 10000);
   }
 
   const css = `
@@ -109,6 +130,16 @@
   .pj-modal-text { line-height: 1.45; color: rgba(255,255,255,.8); }
   .pj-modal-btns { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
   .pj-choices { display: flex; flex-direction: column; gap: 4px; }
+  .pjo { display: flex; flex-direction: column; gap: 6px; }
+  .pjo-bar { display: flex; gap: 4px; align-items: center; }
+  .pjo-bar .pj-btn { margin: 0; }
+  .pjo-path { flex: 1; min-width: 0; font-family: ui-monospace, monospace; }
+  .pjo-roots { display: flex; flex-wrap: wrap; gap: 3px; }
+  .pjo-list { display: flex; flex-direction: column; max-height: 300px; overflow: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 3px; }
+  .pjo-dir { display: flex; justify-content: space-between; gap: 8px; text-align: left; font: inherit; font-size: 12px; color: #e8e8ee; background: none; border: none; border-radius: 4px; padding: 5px 8px; cursor: pointer; }
+  .pjo-dir:hover { background: rgba(255,255,255,.08); }
+  .pjo-proj { color: #9fe3bd; }
+  .pjo-what { min-height: 1.3em; }
   .pj-choices .pj-btn { text-align: left; padding: 7px 10px; }
   .pj-form { display: flex; flex-direction: column; gap: 7px; }
   .pj-f-l { font-size: 11px; color: rgba(255,255,255,.6); margin-bottom: 2px; }

@@ -7,7 +7,7 @@
 //     a polygon already on the map, or the Export box).
 //
 // Where results go: the open project; with no project, 👤 My data (user_files/mine/, the private project "mine":
-// patch blobs in its .flex/blobs, hillshade tiles in FLEX maps/<name>/). Generate with no project offers the
+// patch blobs in its .flex/blobs, hillshade tiles in FLEX/Maps/<name>/, older ones in FLEX maps/<name>/). Generate with no project offers the
 // point clouds that are loaded.
 //
 // Moving: a patch and its hillshade between the project and My data, or to another project, waits for 💾 Save like the

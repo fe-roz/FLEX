@@ -82,9 +82,9 @@ const lines = t => t.split('\n').filter(Boolean).map(JSON.parse);
   // Project numbers kept for the Projects list: in the project's .flex/ (a folder project), else in the settings.
   ok('GET stats: none yet', (await get('stats?project=proj2')).body === null);
   await get('stats?project=proj2', { method: 'POST', body: JSON.stringify({ v: 1, caves: { A: { length: 12 } }, footprint: [[1, 2]] }) });
-  ok('POST stats → the project folder', (await get('stats?project=proj2')).body.caves.A.length === 12 && fs.existsSync(path.join(lib.projDir('proj2'), '.flex', 'stats.json')));
+  ok('POST stats → kept on this computer, not in the shared folder', (await get('stats?project=proj2')).body.caves.A.length === 12 && fs.existsSync(path.join(lib.ROOT, 'stats', 'proj2.json')) && !fs.existsSync(path.join(lib.projDir('proj2'), '.flex', 'stats.json')));
   await get('stats?project=proj1', { method: 'POST', body: JSON.stringify({ v: 1, caves: {} }) });
-  ok('stats of a project with no folder → settings', (await get('stats?project=proj1')).body.v === 1 && !!lib.kv()['stats:proj1']);
+  ok('stats of a project with no folder → this computer', (await get('stats?project=proj1')).body.v === 1 && fs.existsSync(path.join(lib.ROOT, 'stats', 'proj1.json')));
   ok('stats: bad project id → not found', (await get('stats?project=..%2Fx')).s === 404);
   // 📄 Docs: the project folder as on disk, and a file from it (read only, never .flex, never outside).
   const pd2 = lib.projDir('proj2');
@@ -115,7 +115,7 @@ const lines = t => t.split('\n').filter(Boolean).map(JSON.parse);
   // ── Project folders ───────────────────────────────────────────────────────
   lib.setProject('pf', 'Ridge: Area/1');
   const pf = path.join(PD, 'Ridge- Area-1');
-  ok('folder: safe name, skeleton', fs.existsSync(path.join(pf, '.flex', 'project.json')) && fs.existsSync(path.join(pf, 'To sort')) && lib.projDir('pf') === pf, fs.readdirSync(PD));
+  ok('folder: safe name, skeleton', fs.existsSync(path.join(pf, '.flex', 'project.json')) && ['Survey Data', 'Sketches', 'Inbox', 'FLEX'].every(d => fs.existsSync(path.join(pf, d))) && !fs.existsSync(path.join(pf, 'To sort')) && lib.projDir('pf') === pf, fs.readdirSync(PD));
   lib.setProject('pf2', 'Ridge: Area/1');
   ok('folder: same name → “(2)”', lib.projDir('pf2') === pf + ' (2)');
   const fe = lib.append('p-pf', { op: 'project.set', name: 'Ridge' });

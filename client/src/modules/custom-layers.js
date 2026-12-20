@@ -313,10 +313,10 @@
     if (!r.ok || !j.h) throw new Error(j.error || 'could not store it');
     return j.h + '.' + ext;
   }
-  /** A visible copy in the project folder (FLEX maps/…), so the project's file list shows what FLEX made. Best effort. */
+  /** A visible copy in the project folder (FLEX/Maps/…), so the project's file list shows what FLEX made. Best effort. */
   async function keepCopy(file, bytes) {
     const pid = PJ().pid; if (!pid) return;
-    try { await fetch('/api/lib/putfile?project=' + encodeURIComponent(pid) + '&path=' + encodeURIComponent('FLEX maps/' + file), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }); }
+    try { await fetch('/api/lib/putfile?project=' + encodeURIComponent(pid) + '&path=' + encodeURIComponent('FLEX/Maps/' + file), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }); }
     catch (e) { console.warn('[layers] keepCopy', file, e); }
   }
   /** Keep a layer entry in the open project, or in My data (no project open, or dest 'mine'). */
