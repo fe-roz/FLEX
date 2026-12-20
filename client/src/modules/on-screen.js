@@ -99,12 +99,12 @@
   }
   // Clear of the north compass at the top centre (#north_compass_overlay): beside it on its right, or under it
   // when there is no room there.
-  /** Top left of the map, just right of the strip and any open pane (Felipe 2026-12-20), clear of the north compass. */
+  /** Top left of the map, just right of the strip, any open pane and the Save / Coordinates boxes (Felipe 2026-12-20), clear of the north compass. */
   function leftEdge() {
     let x = 0;
-    for (const sel of ['#flex-rail', '#toolbar > .collapse.show']) {
+    for (const sel of ['#flex-rail', '#toolbar > .collapse.show', '#flex-topbar', '#coord_container']) {      // Save / Updates and Coordinates sit at the top left too (tester, PR 24)
       const e = document.querySelector(sel), r = e && e.getBoundingClientRect();
-      if (r && r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && r.left < window.innerWidth / 2) x = Math.max(x, r.right);
+      if (r && r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && r.left < window.innerWidth / 2 && r.top < 200) x = Math.max(x, r.right);
     }
     return Math.round(x + 12);
   }
