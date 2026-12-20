@@ -14,6 +14,7 @@
 //   POST datasets/<id>/download | pause | check | build | cancel | delete
 //   GET  datasets/<id>/log?which=entwine     the log file of the last build (text)
 //   GET  ept/<id>/<path>             the built point cloud, static (Range, HEAD), only from that copy's ept folder
+//   workerJob(params, ctx), listFor(project)   the same steps asked by another FLEX of a shared project (worker.js kind "lidar")
 //
 // Storage: <dir>/<id>/ = dataset.json, laz/, ept/, logs/. dir = FLEX_LIDAR_DIR (default user_files/lidar). Only this file
 // writes dataset.json. States (after the old backend's): NotStarted, Queued, Downloading, Paused, Incomplete, Error,
@@ -111,6 +112,7 @@ function lidarLocalApi(opts) {
   const DEF = { limitGb: numEnv('FLEX_LIDAR_LIMIT_GB', 100, 0.000001, 100000), parallel: Math.round(numEnv('FLEX_LIDAR_PARALLEL', 4, 1, 16)),
     threads: Math.round(numEnv('FLEX_ENTWINE_THREADS', Math.max(1, Math.min(8, os.cpus().length)), 1, 64)) };
   const marginBytes = numEnv('FLEX_LIDAR_MARGIN_GB', 2, 0, 1000) * GB;
+  const pollMs = opts.pollMs || 1000;                 // how often a worker job looks at its copy
   const jobs = {};
   const D = new Map();                               // id → dataset (dataset.json in memory)
   const Q = { net: [], build: [] }, RUN = { net: null, build: null };
@@ -462,22 +464,33 @@ function lidarLocalApi(opts) {
   // ── routes ──
   async function find(req, res) {
     let o; try { o = JSON.parse(await body(req)); } catch (_) { return json(res, { ok: false, error: 'Invalid JSON' }, 400); }
+    const r = findRing(o.ring);
+    if (r.error) return json(res, { ok: false, error: r.error }, 400);
+    json(res, { ok: true, jobId: r.id });
+    await r.done;
+  }
+  /** Start a search of the USGS tiles over a ring → { id, job, done: Promise } | { error }. */
+  function findRing(ringIn) {
+    const o = { ring: ringIn };
     let ring = Array.isArray(o.ring) ? o.ring.filter(lonlat).map(p => [+p[0], +p[1]]) : [];
     if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
-    if (ring.length < 3) return json(res, { ok: false, error: 'choose the area first (draw it or pick a saved one)' }, 400);
-    if (ring.length > MAX_RING) return json(res, { ok: false, error: 'the area has too many corners' }, 400);
+    if (ring.length < 3) return { error: 'choose the area first (draw it or pick a saved one)' };
+    if (ring.length > MAX_RING) return { error: 'the area has too many corners' };
     const { id, job } = newJob('find', 'Local LiDAR: find the USGS tiles', null);
     const dir = path.join(root, '_find', id);
     fs.mkdirSync(dir, { recursive: true });
     writeJson(path.join(dir, 'area.json'), { ring });
-    json(res, { ok: true, jobId: id });
     try {                                              // the last few searches stay, older ones go
       const all = fs.readdirSync(path.join(root, '_find')).filter(n => ID_RE.test(n) && n !== id).map(n => ({ n, t: fs.statSync(path.join(root, '_find', n)).mtimeMs })).sort((a, b) => b.t - a.t);
       all.slice(8).forEach(x => { if (!jobs[x.n] || jobs[x.n].status !== 'running') fs.rmSync(path.join(root, '_find', x.n), { recursive: true, force: true }); });
     } catch (_) {}
-    const code = await runPython(job, ['find', '--area', path.join(dir, 'area.json'), '--out', path.join(dir, 'found.json')], null);
-    const okRes = code === 0 && fs.existsSync(path.join(dir, 'found.json'));
-    end(job, okRes && !job.cancelled, why(job, 'The search failed' + (code > 0 ? ` (exit ${code})` : '')));
+    const done = (async () => {
+      const code = await runPython(job, ['find', '--area', path.join(dir, 'area.json'), '--out', path.join(dir, 'found.json')], null);
+      const okRes = code === 0 && fs.existsSync(path.join(dir, 'found.json'));
+      end(job, okRes && !job.cancelled, why(job, 'The search failed' + (code > 0 ? ` (exit ${code})` : '')));
+      return okRes && !job.cancelled;
+    })();
+    return { id, job, done };
   }
   const foundOf = id => (ID_RE.test(String(id || '')) ? readJson(path.join(root, '_find', id, 'found.json')) : null);
   function findStatus(res, id) {
@@ -488,12 +501,18 @@ function lidarLocalApi(opts) {
   }
   async function create(req, res) {
     let o; try { o = JSON.parse(await body(req)); } catch (_) { return json(res, { ok: false, error: 'Invalid JSON' }, 400); }
+    const r = createDataset(o);
+    if (r.error) return json(res, { ok: false, error: r.error }, r.code || 400);
+    json(res, { ok: true, id: r.ds.id, jobId: r.jobId, dataset: view(r.ds) });
+  }
+  /** A new copy from a finished search: o = { find, groups: [key…], name, auto, start } (+ extra: fields kept on the copy) → { ds, jobId } | { error }. */
+  function createDataset(o, extra) {
     load();
     const found = foundOf(o.find);
-    if (!found || !Array.isArray(found.groups)) return json(res, { ok: false, error: 'Find the tiles first' }, 400);
+    if (!found || !Array.isArray(found.groups)) return { error: 'Find the tiles first' };
     const keys = Array.isArray(o.groups) ? o.groups.map(String) : [];
     const groups = found.groups.filter(g => keys.includes(g.key));
-    if (!groups.length) return json(res, { ok: false, error: 'Tick at least one project to take' }, 400);
+    if (!groups.length) return { error: 'Tick at least one project to take' };
     const area = readJson(path.join(root, '_find', o.find, 'area.json')) || {};
     const files = [], names = new Set();
     groups.forEach((g, gi) => (g.files || []).forEach(f => {
@@ -505,18 +524,19 @@ function lidarLocalApi(opts) {
       names.add(name.toLowerCase());
       files.push({ name, url: f.url, size: num(f.size) && f.size > 0 ? Math.round(f.size) : 0, exact: false, state: 'pending', group: g.key });
     }));
-    if (!files.length) return json(res, { ok: false, error: 'Those projects list no files' }, 400);
-    if (files.length > MAX_FILES) return json(res, { ok: false, error: `That is ${files.length} files, more than one copy can hold (${MAX_FILES}): take a smaller area` }, 400);
+    if (!files.length) return { error: 'Those projects list no files' };
+    if (files.length > MAX_FILES) return { error: `That is ${files.length} files, more than one copy can hold (${MAX_FILES}): take a smaller area` };
     const name = String(o.name == null ? '' : o.name).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || 'Local LiDAR';
     const id = newId('l');
     const ds = { id, name, created: new Date().toISOString(), ring: area.ring || null, bbox: found.bbox || null,
       groups: groups.map(g => ({ key: g.key, name: g.name, project: g.project, workunit: g.workunit, year: g.year || null, ql: g.ql || null, crs: g.crs || null, whole: !!g.whole, count: (g.files || []).length })),
       files, state: 'NotStarted', auto: o.auto !== false, error: null, jobId: null, busy: null };
+    if (extra) Object.assign(ds, extra);
     fs.mkdirSync(path.join(dsDir(id), 'laz'), { recursive: true }); fs.mkdirSync(path.join(dsDir(id), 'logs'), { recursive: true });
     D.set(id, ds); save(ds);
     let started = null;
     if (o.start) started = startDownload(ds, {});
-    json(res, { ok: true, id, jobId: started && started.jobId ? started.jobId : null, dataset: view(ds) });
+    return { ds, jobId: started && started.jobId ? started.jobId : null };
   }
   /** Remove ONE copy: its own folder inside the LiDAR folder, with a dataset.json, not a link to somewhere else. */
   function remove(ds) {
@@ -581,6 +601,76 @@ function lidarLocalApi(opts) {
     json(res, Object.assign({ ok: true }, r.jobId ? { jobId: r.jobId } : {}, D.has(ds.id) ? { dataset: view(ds) } : {}));
   }
 
+  // ── as a worker job (worker.js kind "lidar"): another FLEX of a shared project asks this computer to make or carry on a copy ──
+  // params: { project, action: 'get', name, ring, groups: [key…], auto }  find the tiles over the ring, take the projects with
+  //                                                                       those keys, download (then check and build when auto)
+  //         { project, action: 'download' | 'check' | 'build', dataset }   a step on a copy made for that project
+  // The copy stays on this computer (raw LAZ never goes into the project); it is listed to the project through the worker's
+  // heartbeat (listFor). A try after a failure carries on the same copy (ds.workerJob), it does not make a second one.
+  const final = msg => Object.assign(new Error(msg), { final: true });
+  async function workerJob(params, ctx) {
+    load();
+    const p = params || {}, project = String(p.project || '');
+    if (!ID_RE.test(project)) throw final('The job names no project.');
+    let ds = [...D.values()].find(d => d.workerJob && d.workerJob === ctx.jobId) || null, action = String(p.action || '');
+    if (ds && action === 'get') action = 'download';
+    if (!ds && action === 'get') {
+      ctx.progress(1, 'Asking USGS which LiDAR covers the area');
+      const f = findRing(p.ring);
+      if (f.error) throw final(f.error);
+      const onAbort = () => { f.job.cancelled = true; try { if (f.job.proc) f.job.proc.kill(); } catch (_) {} };
+      ctx.signal.addEventListener('abort', onAbort);
+      const okFind = await f.done;
+      ctx.signal.removeEventListener('abort', onAbort);
+      if (ctx.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
+      if (!okFind) throw new Error(f.job.error || 'The search failed.');
+      const found = foundOf(f.id) || {}, keys = (Array.isArray(p.groups) ? p.groups.map(String) : []).filter(k => (found.groups || []).some(g => g.key === k));
+      if (!keys.length) throw final('The LiDAR projects asked for were not found over this area here.');
+      const r = createDataset({ find: f.id, groups: keys, name: p.name, auto: p.auto !== false, start: true }, { project, workerJob: ctx.jobId });
+      if (r.error) throw final(r.error);
+      ds = r.ds;
+      ctx.log(`Made the copy “${ds.name}” (${ds.files.length} files)`);
+    } else {
+      if (!ds) { ds = get(p.dataset); if (!ds || ds.project !== project) throw final('That copy is not on this computer for this project.'); }
+      if (!ds.jobId) {
+        const r = action === 'download' ? (counts(ds).done === ds.files.length && ds.files.length ? null : startDownload(ds, {}))
+          : action === 'check' ? startCheck(ds, { fix: true }) : action === 'build' ? startBuild(ds) : { error: 'Unknown step.', code: 400 };
+        if (r && r.error) throw final(r.error);
+      }
+    }
+    const onAbort = () => { cancel(ds); };
+    ctx.signal.addEventListener('abort', onAbort);
+    const share = { download: [0, 70], check: [70, 80], build: [80, 99] };
+    let last = '';
+    while (ds.jobId && D.has(ds.id)) {
+      const job = jobs[ds.jobId];
+      if (job) {
+        const [a, b] = p.action === 'get' && ds.auto ? share[job.kind] || [0, 99] : [0, 99], pc = job.pct == null ? 0 : pctOf(job);
+        const msg = (job.waiting ? 'Waiting for the job before it' : (job.kind === 'check' ? 'Checking: ' : job.kind === 'build' ? 'Building: ' : '') + (job.progress[job.progress.length - 1] || 'Working'));
+        ctx.progress(a + (b - a) * (pc || 0) / 100, msg);
+        if (msg !== last && !job.live) { ctx.log(msg); last = msg; }
+      }
+      await new Promise(r => setTimeout(r, pollMs));
+    }
+    ctx.signal.removeEventListener('abort', onAbort);
+    if (ctx.signal.aborted) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
+    const c = counts(ds);
+    const what = `“${ds.name}”: ${c.done} of ${c.total} files, ${ds.state === 'Ready' ? 'built' + (ds.ept && ds.ept.points ? ', ' + ds.ept.points + ' points' : '') : ds.state}`;
+    const wanted = action === 'build' || (action === 'get' && ds.auto) ? 'Ready' : action === 'check' ? null : 'Downloaded';
+    if (ds.error && ds.state !== 'Ready') throw new Error(what + '. ' + ds.error);
+    if (wanted && ds.state !== wanted && !(wanted === 'Downloaded' && ds.state === 'Ready')) throw new Error(what + '.');
+    return { summary: what + '. The copy stays on the worker (Local LiDAR).' };
+  }
+  /** The copies made for a project, as the worker's heartbeat lists them to that project (no folders, no file names). */
+  function listFor(project) {
+    load();
+    return [...D.values()].filter(d => d.project && d.project === project).sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, 30).map(d => {
+      const v = view(d);
+      return { id: v.id, name: v.name, state: v.state, files: v.files, disk: v.bytes.disk, expected: v.bytes.expected, points: v.points, error: v.error,
+        job: v.job ? { kind: v.job.kind, pct: v.job.pct, waiting: v.job.waiting } : null, can: { download: v.can.download, check: v.can.check, build: v.can.build } };
+    });
+  }
+
   /** /api/lidar-local/<rest> */
   function handle(req, res, rest, query) {
     const fail = e => { try { json(res, { ok: false, error: e.message || String(e) }, 500); } catch (_) {} };
@@ -598,7 +688,7 @@ function lidarLocalApi(opts) {
       return json(res, { ok: false, error: 'not found' }, 404);
     } catch (e) { return fail(e); }
   }
-  return { jobs, pctOf, handle, status, root, datasets: () => { load(); return [...D.values()]; } };
+  return { jobs, pctOf, handle, status, root, workerJob, listFor, datasets: () => { load(); return [...D.values()]; } };
 }
 
 module.exports = lidarLocalApi;

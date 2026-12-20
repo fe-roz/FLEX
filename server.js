@@ -993,7 +993,8 @@ const jobsApi = require('./jobs_api')({ sources: {
 const flexWorker = require('./worker')({ library, userFiles: path.dirname(library.ROOT), log: m => console.log(m), handlers: {
     check: { label: 'Worker check', run: async ctx => { ctx.progress(50, 'Checking'); await new Promise(r => setTimeout(r, 1000)); return { summary: 'The worker is running and can write to this project.' }; } },
     area:  { label: 'Process area', run: ctx => areaGen.workerJob(ctx.params, ctx) },          // results: FLEX/Areas/<id>.zip
-}, periodic: {
+    lidar: { label: 'Local LiDAR', run: ctx => lidarLocal.workerJob(ctx.params, ctx) },        // the copy stays on the worker
+}, shares: { lidar: pid => lidarLocal.listFor(pid) }, periodic: {
     // The project's CalTopo maps into FLEX/CalTopo backup/<map>/ every hour (caltopo_backup.js); reads CalTopo with this computer's key
     'caltopo-backup': { label: 'CalTopo backup', everyMs: 3600e3, run: async (pid, dir) => {
         const maps = library.caltopoMaps(pid);

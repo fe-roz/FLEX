@@ -111,7 +111,7 @@ function jobView(dir, id, nowMs) {
   };
 }
 
-module.exports = function makeWorker({ library, userFiles, handlers = {}, collectors = {}, periodic = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
+module.exports = function makeWorker({ library, userFiles, handlers = {}, shares = {}, collectors = {}, periodic = {}, now = () => Date.now(), pollMs = POLL_MS, beatMs = BEAT_MS,
   settleMs = CLAIM_SETTLE_MS, backoffMs = BACKOFF_MS, log = () => {} }) {
   const CONFIG = path.join(userFiles, 'worker.json');
   const COLLECTED = path.join(userFiles, 'worker-collected.json');     // jobs whose results this computer has taken in
@@ -156,7 +156,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
       const m = /^([A-Za-z0-9_-]{1,40})\.json$/.exec(n); if (!m) continue;
       const b = readJson(path.join(workersDir(d), n)); if (!b || b.dev !== m[1] || !Number.isFinite(b.at)) continue;
       out.push({ tasks: b.tasks && typeof b.tasks === 'object' ? b.tasks : {}, dev: b.dev, name: cleanName(b.name) || 'A FLEX worker', at: b.at, online: b.state !== 'off' && t - b.at < Math.max(ONLINE_MS, 3 * (b.every || 60) * 1000),
-        kinds: Array.isArray(b.kinds) ? b.kinds.filter(k => KIND_RE.test(k)) : [], job: b.job || null, queued: b.queued || 0, me: b.dev === me() });
+        kinds: Array.isArray(b.kinds) ? b.kinds.filter(k => KIND_RE.test(k)) : [], shared: b.shared && typeof b.shared === 'object' ? b.shared : {}, job: b.job || null, queued: b.queued || 0, me: b.dev === me() });
     }
     return out.sort((a, b) => b.at - a.at);
   }
@@ -169,7 +169,7 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
     if (Buffer.byteLength(stable(params || {})) > MAX_PARAMS) throw new Error('The job settings are too large.');
     const key = keyOf(kind, params);
     const same = listJobs(d).find(j => j.key === key && j.kind === kind && ['waiting', 'claimed', 'running', 'retrying', 'done'].includes(j.status) && !j.cancelRequested
-      && (j.status !== 'done' || j.results.every(r => fs.existsSync(path.join(d, r)))));
+      && (j.status !== 'done' || (j.results.length > 0 && j.results.every(r => fs.existsSync(path.join(d, r))))));   // a done job with nothing in the project (a step on the worker) is asked again
     if (same) return { job: same, existing: true };
     const t = now(), id = newId(t);
     writeJson(path.join(jobsDir(d), id, 'request.json'), { v: VERSION, id, kind, params: params || {}, key, label: cleanName(label) || kind, who: cleanName(who), dev: me(), at: t });
@@ -237,8 +237,16 @@ module.exports = function makeWorker({ library, userFiles, handlers = {}, collec
       const ran = readJson(PERIODIC) || {}, tasks = {};
       Object.keys(periodic).filter(k => c.tasks[k]).forEach(k => { const r = ran[k + '|' + pid] || {}; tasks[k] = { label: periodic[k].label || k, every: Math.round(periodic[k].everyMs / 1000), at: r.at || null, ok: r.ok !== false, note: scrub(String(r.note || '').split(dir).join('<project>')) }; });
       writeJson(path.join(workersDir(dir), me() + '.json'), { v: VERSION, dev: me(), name: c.name, at: t, every: Math.round(beatMs / 1000), state: c.enabled ? 'on' : 'off',
-        kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued, tasks });
+        kinds: Object.keys(handlers).filter(k => KIND_RE.test(k)), job, queued, tasks, shared: sharedFor(pid, dir) });
     }
+  }
+  /** What this worker lists to a project besides its jobs (shares: { name: pid => data }, e.g. the Local LiDAR copies made for it), trimmed of folders. */
+  function sharedFor(pid, dir) {
+    const out = {};
+    for (const k of Object.keys(shares)) {
+      try { const v = shares[k](pid); if (v != null) out[k] = JSON.parse(scrub(JSON.stringify(v).split(JSON.stringify(dir).slice(1, -1)).join('<project>'))); } catch (_) {}
+    }
+    return out;
   }
   function etaOf(b) {
     if (!b || !(b.pct > 2) || b.pct >= 100) return null;
