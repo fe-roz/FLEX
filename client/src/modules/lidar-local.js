@@ -91,7 +91,28 @@
     if (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1]) r.pop();
     return r.length >= 3 ? r : null;
   }
-  const pure = { STATE, TONE, fmtBytes, fmtN, totals, fits, totalLine, copyLine, actions, ringOf, boxRing };
+  /** The copies a worker made for the open project (its heartbeat, run-on.js status) → [{ worker, online, copies }]. */
+  function serverCopies(st) {
+    return ((st && st.workers) || []).filter(x => !x.me && x.shared && Array.isArray(x.shared.lidar) && x.shared.lidar.length)
+      .map(x => ({ worker: x.name, online: !!x.online, copies: x.shared.lidar }));
+  }
+  /** A server copy's second line and buttons (steps asked of the worker; Load is not offered: the cloud is on the worker). */
+  function serverLine(c) {
+    const f = c.files || {}, p = [];
+    p.push(f.done === f.total ? plural(f.total, 'file', 'files') : `${fmtN(f.done)} of ${plural(f.total, 'file', 'files')}`);
+    if (f.bad) p.push(f.bad + ' bad');
+    p.push(fmtBytes(c.disk) + ' on its disk' + (f.done < f.total && c.expected ? ' of about ' + fmtBytes(c.expected) : ''));
+    if (c.points) p.push(fmtN(c.points) + ' points');
+    return p.join(' · ');
+  }
+  function serverActions(c) {
+    const k = c.can || {}, a = [];
+    if (k.download) a.push({ act: 'download', label: c.state === 'Paused' || c.state === 'Incomplete' ? 'Go on' : 'Download' });
+    if (k.check) a.push({ act: 'check', label: 'Check' });
+    if (k.build) a.push({ act: 'build', label: c.state === 'Ready' ? 'Build again' : 'Build' });
+    return a;
+  }
+  const pure = { STATE, TONE, fmtBytes, fmtN, totals, fits, totalLine, copyLine, actions, ringOf, boxRing, serverCopies, serverLine, serverActions };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (!root || !root.document) return;
 
@@ -218,11 +239,12 @@
   }
   function paintTotal() {
     const line = $('ll-total'); if (!line || !S.found) return;
-    const t = totals(S.found.groups, S.ticked), f = fits(t.bytes, S.status);
+    const onServer = !!(w._runOn && w._runOn.choice('lidar') === 'server');   // the worker checks its own disk and limit
+    const t = totals(S.found.groups, S.ticked), f = onServer ? { ok: true, why: '' } : fits(t.bytes, S.status);
     line.textContent = totalLine(t);
     const over = $('ll-over'); over.hidden = f.ok; over.textContent = f.why;
     const b = $('ll-download'); b.disabled = !t.groups || !f.ok || !!S.busy.create;
-    const nt = $('ll-notool'); if (nt) nt.hidden = !(S.status && S.status.entwine && !S.status.entwine.found && S.auto);
+    const nt = $('ll-notool'); if (nt) nt.hidden = onServer || !(S.status && S.status.entwine && !S.status.entwine.found && S.auto);
   }
   async function create() {
     if (!S.found || !S.findId) return { ok: false, error: 'find first' };
@@ -230,6 +252,16 @@
     if (!keys.length) return { ok: false, error: 'nothing ticked' };
     S.busy.create = true; paintTotal();
     const name = (($('ll-name') || {}).value || '').trim() || (a && a.name) || 'Local LiDAR';
+    if (w._runOn && w._runOn.choice('lidar') === 'server' && a) {      // Run on: server: the worker finds the same tiles and keeps the copy (run-on.js)
+      const pid = (w._pj && w._pj.pid) || '';
+      const r = await w._runOn.submit('lidar', { project: pid, action: 'get', name, ring: a.ring, groups: keys, auto: S.auto }, 'Local LiDAR: ' + name);
+      S.busy.create = false;
+      if (!r.ok) { say(r.error || 'Could not ask the server.', true); paintTotal(); return r; }
+      S.found = null; S.findId = null; S.ticked = {}; S.nameSet = false;
+      say(r.existing ? `${r.worker || 'The server'} is already on “${name}”: see the Jobs strip.` : `Asked ${r.worker || 'the server'} to download “${name}”: it shows in the Jobs strip, and under “On the server” here; the copy stays on that computer.`);
+      paintFind(); paintGroups(); paintServer();
+      return r;
+    }
     const r = await call('POST', 'datasets', { name, find: S.findId, groups: keys, auto: S.auto, start: true });
     S.busy.create = false;
     if (!r.ok) { say(r.error || 'Could not make the copy.', true); paintTotal(); return r; }
@@ -300,6 +332,28 @@
     });
     if (box.dataset.h !== h) { box.dataset.h = h; box.innerHTML = h; }
   }
+  /** "On the server": the copies a worker keeps for this project, with the steps that can be asked of it. */
+  function paintServer() {
+    const box = $('ll-server'), hd = $('ll-server-h'); if (!box) return;
+    const groups = serverCopies(w._runOn && w._runOn.status());
+    box.hidden = hd.hidden = !groups.length;
+    let h = '';
+    groups.forEach(g => g.copies.forEach(c => {
+      const j = c.job, tone = TONE[c.state] || '';
+      h += `<div class="ll-card" data-sid="${esc(c.id)}" data-state="${esc(c.state)}"><div class="ll-c1"><b class="ll-nm">${esc(c.name)}</b><span class="ll-chip ${tone}">${esc(STATE[c.state] || c.state)}</span><span class="ll-chip">${esc(g.worker)}${g.online ? '' : ' · offline'}</span></div>
+        <div class="ll-c2">${esc(serverLine(c))}</div>`;
+      if (j) h += `<div class="ll-bar${j.pct == null ? ' wait' : ''}"><div style="width:${j.pct == null ? 100 : Math.max(2, j.pct)}%"></div></div><div class="ll-step">${esc(j.waiting ? 'Waiting for the job before it' : j.kind === 'check' ? 'Checking' : j.kind === 'build' ? 'Building' : 'Downloading')}</div>`;
+      if (c.error && !j) h += `<div class="ll-err">${esc(c.error)}</div>`;
+      h += '<div class="ll-btns">' + serverActions(c).map(a => `<button type="button" class="ll-btn" data-sact="${a.act}"${!g.online || j ? ' disabled' : ''}>${esc(a.label)}</button>`).join('') + '</div></div>';
+    }));
+    if (box.dataset.h !== h) { box.dataset.h = h; box.innerHTML = h; }
+  }
+  async function serverAct(id, what) {
+    const c = serverCopies(w._runOn && w._runOn.status()).flatMap(g => g.copies).find(x => x.id === id); if (!c || !w._runOn) return null;
+    const r = await w._runOn.submit('lidar', { project: (w._pj && w._pj.pid) || '', action: what, dataset: id }, `Local LiDAR: ${what} “${c.name}”`);
+    say(r.ok ? `Asked ${r.worker || 'the server'} to ${what} “${c.name}”: see the Jobs strip.` : (r.error || 'Could not ask the server.'), !r.ok);
+    return r;
+  }
   function paintStatus() {
     const line = $('ll-status'); if (!line) return;
     const s = S.status;
@@ -344,6 +398,9 @@
     b.appendChild(h('Local copies'));
     const list = el('div'); list.id = 'll-list'; b.appendChild(list);
     list.addEventListener('click', e => { const x = e.target.closest('[data-act]'), card = x && x.closest('[data-id]'); if (x && card && !x.disabled) act(card.dataset.id, x.dataset.act); });
+    const sh = h('On the server', 'Copies a worker keeps for this project (asked with Run on: server); they stay on that computer'); sh.id = 'll-server-h'; sh.hidden = true; b.appendChild(sh);
+    const sl = el('div'); sl.id = 'll-server'; sl.hidden = true; b.appendChild(sl);
+    sl.addEventListener('click', e => { const x = e.target.closest('[data-sact]'), card = x && x.closest('[data-sid]'); if (x && card && !x.disabled) serverAct(card.dataset.sid, x.dataset.sact); });
 
     b.appendChild(h('New copy', 'Choose an area, find the USGS LiDAR over it, tick what to take, download'));
     const fx = el('div', 'll-fixed'); fx.id = 'll-fixed'; fx.hidden = true; b.appendChild(fx);
@@ -364,7 +421,11 @@
     al.append(ac, el('span', null, 'then check and build'));
     const nt = el('div', 'll-dim'); nt.id = 'll-notool'; nt.hidden = true; nt.textContent = 'Entwine was not found, so the copy will be downloaded and checked but not built.';
     const db = el('button', 'll-btn pri ll-wide', 'Download'); db.type = 'button'; db.id = 'll-download'; db.addEventListener('click', () => { create(); });
-    tk.append(tl, ov, al, nt, db); b.appendChild(tk);
+    const ro = el('span'); ro.id = 'll-runon';                          // Run on: this computer / server (run-on.js)
+    tk.append(tl, ov, al, nt, ro, db); b.appendChild(tk);
+    try { if (w._runOn) w._runOn.attach(ro, 'lidar'); } catch (_) {}
+    ro.addEventListener('change', () => paintTotal());
+    w.addEventListener('flex-worker-status', paintServer);
 
     // Your own scans: point clouds you built yourself with Entwine, served from their folder (entwine-local.js; it was
     // "Link Entwine" under Point Clouds).
@@ -374,7 +435,7 @@
     ob.addEventListener('click', () => { if (w._entwineBtn) w._entwineBtn(); });
     b.appendChild(ob);
     try { if (w._entwineRender) w._entwineRender(); } catch (_) {}
-    paintList(); paintFind();
+    paintList(); paintFind(); paintServer();
   }
   function opened() {
     if (!isOpen()) { if (picker) picker.outline(false); return; }

@@ -20,7 +20,7 @@
   'use strict';
 
   // ── Pure ─────────────────────────────────────────────────────────────────
-  const KIND_LABEL = { area: 'Process area', check: 'Worker check' };
+  const KIND_LABEL = { area: 'Process area', check: 'Worker check', lidar: 'Local LiDAR' };
   const ONLINE_MS = 5 * 60e3;
   function ago(ms) { const m = Math.round(ms / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 48 * 60 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
   /** A point cloud this FLEX serves itself (localhost): the worker can't read it. */
@@ -90,6 +90,7 @@
     else ST = null;
     follow();
     repaintAll();
+    try { w.dispatchEvent(new CustomEvent('flex-worker-status', { detail: ST })); } catch (_) {}   // lidar-local.js lists the worker's copies
     const open = ST && ST.jobs.some(j => j.askedHere && !j.collected && !['failed', 'cancelled'].includes(j.status));
     timer = setTimeout(refresh, open ? 5000 : 30000);
     return ST;
