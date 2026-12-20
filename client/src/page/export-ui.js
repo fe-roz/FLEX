@@ -1,11 +1,11 @@
-// FLEX Export UI (bbox/polygon draw, export dialog, progress polling).
+// FLEX Export UI (the area via area-picker.js and its editable polygon, export dialog, progress polling).
 // Classic script (not an ES module): it ran as an inline script at parse time and
 // talks to flex.js through window.* hooks, so it keeps that timing.
 // ── FLEX Export UI ──────────────────────────────────────────────────────────
 (function() {
   'use strict';
   let _bboxCorner1 = null, _bboxCorner2 = null;
-  let _drawHandler = null, _drawEntity = null;
+  let _drawEntity = null;
   let _exportJobId = null, _pollTimer = null;
 
   // ── EPT dataset loader — reads directly from loaded Potree point clouds ───
@@ -75,47 +75,42 @@
   _hookAddPC();
   const _hookInterval = setInterval(() => { _hookAddPC(); if (window.addPC && window.addPC._eptRefreshHooked) clearInterval(_hookInterval); }, 500);
 
-  // ── Draw bbox ────────────────────────────────────────────────────────────
-  window._exportStartDraw = function() {
-    if (_drawHandler) return;
-    _exportClearBbox();
-    const banner = document.getElementById('export-draw-banner');
-    banner.style.display = 'block';
-    banner.innerHTML = '' + window.icon('pencil', '1.15em', 'ico-l') + 'Click first corner  ·  Esc to cancel';
-
-    // Esc handler
-    const onKey = (e) => { if (e.key === 'Escape') { _stopDraw(); } };
-    document.addEventListener('keydown', onKey);
-
-    let step = 0;
-    _drawHandler = new Cesium.ScreenSpaceEventHandler(cesiumViewer.canvas);
-
-    _drawHandler.setInputAction((mv) => {
-      const pos = _pickPos(mv.position);
-      if (!pos) return;
-      const carto = Cesium.Cartographic.fromCartesian(pos);
-      const lon = Cesium.Math.toDegrees(carto.longitude);
-      const lat = Cesium.Math.toDegrees(carto.latitude);
-
-      if (step === 0) {
-        _bboxCorner1 = [lon, lat];
-        step = 1;
-        banner.innerHTML = '' + window.icon('pencil', '1.15em', 'ico-l') + 'Click opposite corner  ·  Esc to cancel';
-      } else {
-        _bboxCorner2 = [lon, lat];
-        _drawRectEntity();
-        _stopDraw();
-        document.removeEventListener('keydown', onKey);
-        _updateBboxDisplay();
+  // ── The area: the shared area picker (area-picker.js) ────────────────────
+  // Draw a polygon or a box, a KML / KMZ polygon, the project footprint + margin, any polygon on the map or a
+  // processed area. A polygon becomes this panel's own editable polygon (drag corners, add one at a middle handle,
+  // right-click removes one); a box is drawn as before.
+  let _picker = null, _pickerSetting = false;
+  function _usePickedArea(a) {
+    if (_pickerSetting) return;
+    _pickerSetting = true;
+    try {
+      _clearArea();
+      if (!a) return;
+      if (a.polygon && a.polygon.length >= 3) { _exportSetPolygon(a.polygon, a.label === 'drawn' ? 'drawn' : a.label); }
+      else if (a.bbox) {
+        _bboxCorner1 = [a.bbox[0], a.bbox[1]]; _bboxCorner2 = [a.bbox[2], a.bbox[3]];
+        _drawRectEntity(); _updateBboxDisplay();
         document.getElementById('export_run_btn').disabled = false;
       }
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-
-    _drawHandler.setInputAction(() => {
-      _stopDraw();
-      document.removeEventListener('keydown', onKey);
-    }, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
-  };
+    } finally { _pickerSetting = false; }
+  }
+  function _ensurePicker() {
+    const host = document.getElementById('export_area_picker');
+    if (_picker || !host || !window._areaPicker) return _picker;
+    _picker = window._areaPicker.create({
+      host, exportPanel: true,
+      hasFootprint: () => !!(window._pj && window._pj.pid),
+      footprint: async () => { const pj = window._pj || {}; if (!pj.pid || !window._pjx || !window._pjx.info) return []; let nm = ''; try { nm = window._customLayers.api.projectName(); } catch (_) {} return (await window._pjx.info({ id: pj.pid, name: nm })).footprint || []; },
+      onChange: a => _usePickedArea(a),
+    });
+    return _picker;
+  }
+  window._exportAreaPicker = () => _ensurePicker();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _ensurePicker); else _ensurePicker();
+  window.addEventListener('flex-project-changed', () => { if (_picker) _picker.refresh(); });
+  // Opening Process refreshes the polygons on the map (they change while the panel is closed).
+  { const pane = document.getElementById('exportCollapsible');
+    if (pane) new MutationObserver(() => { if (pane.classList.contains('show') && _picker) _picker.refresh(); }).observe(pane, { attributes: true, attributeFilter: ['class'] }); }
 
   function _pickPos(windowPos) {
     try {
@@ -125,10 +120,6 @@
     } catch (e) { return null; }
   }
 
-  function _stopDraw() {
-    if (_drawHandler) { _drawHandler.destroy(); _drawHandler = null; }
-    document.getElementById('export-draw-banner').style.display = 'none';
-  }
 
   function _drawRectEntity() {
     if (_drawEntity) { try { cesiumViewer.entities.remove(_drawEntity); } catch(e){} }
@@ -144,7 +135,12 @@
     });
   }
 
+  // ✕ beside the area: clears it here and in the picker.
   window._exportClearBbox = function() {
+    _clearArea();
+    if (_picker && _picker.area() && !_pickerSetting) { _pickerSetting = true; try { _picker.clear(); } finally { _pickerSetting = false; } }
+  };
+  function _clearArea() {
     _bboxCorner1 = _bboxCorner2 = null;
     _polyClear();
     _polyNote('');
@@ -152,7 +148,7 @@
     document.getElementById('export_bbox_display').style.display = 'none';
     document.getElementById('export_run_btn').disabled = true;
     document.getElementById('export_download_wrap').style.display = 'none';
-  };
+  }
 
   function _updateBboxDisplay() {
     if (!_bboxCorner1 || !_bboxCorner2) return;
@@ -297,68 +293,13 @@
     return [Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude)];
   }
 
-  window._exportStartPolygon = function() {
-    if (_drawHandler) return;
-    _exportClearBbox();
-    _polyDraft = []; _polyHover = null;
-    _polyEntities();
-    const banner = document.getElementById('export-draw-banner');
-    const say = () => {
-      banner.style.display = 'block';
-      banner.innerHTML = window.icon('polygon', '1.15em', 'ico-l') + (_polyDraft.length < 3
-        ? `Click points of the polygon (${_polyDraft.length})  ·  Backspace undoes  ·  Esc cancels`
-        : `${_polyDraft.length} points  ·  click the first point, double-click or Enter to close  ·  Backspace undoes  ·  Esc cancels`);
-    };
-    say();
-    const finish = () => {
-      const pts = _polyDraft;
-      _polyDraft = null; _polyHover = null;
-      _stopDraw();
-      document.removeEventListener('keydown', onKey);
-      if (pts.length >= 3) _exportSetPolygon(pts, 'drawn');
-      else _exportClearBbox();
-    };
-    const cancel = () => { _polyDraft = null; _stopDraw(); document.removeEventListener('keydown', onKey); _exportClearBbox(); };
-    const undo = () => { if (_polyDraft && _polyDraft.length) { _polyDraft.pop(); _polyBuildHandles(); say(); } };
-    const onKey = (e) => {
-      if (e.key === 'Escape') cancel();
-      else if (e.key === 'Enter' && _polyDraft && _polyDraft.length >= 3) finish();
-      else if (e.key === 'Backspace' && !/^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); undo(); }
-    };
-    document.addEventListener('keydown', onKey);
-    _drawHandler = new Cesium.ScreenSpaceEventHandler(cesiumViewer.canvas);
-    _drawHandler.setInputAction((mv) => {
-      const p = _lonLatAt(mv.position);
-      if (!p || !_polyDraft) return;
-      if (_polyDraft.length >= 3) {
-        const s0 = _screenOf(_polyDraft[0]);
-        if (s0 && Math.hypot(s0.x - mv.position.x, s0.y - mv.position.y) < 12) { finish(); return; }
-      }
-      _polyDraft.push(p);
-      _polyBuildHandles(); say();
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-    _drawHandler.setInputAction((mv) => {
-      // The double-click's clicks already added a point (twice): keep one.
-      if (!_polyDraft) return;
-      while (_polyDraft.length >= 2) {
-        const a = _screenOf(_polyDraft[_polyDraft.length - 1]), b = _screenOf(_polyDraft[_polyDraft.length - 2]);
-        if (a && b && Math.hypot(a.x - b.x, a.y - b.y) < 4) _polyDraft.pop(); else break;
-      }
-      if (_polyDraft.length >= 3) finish();
-    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-    _drawHandler.setInputAction((mv) => {
-      if (!_polyDraft) return;
-      _polyHover = _lonLatAt(mv.endPosition);
-    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-    _drawHandler.setInputAction(undo, Cesium.ScreenSpaceEventType.RIGHT_CLICK);
-  };
-
-  // Use a polygon: from drawing, a KML, or a test. pts: [[lon, lat], ...].
+  // Use a polygon: from the area picker, or a test. pts: [[lon, lat], ...].
   window._exportSetPolygon = function _exportSetPolygon(pts, label) {
     pts = (pts || []).map(p => [+p[0], +p[1]]).filter(p => isFinite(p[0]) && isFinite(p[1]));
     pts = pts.filter((p, k) => !k || p[0] !== pts[k - 1][0] || p[1] !== pts[k - 1][1]);
     if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
     if (pts.length < 3) return false;
+    _polyClear();
     if (_drawEntity) { try { cesiumViewer.entities.remove(_drawEntity); } catch (_) {} _drawEntity = null; }
     _exportPoly = pts; _exportPolyLabel = label || '';
     _polyEntities();
@@ -388,7 +329,7 @@
     };
     _polyEditHandler = new Cesium.ScreenSpaceEventHandler(cesiumViewer.canvas);
     _polyEditHandler.setInputAction((ev) => {
-      if (_drawHandler) return;
+      if (window._apDrawing) return;                 // an area picker is drawing
       const h = handleAt(ev.position);
       if (!h) return;
       if (h.kind === 'm') { _exportPoly.splice(h.k + 1, 0, _lonLatAt(ev.position) || _exportPoly[h.k].slice()); _polyDrag = h.k + 1; }
@@ -428,31 +369,8 @@
   }
 
   // ── Polygon from a KML / KMZ ─────────────────────────────────────────────
-  // The first <Polygon>'s outer ring (the largest, if the file has several);
-  // failing that, a closed path. KMZ is a zip: its doc.kml (or first .kml).
-  window._exportLoadKml = function() {
-    let inp = document.getElementById('export-kml-input');
-    if (!inp) {
-      inp = document.createElement('input');
-      inp.type = 'file'; inp.id = 'export-kml-input'; inp.accept = '.kml,.kmz'; inp.style.display = 'none';
-      document.body.appendChild(inp);
-      inp.addEventListener('change', async () => {
-        const f = inp.files[0]; inp.value = '';
-        if (!f) return;
-        try {
-          const text = /\.kmz$/i.test(f.name) ? await _kmzText(f) : await f.text();
-          const r = _kmlPolygon(text);
-          _exportClearBbox();
-          _exportSetPolygon(r.points, `from ${f.name}${r.name ? ' — ' + r.name : ''}`);
-          if (r.note) _polyNote(r.note);
-          _polyFlyTo();
-        } catch (e) {
-          _polyNote('⚠ ' + (e.message || e), true);
-        }
-      });
-    }
-    inp.click();
-  };
+  // A KML / KMZ polygon: the picker's KML… (area-picker.js reads the file).
+  window._exportLoadKml = function() { const p = _ensurePicker(); if (p) p.loadKml(); };
   function _polyNote(msg, bad) {
     const el = document.getElementById('export_poly_note');
     if (!el) return;
@@ -469,61 +387,6 @@
                                                                            Math.max(...lons) + pad, Math.max(...lats) + pad), duration: 1.2 });
     } catch (_) {}
   }
-  function _kmlPolygon(text) {
-    const doc = new DOMParser().parseFromString(text, 'application/xml');
-    if (doc.getElementsByTagName('parsererror').length) throw new Error('that file is not readable KML');
-    const all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
-    const coords = el => (el && el.textContent || '').trim().split(/\s+/).map(t => t.split(',').map(Number))
-                           .filter(a => a.length >= 2 && isFinite(a[0]) && isFinite(a[1])).map(a => [a[0], a[1]]);
-    const nameOf = el => { for (let p = el; p; p = p.parentElement) if (p.localName === 'Placemark') { const n = all(p, 'name')[0]; return n ? n.textContent.trim() : ''; } return ''; };
-    const rings = all(doc, 'Polygon').map(pg => {
-      const outer = all(pg, 'outerBoundaryIs')[0] || pg;
-      return { points: coords(all(outer, 'coordinates')[0]), name: nameOf(pg), holes: all(pg, 'innerBoundaryIs').length };
-    }).filter(r => r.points.length >= 3);
-    let note = '';
-    if (!rings.length) {
-      const paths = all(doc, 'LineString').concat(all(doc, 'LinearRing')).map(l => ({ points: coords(all(l, 'coordinates')[0]), name: nameOf(l) }))
-        .filter(r => r.points.length >= 3);
-      if (!paths.length) throw new Error('no polygon in that file (looked for a Polygon, then a path of 3+ points)');
-      rings.push(...paths);
-      note = 'No polygon in the file: its path was closed into one.';
-    }
-    rings.sort((a, b) => _polyAreaKm2(b.points) - _polyAreaKm2(a.points));
-    const r = rings[0];
-    if (rings.length > 1) note = `${rings.length} shapes in the file: using the largest${r.name ? ' (' + r.name + ')' : ''}.`;
-    if (r.holes) note = (note ? note + ' ' : '') + 'Its holes are ignored (only the outer line cuts).';
-    return { points: r.points, name: r.name, note };
-  }
-  // Just enough zip to get the KML out of a KMZ (stored or deflated entries).
-  async function _kmzText(file) {
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const dv = new DataView(buf.buffer);
-    let eocd = -1;
-    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-    if (eocd < 0) throw new Error('that KMZ is not a readable zip');
-    const n = dv.getUint16(eocd + 10, true);
-    let p = dv.getUint32(eocd + 16, true);
-    const entries = [];
-    for (let k = 0; k < n; k++) {
-      if (dv.getUint32(p, true) !== 0x02014b50) break;
-      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
-      const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
-      const off = dv.getUint32(p + 42, true);
-      const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl));
-      entries.push({ name, method, csize, off });
-      p += 46 + nl + xl + cl;
-    }
-    const kmls = entries.filter(e => /\.kml$/i.test(e.name));
-    const e = kmls.find(x => /(^|\/)doc\.kml$/i.test(x.name)) || kmls[0];
-    if (!e) throw new Error('no .kml inside that KMZ');
-    const lh = e.off, data0 = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true);
-    const raw = buf.subarray(data0, data0 + e.csize);
-    if (e.method === 0) return new TextDecoder().decode(raw);
-    if (e.method !== 8) throw new Error('unsupported compression in that KMZ');
-    const out = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-    return new TextDecoder().decode(out);
-  }
-
   // ── Collect cave shots within bbox ───────────────────────────────────────
   // walls: false sends the survey lines without the passage walls.
   function _collectCavesInBbox(minLon, minLat, maxLon, maxLat, { walls = true, poly = null } = {}) {

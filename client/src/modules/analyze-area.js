@@ -307,7 +307,7 @@
   function ensurePicker() {
     if (picker || !w._areaPicker || !$('ar-picker')) return picker;
     picker = w._areaPicker.create({
-      host: $('ar-picker'),
+      host: $('ar-picker'), processedAreas: false,                 // its own list shows them
       hasFootprint: () => !!PJ().pid,
       footprint: async () => { const pj = PJ(); if (!pj.pid || !w._pjx || !w._pjx.info) return []; let nm = ''; try { nm = w._customLayers.api.projectName(); } catch (_) {} return (await w._pjx.info({ id: pj.pid, name: nm })).footprint || []; },
       onChange: a => {
