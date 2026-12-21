@@ -1016,6 +1016,10 @@ const flexWorker = require('./worker')({ library, userFiles: path.dirname(librar
         const bad = r.filter(x => !x.ok);
         return { ok: !bad.length, note: bad.length ? bad.map(x => x.error).join('; ') : r.map(x => x.changed ? `${x.changes} change${x.changes === 1 ? '' : 's'}` : 'no change').join(', ') };
     } },
+    // Project index.html and the Inventory lists every 15 minutes, from the records as the shared folder has them now:
+    // changes that only synced in reach the page with no FLEX open on the project. Local files only, nothing online;
+    // nothing is written when nothing changed.
+    'project-index': { label: 'Project index', everyMs: 15 * 60e3, run: async pid => library.indexTask(pid) },
 }, collectors: {
     area: (job, dir, files) => Promise.all(files.filter(f => f.endsWith('.zip')).map(f => areaGen.collectPack(f))),
 } });

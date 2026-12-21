@@ -754,6 +754,18 @@ function writeIndex(pid) {
   fs.writeFileSync(f + '.part', text); fs.renameSync(f + '.part', f);
   return { path: f, same: false, inventory: inv };
 }
+/** The worker's regular task (server.js periodic 'project-index'): the page and the inventory lists brought up to date
+ *  from the records as the shared folder has them now, so changes that only synced in (a friend's FLEX, a phone) reach
+ *  the page with no FLEX open on the project. Reads the logs afresh; writes only what changed. → { ok, note } */
+function indexTask(pid) {
+  const r = writeIndex(pid);
+  if (!r) return { ok: true, note: 'No project folder here for this project.' };
+  const inv = r.inventory || {}, n = (inv.written || []).length, ph = ((inv.photos || {}).copied || []).length;
+  const parts = [r.same ? 'page unchanged' : 'page rewritten'];
+  if (n) parts.push(`${n} inventory list${n === 1 ? '' : 's'} rewritten`);
+  if (ph) parts.push(`${ph} photo${ph === 1 ? '' : 's'} copied`);
+  return { ok: true, note: parts.join(', ') };
+}
 /**
  * Inventory/<name>.csv for each of the project's inventories (project_index.js). Only FLEX's own files (marked on their
  * first line) are rewritten or taken away; a file of someone else's with the same name is left, and the CSV gets "(FLEX)".
@@ -975,4 +987,4 @@ function caltopoMaps(pid) {
   return FL.liveLayers(P).filter(l => l.kind === 'caltopo').map(l => ({ id: (String(l.url || '').match(/\/m\/([A-Za-z0-9]{1,40})/) || [])[1], url: l.url, name: l.name || '' }))
     .filter(m => m.id && !seen.has(m.id) && seen.add(m.id));
 }
-module.exports = { caltopoMaps, writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, appendMany, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { caltopoMaps, writeIndex, indexTask, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, appendMany, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
