@@ -557,7 +557,7 @@
       </details>
       <details class="help-sec">
         <summary class="help-section">INVENTORIES</summary>
-        <div class="help-row"><span class="help-icon">📦</span><span class="help-desc">A chest at a station or a surface point keeps a dated log of what is stored there. The export carries them, and <b>Display → Inventories</b> shows or hides them (a faded chest has something possibly out of date). Tap a chest, or the <b>📦</b> line on its station’s card, for the contents table (item, quantity, last change, last checked) and the log (date, who, action, items, photos: tap one for full screen); a simple list shows as text. 🔍 finds an inventory by its name or by what is in it.</span></div>
+        <div class="help-row"><span class="help-icon">📦</span><span class="help-desc">A chest at a station or a surface point keeps a dated log of what is stored there. The export carries them, and <b>Display → Inventories</b> shows or hides them (a faded chest has something possibly out of date). Tap a chest, or the <b>📦</b> line on its station’s card, for the contents table (item, quantity, last change, last checked) and the log (date, who, action, items, photos: tap one for full screen); a simple list shows as text. 🔍 finds an inventory by its name or by what is in it. A cache that is not on the map (a storage unit, a truck) has no chest: <b>⋯ More → 📦 Caches off the map</b> lists them and adds one, and 🔍 Find finds them by name or by what is in them.</span></div>
         <div class="help-row"><span class="help-icon">＋</span><span class="help-desc"><b>＋ Add entry</b> is always there, like a note: <i>left</i> adds, <i>took</i> subtracts, <i>checked</i> sets the counts you saw (<b>✓ Check…</b> starts from the contents; leave “that was everything here” on and a line you take out counts as gone), <i>note</i> is text and photos only. The date is today, who is remembered, photos come from the camera or from files. Making an inventory (a station’s card → ✎ Edit → 📦 Add inventory here), renaming it, keeping it as a simple list, and changing or removing an entry wait behind the card’s small <b>✎ Edit</b>.</span></div>
       </details>
       <details class="help-sec">
@@ -706,6 +706,8 @@ function ffSidecarJson(name) {
 <script>const TERRAIN_HS_B64  = "PLACEHOLDER_HS_B64";</script>
 <script>const TERRAIN_HSB_B64 = "PLACEHOLDER_HSB_B64";</script>
 <script>const TERRAIN_SLOPE_B64 = "PLACEHOLDER_SLOPE_B64";</script>
+<!-- more maps of the project's own: { x1: base64, … } in a single-file export; FLEX Field keeps the placeholder and reads tex_x1.jpg … (META.extra_maps) -->
+<script>const TERRAIN_EXTRA_B64 = "PLACEHOLDER_EXTRA_B64";</script>
 <script>const TERRAIN_WALLS_B64 = "PLACEHOLDER_WALLS_B64";</script>
 <script>
 try { window.CAVES_DATA = PLACEHOLDER_CAVES_JSON; }
@@ -991,14 +993,18 @@ let terrainTexSat = null;
 let terrainTexHs  = null;
 let terrainTexHsb = null;   // the hillshade with the brush map baked on it (V2 - Ridgewalking exports), else null
 let terrainTexSlope = null; // the slope map: slope-angle colours on the hillshade (an export made with "Slope map"), else null
-let texMode = 'sat'; // 'sat', 'hs', 'hsb' or 'slope'
-const texOfMode = k => (k === 'slope' ? terrainTexSlope : k === 'hsb' ? terrainTexHsb : k === 'hs' ? terrainTexHs : terrainTexSat);
+const terrainTexExtra = {};  // more maps of the project's own, by key (x1 … x4; META.extra_maps names them), as each one loads
+let texMode = 'sat'; // 'sat', 'hs', 'hsb', 'slope', or an extra map's key
+const isExtraKey = k => /^x[1-9]$/.test(k);
+/** The export's extra maps that have loaded: [{ key, name }], in the export's order. */
+const extraMapsLoaded = () => (Array.isArray(META.extra_maps) ? META.extra_maps : []).filter(m => m && isExtraKey(m.key) && terrainTexExtra[m.key]).map(m => ({ key: m.key, name: String(m.name || 'Map') }));
+const texOfMode = k => (isExtraKey(k) ? terrainTexExtra[k] || null : k === 'slope' ? terrainTexSlope : k === 'hsb' ? terrainTexHsb : k === 'hs' ? terrainTexHs : terrainTexSat);
 // Show one of the maps (if this export has it) and mark its button.
 function setTexMode(kind) {
   const t = texOfMode(kind);
   if (!t) return false;
   texMode = kind; applyTerrainTexture(t);
-  ['sat', 'hs', 'hsb', 'slope'].forEach(k => document.getElementById('btn-layer-' + k).classList.toggle('active', k === kind));
+  ['sat', 'hs', 'hsb', 'slope'].concat(Object.keys(terrainTexExtra)).forEach(k => { const b = document.getElementById('btn-layer-' + k); if (b) b.classList.toggle('active', k === kind); });
   slopeLegend();
   return true;
 }
@@ -2088,6 +2094,28 @@ setTimeout(() => {
       if (texMode === kind) applyTerrainTexture(tex);
       else if (DISP.tex === kind && !texArrived.done) { texArrived.done = true; setTexMode(kind); }
     };
+    // More maps of the project's own (META.extra_maps): one picture each over the whole area, also on a tiled map.
+    // A single-file export carries them inline (TERRAIN_EXTRA_B64); FLEX Field reads the files beside the map.
+    const loadExtraMaps = () => {
+      const inline = typeof TERRAIN_EXTRA_B64 === 'object' && TERRAIN_EXTRA_B64 ? TERRAIN_EXTRA_B64 : {};
+      (Array.isArray(META.extra_maps) ? META.extra_maps : []).slice(0, 4).forEach(m => {
+        if (!m || !isExtraKey(m.key)) return;
+        const src = inline[m.key] || (/^tex_x[1-9]\.jpg$/.test(m.file || '') ? m.file : null);
+        if (!src) return;
+        loadB64Texture(src, tex => {
+          terrainTexExtra[m.key] = tex;
+          if (!document.getElementById('btn-layer-' + m.key)) {
+            const b = document.createElement('button'), name = String(m.name || 'Map');
+            b.className = 'layer-btn'; b.id = 'btn-layer-' + m.key; b.title = name;
+            b.textContent = '\ud83d\uddfa\ufe0f ' + (name.length > 12 ? name.slice(0, 11) + '\u2026' : name).toUpperCase();
+            b.addEventListener('click', () => setTexMode(m.key));
+            document.querySelector('#map-panel-layer .layer-btns').appendChild(b);
+          }
+          document.getElementById('map-panel-layer').style.display = 'block';
+          texArrived(m.key, tex);
+        });
+      });
+    };
     const loadOverview = () => {
       if (TERRAIN_TEX_B64 && TERRAIN_TEX_B64 !== 'PLACEHOLDER_TEX_B64') {
         loadB64Texture(TERRAIN_TEX_B64, tex => {
@@ -2142,6 +2170,7 @@ setTimeout(() => {
         }
       });
     } else loadOverview();
+    loadExtraMaps();
 
     // Collect all terrain materials so we can control opacity later.
     // Default opacity 0.5 (50%) on startup so cave lines are easier to see.
@@ -4831,9 +4860,11 @@ function renderDisplaySheet() {
   if (hsOk) {
     sheetHead('Imagery');
     // A map with the brush picture (V2 - Ridgewalking): Aerial, Hillshade, Hillshade + brush; else as always.
-    const kinds = ['sat'].concat(terrainTexHs ? ['hs'] : [], terrainTexHsb ? ['hsb'] : [], terrainTexSlope ? ['slope'] : []);
-    const names = terrainTexHsb || terrainTexSlope ? { sat: 'Aerial', hs: 'Hillshade', hsb: 'Hillshade + brush', slope: 'Slope' }
+    const extra = extraMapsLoaded();
+    const kinds = ['sat'].concat(terrainTexHs ? ['hs'] : [], terrainTexHsb ? ['hsb'] : [], terrainTexSlope ? ['slope'] : [], extra.map(m => m.key));
+    const names = terrainTexHsb || terrainTexSlope || extra.length ? { sat: 'Aerial', hs: 'Hillshade', hsb: 'Hillshade + brush', slope: 'Slope' }
       : { sat: 'Satellite', hs: document.getElementById('btn-layer-hs').textContent.includes('LIDAR') ? 'LiDAR shade' : 'Shade' };
+    extra.forEach(m => { names[m.key] = m.name; });
     sheetSeg(kinds.map(k => names[k]), kinds.indexOf(texMode), i => { setTexMode(kinds[i]); rerenderSheet(); });
   }
   sheetHead('Terrain');
@@ -4857,6 +4888,7 @@ function renderMoreSheet() {
   sheetHead('Entering data as');
   const ar = el('div', 'fp-row'); ar.appendChild(ffAuthorChip()); sheetEl.appendChild(ar);
   sheetRow('⇄', 'Project & sync', ffPid ? (ffP.name || 'project') + ' · sync files to other phones and FLEX' : 'pick or start this map’s project', () => { ffOpenProject(); });
+  if (window.ViewerInv && ffPid) { const n = ViewerInv.offMap().length; sheetRow('📦', 'Caches off the map', n ? `${n} · gear kept in storage, a truck…` : 'gear kept in storage, a truck…: add one', () => { closeSheet(); ViewerInv.offMapDialog(); }); }
   sheetRow('⇪', 'Export project data', 'notes, leads, documents list, field surveys, the log (JSON)', () => { closeSheet(); ffExportData(); });
   if (window.FF_MAP_ID) sheetRow('🗂', 'Maps', 'back to the list of maps', () => { location.href = '../../assets/flexfield/index.html'; });
   sheetRow('⛶', 'Fullscreen', null, () => { closeSheet(); document.getElementById('btn-fullscreen').click(); });
@@ -4869,7 +4901,7 @@ async function aboutMapOpen() {
   if (window.FF_MAP_ID) { try { const r = await fetch('map_version.json', { cache: 'no-store' }); if (r.ok) version = await r.json(); } catch (_) {} }
   return AboutMap.open({ el, dialog: ffDialog, version, meta: META, caves: CAVES_DATA, ridge: typeof RIDGE === 'undefined' ? null : RIDGE, trees: typeof TREES === 'undefined' ? null : TREES,
     features: typeof FEATURES === 'undefined' || typeof FEATURES === 'string' ? null : FEATURES,
-    has: { sat: !!terrainTexSat, hs: !!terrainTexHs, hsb: !!terrainTexHsb, slope: !!terrainTexSlope } });
+    has: { sat: !!terrainTexSat, hs: !!terrainTexHs, hsb: !!terrainTexHsb, slope: !!terrainTexSlope, extra: extraMapsLoaded().map(m => m.name) } });
 }
 
 // Everything that shows a length re-renders in the new unit.

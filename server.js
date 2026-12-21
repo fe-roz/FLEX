@@ -128,6 +128,9 @@ const server = http.createServer((req, res) => {
     // ── Local LiDAR: USGS tiles found, downloaded, checked, built and served here (lidar_local_api.js) ──
     } else if (sanitizedPath.startsWith('/api/lidar-local/')) {
         lidarLocal.handle(req, res, sanitizedPath.slice('/api/lidar-local/'.length), parsedUrl.query);
+    // ── MBTiles map files as layers (mbtiles_api.js) ─────────────────────────
+    } else if (sanitizedPath.startsWith('/api/mbtiles/')) {
+        mbtilesApi.handle(req, res, sanitizedPath.slice('/api/mbtiles/'.length), parsedUrl.query);
     // ── Processed areas (areas_api.js) ───────────────────────────────────────
     } else if (sanitizedPath === '/api/areas' || sanitizedPath.startsWith('/api/areas/')) {
         areaGen.handle(req, res, sanitizedPath.slice('/api/areas'.length).replace(/^\//, ''), parsedUrl.query);
@@ -662,6 +665,8 @@ const EXPORT_OUT_DIR = path.join(__dirname, 'user_files', 'exports');
 // The same pipeline run for a project: its DEM as a terrain patch, its hillshade as map tiles.
 const AREAS_ROOT = process.env.FLEX_AREAS_DIR || path.join(__dirname, 'user_files', 'areas');
 const terrainGen = require('./terrain_generate')({ python: CONDA_PYTHON, script: EXPORT_SCRIPT, library, areasRoot: AREAS_ROOT });
+// MBTiles map files added as layers: kept in the project folder, tiles read from the file (mbtiles_api.js)
+const mbtilesApi = require('./mbtiles_api')({ library, mineDir: mine.MINE_DIR, python: CONDA_PYTHON });
 // Surface routes (route_api.js → route_cost.py); FLEX_ROUTE_SCRIPT / FLEX_ROUTE_PYTHON point at another script / interpreter (the tests' stub)
 const routeGen = require('./route_api')({ python: process.env.FLEX_ROUTE_PYTHON || CONDA_PYTHON, script: process.env.FLEX_ROUTE_SCRIPT || path.join(__dirname, 'route_cost.py'),
     outRoot: path.join(__dirname, 'user_files', 'jobs', 'route'),
@@ -703,6 +708,7 @@ function handleExportTerrain(req, res) {
             terrain_patches   = null,        // ['<sha>.bin', ...]: the project's terrain patches, laid over the map terrain
             satellite_layer   = null,        // a map layer as the satellite texture (satellite_source 'layer'): see exportLayerArgs
             hillshade_layer   = null,        // a map layer as the hillshade texture (hillshade_mode 'layer')
+            extra_maps        = null,        // more of the project's map layers for the phone, at most 4: [{kind, url | blob+bounds, name, maxZoom}]
             docs_project      = null,        // project id: carry its documents (export_docs.js), with docs_caves = the exported caves' ids
             docs_caves        = null,
             features          = null,        // { folders, items }: the open project's surface items inside the area (export-ui.js); checked again by the exporter
@@ -797,6 +803,7 @@ function handleExportTerrain(req, res) {
         args.push(...(satArgs || ['--satellite-source', satellite_source === 'esri' ? 'esri' : 'bing']));
         const hsLayer = hsMode === 'layer' ? terrainGen.exportLayerArgs('hillshade', hillshade_layer, settings.server.port) : null;
         args.push(...(hsMode === 'layer' ? (hsLayer || ['--hillshade', demGrid ? 'dem' : 'lidar']) : ['--hillshade', (hsMode === 'url' && !hillshade_url) ? 'lidar' : hsMode]));
+        if (Array.isArray(extra_maps)) for (const L of extra_maps.slice(0, 4)) { const x = terrainGen.exportLayerArgs('extra', L, settings.server.port); if (x) args.push('--extra-map', JSON.stringify(x)); }
         if (demGrid) for (const f of terrainGen.exportPatchFiles(terrain_patches)) args.push('--terrain-patch', f);
         if (hsMode === 'url' && hillshade_url) args.push('--hillshade-url', hillshade_url);
         if (mapName) args.push('--name', mapName);

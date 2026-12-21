@@ -257,23 +257,30 @@
   // counted apart and not among the scans.
   // → { scans, digitized, confirmed, topodroid, noshots } (digitized counts the confirmed ones too).
   const SCAN_STATES = ['', 'digitized', 'confirmed', 'noshots'];
-  function scanStatus(docs) {
-    const out = { scans: 0, digitized: 0, confirmed: 0, topodroid: 0, noshots: 0 };
+  // Every scan page: [{ doc, i, status }] with status '' (not looked at), 'digitized', 'confirmed' or 'noshots'.
+  // TopoDroid exports, media and other documents, and removed documents have none.
+  function scanPagesOf(docs) {
+    const out = [];
     (docs || []).forEach(d => {
-      if (!d || d.deleted) return;
-      const td = /^topodroid/.test(String(d.kind || '').toLowerCase());
-      if (td) { out.topodroid++; return; }
-      const pages = d.pages && d.pages.length ? d.pages : [];
-      pages.forEach(pg => {
+      if (!d || d.deleted || /^topodroid/.test(String(d.kind || '').toLowerCase())) return;
+      (d.pages || []).forEach((pg, i) => {
         const g = pageGroup(d, pg);
         if (g !== 'notes' && g !== 'sketches') return;
         if (pg && /^topodroid/.test(String(pg.kind || '').toLowerCase())) return;
         const st = pg && pg.scan;
-        if (st === 'noshots') { out.noshots++; return; }
-        out.scans++;
-        if (st === 'digitized' || st === 'confirmed') out.digitized++;
-        if (st === 'confirmed') out.confirmed++;
+        out.push({ doc: d, i, status: SCAN_STATES.includes(st) ? st : '' });
       });
+    });
+    return out;
+  }
+  function scanStatus(docs) {
+    const out = { scans: 0, digitized: 0, confirmed: 0, topodroid: 0, noshots: 0 };
+    (docs || []).forEach(d => { if (d && !d.deleted && /^topodroid/.test(String(d.kind || '').toLowerCase())) out.topodroid++; });
+    scanPagesOf(docs).forEach(p => {
+      if (p.status === 'noshots') { out.noshots++; return; }
+      out.scans++;
+      if (p.status === 'digitized' || p.status === 'confirmed') out.digitized++;
+      if (p.status === 'confirmed') out.confirmed++;
     });
     return out;
   }
@@ -822,7 +829,16 @@
             // pass), 'confirmed' (a person checked it) or 'noshots' (a sketch with no shots, set by a person). Any
             // other value is ignored.
             if (e.fields.scan != null && SCAN_STATES.includes(String(e.fields.scan))) {
-              if (e.fields.scan) p.scan = String(e.fields.scan); else delete p.scan;
+              const st = String(e.fields.scan);
+              if (st) p.scan = st; else delete p.scan;
+              // Who set each step and when (scanBy.digitized: who read it into shots; scanBy.confirmed: who checked
+              // it, "checked by"; scanBy.noshots). Back to not looked at clears them; back to digitized clears the check.
+              if (!st || st === 'noshots') delete p.scanBy;
+              if (st) {
+                const by = p.scanBy || (p.scanBy = {});
+                if (st === 'digitized') delete by.confirmed;
+                by[st] = { who: e.who == null ? '' : String(e.who), t: e.t || '' };
+              }
             }
           }); break;
           case 'doc.pages': {
@@ -2481,7 +2497,7 @@
     T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
-    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
+    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
     segmentsOf, segmentIndex, segmentsAt, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,

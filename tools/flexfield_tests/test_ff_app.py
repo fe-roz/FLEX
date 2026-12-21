@@ -56,6 +56,15 @@ async def wait_viewer(page):
     await page.wait_for_function('typeof stationMap !== "undefined" && stationMap.size > 5', timeout=60000)
     await page.wait_for_timeout(1200)
 
+async def edit_card(page):
+    """The station card's edit actions (❓ Lead, 📐 Survey from here, tap a note or lead to change it) sit behind ✎ Edit."""
+    await page.wait_for_timeout(150)
+    if not await page.evaluate('ffCardEdit'):
+        await page.click('#ff-edit-btn')
+        await page.wait_for_timeout(150)
+
+OPTIONAL = {'docs.json'}       # files of a map that are only there when it has them
+
 async def main():
     png, big, tif = images()
     async with async_playwright() as p:
@@ -65,7 +74,9 @@ async def main():
         page = await ctx.new_page()
         errs = []
         page.on('pageerror', lambda e: errs.append(str(e)))
-        page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+        # A 404 for a file a map may not have is not an error: the URL is kept and checked instead.
+        page.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
+        page.on('response', lambda r: errs.append('404 ' + r.url) if r.status == 404 and not r.url.rsplit('/', 1)[-1].split('?')[0] in OPTIONAL else None)
         base = f'http://127.0.0.1:{PORT}'
         await page.goto(base + '/assets/flexfield/index.html')
         await page.wait_for_timeout(300)
@@ -107,6 +118,7 @@ async def main():
         await page.fill('.ff-modal textarea', 'Junction with the north branch')
         await click_modal(page, 'Save')
         await page.evaluate('selectStation(stationMap.get("Cave Ridge|B3"))')
+        await edit_card(page)
         await page.click('#info-rows .ff-card button:has-text("Survey from here")')
         await click_modal(page, 'Start')
         ins = await page.query_selector_all('#ff-panel .ff-form input')

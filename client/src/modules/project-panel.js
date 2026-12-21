@@ -22,6 +22,31 @@
     return s;
   }
   /** Docs sorted by trip: off unless switched on (remembered on this computer). */
+  // Documents › Scans: the scan pages by status (Not looked at, Digitized, Confirmed, No shots), a document per row with
+  // how many of its pages match; a click opens it at the first of them. The filter is remembered while FLEX is open.
+  const SCAN_LABEL = [['all', 'All'], ['', 'Not looked at'], ['digitized', 'Digitized'], ['confirmed', 'Confirmed'], ['noshots', 'No shots']];
+  function scansTab(b, pages) {
+    const cur = SCAN_LABEL.some(x => x[0] === pj.scanFilter) ? pj.scanFilter : 'all';
+    const n = st => (st === 'all' ? pages.length : pages.filter(p => p.status === st).length);
+    const row = el('div', 'pj-row pj-scan-filter');
+    SCAN_LABEL.forEach(([st, label]) => {
+      const bt = btn(`${label} (${n(st)})`, () => { pj.scanFilter = st; render(); }, 'small chip' + (st === cur ? ' on' : ''));
+      bt.dataset.scan = st; row.appendChild(bt);
+    });
+    b.appendChild(row);
+    const by = new Map();
+    pages.filter(p => cur === 'all' || p.status === cur).forEach(p => { (by.get(p.doc) || by.set(p.doc, []).get(p.doc)).push(p); });
+    if (!by.size) { b.appendChild(el('div', 'pj-note', 'No scan pages with this status.')); return; }
+    const word = { '': 'not looked at', digitized: 'digitized', confirmed: 'confirmed', noshots: 'no shots' };
+    [...by].slice(0, 300).forEach(([d, ps]) => {
+      const r = docEl(d, null, { page: ps[0].i });
+      const c = {}; ps.forEach(p => { c[p.status] = (c[p.status] || 0) + 1; });
+      const checkers = [...new Set(ps.map(p => { const x = d.pages[p.i], y = x && x.scanBy && x.scan === 'confirmed' && x.scanBy.confirmed; return y && y.who; }).filter(Boolean))];
+      const sub = el('div', 'pj-sub pj-scan-sub', Object.keys(word).filter(k => c[k]).map(k => `${c[k]} ${word[k]}`).join(' · ') + (checkers.length ? ` · checked by ${checkers.join(', ')}` : '') + (ps.length > 1 || ps[0].i ? ` · opens at page ${ps[0].i + 1}` : ''));
+      (r.lastElementChild || r).appendChild(sub);
+      b.appendChild(r);
+    });
+  }
   function groupByTrip() { try { return localStorage.getItem('flex.docsGroupByTrip') === '1'; } catch (_) { return false; } }
   function render() {
     const root = $('pj-panel');
@@ -110,7 +135,10 @@
       // Photos and videos apart from the papers (both are media).
       const photos = all.filter(d => FL.docMedia(d) === 'photo'), videos = all.filter(d => FL.docMedia(d) === 'video');
       const tabs = el('div', 'pj-tabs');
+      // Scans by how far they are (the survey data bar's numbers): a page each, filtered by status.
+      const scanPages = FL.scanPagesOf ? FL.scanPagesOf(all) : [];
       [['inbox', `Inbox (${inbox.length})`], ['all', `All (${all.length})`], ['photos', ['image', `Photos (${photos.length})`]], ['videos', ['video', `Videos (${videos.length})`]]]
+        .concat(scanPages.length ? [['scans', `Scans (${scanPages.length})`]] : [])
         .forEach(([k, l]) => tabs.appendChild(btn(l, () => { pj.docTab = k; render(); }, pj.docTab === k ? 'on' : '')));
       b.appendChild(tabs);
       const gl = el('label', 'pj-row pj-sub'), gcb = el('input');
@@ -126,6 +154,8 @@
       drop.addEventListener('dragleave', () => drop.classList.remove('on'));
       drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); addPages({ files: Array.from(e.dataTransfer.files || []) }); });
       b.appendChild(drop);
+      if (pj.docTab === 'scans' && scanPages.length) { scansTab(b, scanPages); return; }
+      if (pj.docTab === 'scans') pj.docTab = 'all';
       const byDate = l => l.slice().sort((x, y) => (FL.dateKey(y.date) || '').localeCompare(FL.dateKey(x.date) || ''));
       const list = pj.docTab === 'inbox' ? inbox : pj.docTab === 'photos' ? byDate(photos) : pj.docTab === 'videos' ? byDate(videos) : byDate(all);
       if (!list.length) b.appendChild(el('div', 'pj-note', pj.docTab === 'inbox' ? 'Inbox empty: every document is tagged to a cave, survey, station, surface point or lead.'

@@ -74,6 +74,18 @@ fs.writeFileSync(path.join(L, 'docs', 'log-pcT.jsonl'), [
   ok('the "last change" tile unfolds History', await p.evaluate(() => document.querySelector('#pj-history .lp-section-body').classList.contains('open')));
   await p.click('#pj-panel .pjx-scans');
   ok('clicking the scan bar opens Docs', await p.evaluate(() => { const d = document.getElementById('pj-docs-panel'); return !!d && d.offsetParent !== null; }));
+  // Docs › Scans: the scan pages by status.
+  await p.waitForSelector('.pj-scan-filter');
+  const chips = await p.$$eval('.pj-scan-filter button', a => a.map(x => x.textContent + (x.classList.contains('on') ? '*' : '')));
+  ok('…on the Scans tab, with the status filter and its counts', chips.join() === 'All (3)*,Not looked at (1),Digitized (1),Confirmed (1),No shots (0)', chips);
+  await p.click('.pj-scan-filter button[data-scan=""]');
+  const rows1 = await p.$$eval('.pj-scan-filter ~ .pj-doc', a => a.map(x => x.textContent));
+  ok('Not looked at: only the sketch', rows1.length === 1 && /Plan sketch/.test(rows1[0]) && /1 not looked at/.test(rows1[0]), rows1);
+  await p.click('.pj-scan-filter button[data-scan="digitized"]');
+  const rows2 = await p.$$eval('.pj-scan-filter ~ .pj-doc', a => a.map(x => x.textContent));
+  ok('Digitized: the field book, opening at its page 2', rows2.length === 1 && /Field book 1/.test(rows2[0]) && /opens at page 2/.test(rows2[0]), rows2);
+  await p.click('.pj-scan-filter button[data-scan="noshots"]');
+  ok('an empty status says so', /No scan pages with this status/.test(await p.textContent('#pj-docs-panel')));
 
   ok('no page errors', !errs.length, errs.slice(0, 5));
   await b.close(); srv.close();

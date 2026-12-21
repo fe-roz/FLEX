@@ -190,6 +190,20 @@ function layer(name, feats) {
   const col2 = await RL.collect(['claims'], [-100.26, 45.49, -100.24, 45.51]);
   ok('export: a layer that fails is left out with a note, nothing thrown', col2.items.length === 0 && /Mining claims: not answering \(HTTP 503\)/.test(col2.notes[0]), col2.notes);
 
+  // ── your own ArcGIS feature layer (custom-layers.js kind 'features') ──
+  calls.length = 0;
+  global.fetch = async u => { calls.push(String(u)); return { ok: true, json: async () => ({ type: 'FeatureCollection', features: [
+    { geometry: { type: 'Point', coordinates: [-100.25, 45.5] }, properties: { OBJECTID: 7, SITE_NAME: 'Test <site>', kind: 'spring' } }] }) }; };
+  const cprov = RL.customProvider({ id: 'feat-abc', name: 'My sites', url: 'https://gis.example.com/arcgis/rest/services/Sites/FeatureServer/0?token=T1' });
+  const ctile = await cprov.requestImage(zx, zy, 14);
+  ok('own feature layer: drawn, asked at its own server (not the proxy), all fields, token kept', ctile.width === 512 && calls.length === 1 && calls[0].startsWith('https://gis.example.com/arcgis/rest/services/Sites/FeatureServer/0/query?')
+     && calls[0].includes('outFields=*') && calls[0].endsWith('&token=T1'), calls);
+  const cpick = await cprov.pickFeatures(zx, zy, 14, -100.25 * Math.PI / 180, 45.5 * Math.PI / 180);
+  ok('own feature layer: the card names it by its name field, escaped, without the object id', cpick.length === 1 && cpick[0].name.startsWith('Test <site>') && /Test &lt;site&gt;/.test(cpick[0].description) && !/OBJECTID/.test(cpick[0].description) && /spring/.test(cpick[0].description), cpick[0]);
+  ok('own feature layer: listed for the export while it is on the map', RL.customList(new Set(['My sites'])).length === 1 && RL.customList(new Set(['Other'])).length === 0 && RL.customList(new Set(['My sites']))[0].key === 'c:feat-abc');
+  const col3 = await RL.collect(['c:feat-abc', 'nope'], [-100.26, 45.49, -100.24, 45.51]);
+  ok('own feature layer: into the export under its own folder', col3.items.length === 1 && col3.folders.map(f => f.name).join() === 'Map layers,My sites' && col3.items[0].folder === 'ref:c-feat-abc' && col3.items[0].name === 'Test <site>', col3);
+
   console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log('FAILED', e.stack); process.exit(1); });

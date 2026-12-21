@@ -279,7 +279,7 @@ function renderLayerList() {
   });
 
   if (window._customLayers) {            // your own: a GeoTIFF or a tile link (custom-layers.js); in a project they go into it (📁)
-    [[['doc', 'GeoTIFF file…'], () => window._customLayers.pickFile()], [['link', 'Tile link…'], () => window._customLayers.askTiles()]].forEach(([label, fn]) => {
+    [[['doc', 'Map file… (GeoTIFF, KMZ, GeoPDF, MBTiles)'], () => window._customLayers.pickFile()], [['link', 'Tile link…'], () => window._customLayers.askTiles()], [['link', 'Map service link… (WMS, WMTS, ArcGIS)'], () => window._customLayers.askService()]].forEach(([label, fn]) => {
       const item = document.createElement('div');
       window.iconLabel(item, label);
       item.style.cssText = 'padding:6px 10px; font-size:11px; color:rgba(255,255,255,0.85); cursor:pointer; white-space:nowrap; border-top:1px solid rgba(255,255,255,0.1);';

@@ -348,18 +348,24 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   // ('satellite' | 'hillshade'), or null if it can't be used (the exporter's own source is taken then).
   function exportLayerArgs(what, L, port) {
     if (!L || typeof L !== 'object') return null;
+    const nameOf = l => String(l.name || 'Map').replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 60) || 'Map';
     if (L.kind === 'imagery') {
       const f = typeof L.blob === 'string' && /^[0-9a-f]{64}\.(png|jpg|webp)$/.test(L.blob) ? library.blobPath(L.blob) : null;
       const b = Array.isArray(L.bounds) && L.bounds.length === 4 && L.bounds.every(Number.isFinite) ? L.bounds : null;
       if (!f || !b) return null;
+      if (what === 'extra') return { name: nameOf(L), image: f, bounds: b };
       return what === 'satellite' ? ['--satellite-source', 'image', '--satellite-image', f, '--satellite-bounds', ...b.map(String)]
                                   : ['--hillshade', 'image', '--hillshade-image', f, '--hillshade-bounds', ...b.map(String)];
     }
-    if (L.kind === 'tiles' && typeof L.url === 'string' && L.url.length < 2000 && /\{z\}/.test(L.url) && /\{x\}/.test(L.url) && /\{(y|-y|reverseY)\}/.test(L.url)) {
+    // by tile number ({z} {x} {y}), or by box (a WMS or ArcGIS export link: {west…} {south…} {east…} {north…}; export_terrain.py xyz_url)
+    const byBox = u => ['west', 'south', 'east', 'north'].every(k => new RegExp('\\{' + k + '(Projected)?\\}').test(u));
+    if (L.kind === 'tiles' && typeof L.url === 'string' && L.url.length < 2000 && ((/\{z\}/.test(L.url) && /\{x\}/.test(L.url) && /\{(y|-y|reverseY)\}/.test(L.url)) || byBox(L.url))) {
       const url = L.url.startsWith('/') ? `http://127.0.0.1:${port}${L.url}` : (/^https?:\/\//i.test(L.url) ? L.url : null);
       if (!url) return null;
-      return what === 'satellite' ? ['--satellite-source', 'xyz', '--satellite-url', url, '--satellite-tile-px', '256']
-                                  : ['--hillshade', 'url', '--hillshade-url', url, '--hillshade-tile-px', '256'];
+      const mz = Number.isInteger(L.maxZoom) && L.maxZoom >= 0 && L.maxZoom <= 24 ? L.maxZoom : null;     // a map file's own deepest level
+      if (what === 'extra') return { name: nameOf(L), url, ...(mz != null ? { max_zoom: mz } : {}) };
+      return what === 'satellite' ? ['--satellite-source', 'xyz', '--satellite-url', url, '--satellite-tile-px', '256', ...(mz != null ? ['--satellite-max-zoom', String(mz)] : [])]
+                                  : ['--hillshade', 'url', '--hillshade-url', url, '--hillshade-tile-px', '256', ...(mz != null ? ['--hillshade-max-zoom', String(mz)] : [])];
     }
     return null;
   }

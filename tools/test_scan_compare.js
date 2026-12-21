@@ -119,5 +119,17 @@ const D = L.replayDocs([E(1, { op: 'doc.add', doc: 'q', kind: 'sketch-plan', pag
 const st = L.scanStatus(Object.values(D.docs));
 ok('noshots: kept on the page, counted apart and not among the scans', D.docs.q.pages[0].scan === 'noshots' && st.scans === 2 && st.noshots === 1 && st.confirmed === 1, st);
 
+{ // checked by: who set each step, and when
+  const W = (seq, who, x) => Object.assign(E(seq, x), { who });
+  const D2 = L.replayDocs([W(1, 'A. Typist', { op: 'doc.add', doc: 'k', kind: 'notes', pages: [{ h: 'k1' }, { h: 'k2' }] }),
+    W(2, 'A. Typist', { op: 'doc.page', doc: 'k', h: 'k1', fields: { scan: 'digitized' } }), W(3, 'B. Checker', { op: 'doc.page', doc: 'k', h: 'k1', fields: { scan: 'confirmed' } }),
+    W(4, 'B. Checker', { op: 'doc.page', doc: 'k', h: 'k2', fields: { scan: 'confirmed' } }), W(5, 'A. Typist', { op: 'doc.page', doc: 'k', h: 'k2', fields: { scan: 'digitized' } })]);
+  const k = D2.docs.k.pages;
+  ok('checked by: the person who confirmed, apart from who digitized', k[0].scan === 'confirmed' && k[0].scanBy.digitized.who === 'A. Typist' && k[0].scanBy.confirmed.who === 'B. Checker' && /^2026-03-01T10:00:03/.test(k[0].scanBy.confirmed.t), k[0]);
+  ok('back to digitized clears the check', k[1].scan === 'digitized' && !k[1].scanBy.confirmed && k[1].scanBy.digitized.who === 'A. Typist', k[1]);
+  const D3 = L.replayDocs([W(1, 'A. Typist', { op: 'doc.add', doc: 'k', kind: 'notes', pages: [{ h: 'k1' }] }), W(2, 'B. Checker', { op: 'doc.page', doc: 'k', h: 'k1', fields: { scan: 'confirmed' } }), W(3, 'B. Checker', { op: 'doc.page', doc: 'k', h: 'k1', fields: { scan: '' } })]);
+  ok('back to not looked at clears who', D3.docs.k.pages[0].scanBy === undefined && D3.docs.k.pages[0].scan === undefined);
+}
+
 console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
