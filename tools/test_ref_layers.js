@@ -154,7 +154,7 @@ function layer(name, feats) {
     if (target.startsWith('https://tiles.openfreemap.org/planet/test/')) return { ok: true, arrayBuffer: async () => mvt.buffer.slice(mvt.byteOffset, mvt.byteOffset + mvt.length) };
     if (target.includes('Mineral_Resource_Data_System')) return { ok: false, status: 500 };
     if (target.includes('USMin_Prospect')) return J({ error: { code: 503, message: "User couldn't access this resource" } });
-    if (target.includes('ngmdb.usgs.gov') && target.includes('outFields=ftr_type')) return J({ error: { code: 400, message: 'Failed to execute query.' } });
+    if (target.includes('USMin_Symbols') && target.includes('outFields=ftr_type')) return J({ error: { code: 400, message: 'Failed to execute query.' } });
     if (target.includes('USMin')) return J({ type: 'FeatureCollection', features: [{ geometry: { type: 'Point', coordinates: [-100.25, 45.5] }, properties: { ftr_type: 'Adit', ftr_name: '<b>Test</b> adit' } }] });
     return J({ type: 'FeatureCollection', features: [] });
   };
@@ -172,10 +172,10 @@ function layer(name, feats) {
   const tile = await prov.requestImage(zx, zy, 14);
   ok('a tile drawn even when one of two sources fails', tile.width === 512 && RL.refNote('Mines (USGS)') === 'some left out here', RL.refStatus('Mines (USGS)'));
   ok('…its data asked for at the layer\'s data zoom (z12 box)', calls.some(c => c.includes('USMin') && c.includes('/query?')));
-  ok('…USMIN: the first address down, the second retried with all fields, and that kept', calls.some(c => c.includes('ngmdb.usgs.gov') && c.includes('outFields=*')), calls.filter(c => /USMin/.test(c)));
+  ok('…USMIN: the first address down, the second retried with all fields, and that kept', calls.some(c => c.includes('USMin_Symbols') && c.includes('outFields=*')), calls.filter(c => /USMin/.test(c)));
   ok('…MRDS: all three addresses tried', ['FeatureServer/3', 'MapServer/3', 'Hosted/Mineral_Resource_Data_System/FeatureServer/0'].every(a => calls.some(c => c.includes(a))));
   const before = calls.length; await prov.requestImage(zx + 4, zy, 14);
-  ok('…the next data tile goes straight to the address that answered', calls.slice(before).filter(c => /USMin/.test(c)).length === 1 && calls.slice(before).filter(c => /USMin/.test(c)).every(c => c.includes('ngmdb.usgs.gov') && c.includes('outFields=*')), calls.slice(before));
+  ok('…the next data tile goes straight to the address that answered', calls.slice(before).filter(c => /USMin/.test(c)).length === 1 && calls.slice(before).filter(c => /USMin/.test(c)).every(c => c.includes('USMin_Symbols') && c.includes('outFields=*')), calls.slice(before));
   const picked = await prov.pickFeatures(zx, zy, 14, -100.25 * Math.PI / 180, 45.5 * Math.PI / 180);
   ok('click: the adit\'s card, its name escaped', picked.length === 1 && /^<b>Test<\/b> adit/.test(picked[0].name) && /&lt;b&gt;Test&lt;\/b&gt; adit/.test(picked[0].description), picked[0]);
   const none = await prov.pickFeatures(zx, zy, 14, -100.20 * Math.PI / 180, 45.45 * Math.PI / 180);

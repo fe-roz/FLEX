@@ -243,7 +243,6 @@ const MRDS = ['https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resou
   'https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resource_Data_System/MapServer/3',
   'https://energy.usgs.gov/arcgis/rest/services/Hosted/Mineral_Resource_Data_System/FeatureServer/0'];
 const USMIN = ['https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Prospect_and_mine_related_map_features/FeatureServer/17',
-  'https://ngmdb.usgs.gov/arcgis/rest/services/Hosted/USMin_Symbols/FeatureServer/0',
   'https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Symbols/FeatureServer/0'];
 const CLAIMS = 'https://nlsdbpubgis.blm.gov/arcgis/rest/services/Mining_Claims/MiningClaims/MapServer/1';
 const MVUM_ROADS = 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer/1';
