@@ -46,6 +46,8 @@ class MapStore(private val ctx: Context) {
         val DATA_FILES = setOf("terrain.glb", "tex_sat.jpg", "tex_hs.jpg", "tex_hsb.jpg", "tex_slope.jpg", "walls.bin", "caves.json")
         /** Texture tiles of a big export (tex_sat_<col>_<row>.jpg, tex_hs_…), see tex_tiles.py. */
         private val TILE_RE = Regex("^tex_(sat|hs|hsb|slope)_[0-9]{1,2}_[0-9]{1,2}\\.jpg$")
+        /** More maps of the project's own, one picture each (tex_x1.jpg … tex_x9.jpg; caves.json meta extra_maps names them). */
+        private val EXTRA_RE = Regex("^tex_x[1-9]\\.jpg$")
         /** Documents of the project that belong to the export: docs.json and one image per page (docs_<sha256>.<ext>), see viewer_inline.py. */
         private val DOC_RE = Regex("^docs_[0-9a-f]{64}\\.(jpg|jpeg|png|webp)$")
         /** V2 - Ridgewalking (an export made with that box ticked): returns below ground, shapes, guessed openings, the step's summary (its hillshade with brush is tex_hsb.jpg, above). */
@@ -60,7 +62,7 @@ class MapStore(private val ctx: Context) {
         const val BRUSH_INFO = "brush.json"
         /** The export's manifest (every data file with size and sha256: what an update is checked against) and what the last update did. */
         const val MANIFEST_FILE = MapUpdate.MANIFEST
-        fun isDataFile(name: String): Boolean = name == MANIFEST_FILE || name == MapUpdate.VERSION_FILE || name in DATA_FILES || name in RIDGE_FILES || name == FEATURES_FILE || name == TREES_FILE || name == TREES_INFO || name == BRUSH_FILE || name == BRUSH_INFO || name == "docs.json" || TILE_RE.matches(name) || DOC_RE.matches(name)
+        fun isDataFile(name: String): Boolean = name == MANIFEST_FILE || name == MapUpdate.VERSION_FILE || name in DATA_FILES || name in RIDGE_FILES || name == FEATURES_FILE || name == TREES_FILE || name == TREES_INFO || name == BRUSH_FILE || name == BRUSH_INFO || name == "docs.json" || TILE_RE.matches(name) || EXTRA_RE.matches(name) || DOC_RE.matches(name)
         private val ID_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
         private val SAFE_RE = Regex("^[A-Za-z0-9._ -]{1,120}$")
         fun validId(id: String?): Boolean = id != null && ID_RE.matches(id)
