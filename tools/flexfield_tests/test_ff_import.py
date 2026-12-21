@@ -153,6 +153,33 @@ async def main():
         sv2 = await page.evaluate('(() => { const s = Object.values(ffState.surveys).find(x => x.source && x.source.format === "csv"); return s && { unit: s.lenUnit, n: s.shots.length, first: s.shots[0].from }; })()')
         ok('csv imported in feet from A5', sv2 and sv2['unit'] == 'ft' and sv2['n'] == 2 and sv2['first'] == 'A5', sv2)
 
+        # 5) A file shared from another app (the app keeps it in kv "incoming_survey"): offered first, cleared once used.
+        await page.evaluate('''window.__kv = { incoming_survey: JSON.stringify({ name: "pocket.txt", t: Date.now(),
+            text: "TRIP\\nDATE 2026-05-02\\nDECLINATION 3.5\\nDATA\\n1.0\\t1.1\\t90\\t0\\t2.0\\t>\\n1.1\\t\\t0\\t0\\t1.0\\n" }) };
+            window.AndroidHost = { libKvGet: k => window.__kv[k] || "", libKvSet: (k, v) => { window.__kv[k] = v; return true; } };''')
+        await page.evaluate('ffClosePanel(); selectStation(stationMap.get("Cave Ridge|A3"))')
+        await page.wait_for_timeout(200)
+        if not await page.evaluate('ffCardEdit'):
+            await page.click('#ff-edit-btn')
+        await page.click('#info-rows .ff-card button:has-text("Survey from here")')
+        await click_modal(page, 'Import a file')
+        t = await modal_text(page)
+        ok('shared file offered first', 'pocket.txt' in t and 'shared from another app' in t, t)
+        await page.click('.ff-modal button:has-text("pocket.txt")')
+        await page.wait_for_timeout(300)
+        await click_modal(page, 'Next')
+        t = await modal_text(page)
+        if 'Station names' in t:
+            await click_modal(page, 'Next')
+        await click_modal(page, 'Import')
+        await page.wait_for_timeout(400)
+        t = await modal_text(page)
+        if 'Check the tie-in' in t: await click_modal(page, 'OK')
+        sv3 = await page.evaluate('(() => { const s = Object.values(ffState.surveys).find(x => x.source && x.source.format === "pockettopo"); return s && { tie: s.tie, n: s.shots.length, sp: s.splays.length, decl: s.decl }; })()')
+        ok('shared PocketTopo file imported at A3', sv3 and sv3['tie'] == 'A3' and sv3['n'] == 1 and sv3['sp'] == 1 and sv3['decl'] == 3.5, sv3)
+        ok('shared file cleared after import', await page.evaluate('window.__kv.incoming_survey') == '')
+        await page.evaluate('delete window.AndroidHost')
+
         bad = [e for e in errs if 'Failed to load resource' not in e]
         ok('no page errors', not bad, bad[:5])
         print('404s (optional files of the export):', missing)

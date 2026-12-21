@@ -281,7 +281,7 @@ class MainActivity : AppCompatActivity() {
         takeZipIntent(intent)
     }
 
-    /** "Open with" and share sheet: a zip to import. */
+    /** "Open with" and share sheet: a zip to import, or a survey file to keep for a station's Import. */
     private fun takeZipIntent(i: Intent?) {
         if (i == null) return
         val uri: Uri = when (i.action) {
@@ -290,6 +290,15 @@ class MainActivity : AppCompatActivity() {
             else -> null
         } ?: return
         i.action = null                       // don't import it again on a recreate
+        val type = (i.type ?: try { contentResolver.getType(uri) } catch (_: Exception) { null } ?: "").lowercase()
+        if (lib.isSurveyFile(uri, type)) {
+            // Read once, off the UI thread; nothing else runs until a station's Import uses it.
+            io.execute {
+                val why = lib.takeSurveyFile(uri)
+                main.post { toast(why ?: "Survey file kept. In a map, select the station it starts from: ✎ Edit → Survey from here → Import a file.") }
+            }
+            return
+        }
         pendingZip = uri
         if (homeReady) runPendingZip() else if (webView.url?.startsWith(home) != true) webView.loadUrl(home)
     }
