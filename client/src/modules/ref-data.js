@@ -237,8 +237,14 @@ export function fromGeoJson(gj) {
 // style(f, z) → { ... } how one feature is drawn, info(f) → { title, rows, link, linkText }, field(f) → FLEX Field look.
 const C = { accent: '#ff6b3d', amber: '#ffb020', warn: '#ffd166', ok: '#6fcf97', blue: '#4fa3ff', sky: '#4fc3f7', grey: '#969cab', sand: '#c9c3b4' };
 
-const MRDS = 'https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resource_Data_System/FeatureServer/3';
-const USMIN = 'https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Prospect_and_mine_related_map_features/FeatureServer/17';
+// Mines: USGS publishes the same data at more than one address, and one is often down: each is tried in turn,
+// and the one that answered is used from then on (ref-layers.js arcgisGet).
+const MRDS = ['https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resource_Data_System/FeatureServer/3',
+  'https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resource_Data_System/MapServer/3',
+  'https://energy.usgs.gov/arcgis/rest/services/Hosted/Mineral_Resource_Data_System/FeatureServer/0'];
+const USMIN = ['https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Prospect_and_mine_related_map_features/FeatureServer/17',
+  'https://ngmdb.usgs.gov/arcgis/rest/services/Hosted/USMin_Symbols/FeatureServer/0',
+  'https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Symbols/FeatureServer/0'];
 const CLAIMS = 'https://nlsdbpubgis.blm.gov/arcgis/rest/services/Mining_Claims/MiningClaims/MapServer/1';
 const MVUM_ROADS = 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer/1';
 const MVUM_TRAILS = 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer/2';
@@ -314,8 +320,9 @@ export const LAYERS = [
     key: 'mines', name: 'Mines (USGS)', short: 'Mines', minZoom: 10, dataZoom: 12,
     credit: 'Mines: U.S. Geological Survey (MRDS, USMIN)',
     sources: [
-      { id: 'mrds', url: MRDS, fields: ['site_name', 'dep_id', 'dev_stat', 'code_list', 'url'] },
-      { id: 'usmin', url: USMIN, fields: ['ftr_type', 'ftr_name', 'topo_name', 'topo_date', 'topo_scale', 'remarks'] },
+      // (no '*' for MRDS: its MRData layer carries each record's whole JSON, up to 60 kB a site)
+      { id: 'mrds', urls: MRDS, fields: ['site_name', 'dep_id', 'dev_stat', 'code_list'] },
+      { id: 'usmin', urls: USMIN, fields: ['ftr_type', 'ftr_name', 'topo_name', 'topo_date', 'topo_scale', 'remarks'], anyFields: true },
     ],
     style(f) {
       if (f.src === 'usmin') { const g = MINE_GROUPS[mineGroup(f.props.ftr_type)]; return { glyph: g.glyph, colour: g.colour, size: 9 }; }
@@ -330,7 +337,7 @@ export const LAYERS = [
       }
       return { title: clean(p.site_name) || 'Mine site', rows: [
         ['Name', p.site_name], ['Status', p.dev_stat], ['Commodities', p.code_list], ['MRDS id', p.dep_id], ['Source', 'USGS Mineral Resources Data System']],
-        link: p.url, linkText: 'MRDS record' };
+        link: p.url || (/^\d+$/.test(clean(p.dep_id)) ? 'https://mrdata.usgs.gov/mrds/show-mrds.php?dep_id=' + clean(p.dep_id) : ''), linkText: 'MRDS record' };
     },
     field(f) {
       if (f.src === 'usmin') { const g = MINE_GROUPS[mineGroup(f.props.ftr_type)]; return { colour: g.colour, symbol: g.field }; }
@@ -340,7 +347,8 @@ export const LAYERS = [
   {
     key: 'claims', name: 'Mining claims (BLM)', short: 'Mining claims', minZoom: 11, dataZoom: 13,
     credit: 'Mining claims: U.S. Bureau of Land Management (MLRS)',
-    sources: [{ id: 'claims', url: CLAIMS, fields: ['CSE_NAME', 'CSE_NR', 'CSE_DISP', 'CSE_TYPE_NR', 'LOC_DT', 'RCRD_ACRS', 'ADMIN_STATE'], simplify: true }],
+    // all fields: BLM's server times out on a query that names its fields (seen 2026-12-21), and answers '*' at once
+    sources: [{ id: 'claims', urls: [CLAIMS], fields: '*', simplify: true }],
     style() { return { stroke: C.warn, width: 1.2, fill: 'rgba(255,209,102,0.10)', label: 14 }; },
     labelOf: f => clean(f.props.CSE_NAME),
     info(f) {
@@ -365,15 +373,14 @@ export const LAYERS = [
   {
     key: 'mvum', name: 'Motor vehicle use (USFS MVUM)', short: 'Motor vehicle use', minZoom: 9, dataZoom: 12,
     credit: 'Motor vehicle use maps: USDA Forest Service',
-    sources: ['roads', 'trails'].map(id => ({ id: 'mvum-' + id, url: id === 'roads' ? MVUM_ROADS : MVUM_TRAILS, simplify: true,
-      fields: ['name', 'id', 'symbol', 'seasonal', 'forestname', 'districtname', 'surfacetype', 'operationalmaintlevel',
-        ...MVUM_VEHICLES.map(v => v[0]), ...MVUM_VEHICLES.filter(v => !/^e_bike/.test(v[0])).map(v => v[0] + '_datesopen')] })),
+    // all fields: roads and trails differ, and the dates fields are not named like the vehicle ones
+    sources: ['roads', 'trails'].map(id => ({ id: 'mvum-' + id, urls: [id === 'roads' ? MVUM_ROADS : MVUM_TRAILS], simplify: true, fields: '*' })),
     style(f) { const l = mvumLook(f.props.symbol); return { stroke: l.colour, width: l.trail ? 1.6 : 2.2, dash: l.trail ? [6, 3] : null, seasonal: l.seasonal, casing: true }; },
     labelOf: f => clean(f.props.name) || clean(f.props.id),
     info(f) {
       const p = f.props, sym = MVUM_SYMBOLS[+p.symbol];
       const open = MVUM_VEHICLES.filter(([k]) => clean(p[k]).toLowerCase() === 'open')
-        .map(([k, label]) => label + (clean(p[k + '_datesopen']) ? ' (' + clean(p[k + '_datesopen']) + ')' : ''));
+        .map(([k, label]) => { const d = mvumDates(p, k); return label + (d ? ' (' + d + ')' : ''); });
       return { title: clean(p.name) || clean(p.id) || 'Forest road or trail', rows: [
         ['Name', p.name], ['Number', p.id], ['Rule', sym ? sym[0] + (sym[1] ? ', seasonal' : ', all year') : ''], ['Season', p.seasonal],
         ['Open to', open.join('; ')], ['Surface', p.surfacetype], ['Maintenance level', p.operationalmaintlevel],
@@ -385,7 +392,7 @@ export const LAYERS = [
   {
     key: 'springs', name: 'Hot springs (NOAA)', short: 'Hot springs', minZoom: 4, dataZoom: 4,
     credit: 'Thermal springs: NOAA National Centers for Environmental Information',
-    sources: [{ id: 'springs', url: SPRINGS, fields: ['SPRING_NAME', 'TEMP_F', 'TEMP_C', 'TEMP_CAT', 'STATE_CODE', 'QUADRANGLE'], whole: true }],
+    sources: [{ id: 'springs', urls: [SPRINGS], fields: ['SPRING_NAME', 'TEMP_F', 'TEMP_C', 'TEMP_CAT', 'STATE_CODE', 'QUADRANGLE'], whole: true }],
     style(f) { return { glyph: 'drop', colour: springColour(f.props.TEMP_C), size: 9, label: 11 }; },
     labelOf: f => clean(f.props.SPRING_NAME),
     info(f) {
@@ -414,6 +421,12 @@ export const LAYERS = [
 ];
 export const LAYER_BY_KEY = Object.fromEntries(LAYERS.map(l => [l.key, l]));
 export const LAYER_BY_NAME = Object.fromEntries(LAYERS.map(l => [l.name, l]));
+/** When a vehicle class may use an MVUM road or trail: '<class>_datesopen', or the shorter name the service uses
+ *  for some ('fourwd_gt50inches' → 'fourwd_gt50_datesopen'); e-bikes: '<class>_dur'. */
+export function mvumDates(p, k) {
+  for (const n of [k + '_datesopen', k.replace(/inches$/, '') + '_datesopen', k + '_dur']) if (clean(p[n])) return clean(p[n]);
+  return '';
+}
 function num(v) { const n = typeof v === 'number' ? v : parseFloat(v); return isFinite(n) ? Math.round(n * 10) / 10 : null; }
 function springColour(tc) { const t = num(tc); return t == null ? C.sky : t >= 50 ? C.accent : t >= 37 ? C.amber : C.sky; }
 

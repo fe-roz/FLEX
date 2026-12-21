@@ -79,7 +79,7 @@ function layer(name, feats) {
   ok('pbdb: box and fields', pb.hostname === 'paleobiodb.org' && pb.searchParams.get('lngmin') === '-100.30000' && pb.searchParams.get('vocab') === 'pbdb');
   ok('every layer source is on the proxy list', (() => {
     const wl = require('../settings.js').proxy.whitelist;
-    const hosts = D.LAYERS.flatMap(L => L.sources.map(s => s.url ? new URL(s.url).hostname : s.kind === 'pbdb' ? 'paleobiodb.org' : 'tiles.openfreemap.org'));
+    const hosts = D.LAYERS.flatMap(L => L.sources.flatMap(s => s.urls ? s.urls.map(u => new URL(u).hostname) : [s.kind === 'pbdb' ? 'paleobiodb.org' : 'tiles.openfreemap.org']));
     return hosts.every(h => wl.includes(h));
   })());
 
@@ -104,10 +104,12 @@ function layer(name, feats) {
   ok('mine groups', D.mineGroup('Adit') === 'adit' && D.mineGroup('Mine Shaft') === 'shaft' && D.mineGroup('Prospect Pit') === 'prospect'
      && D.mineGroup('Gravel Pit') === 'pit' && D.mineGroup('Tailings') === 'dump' && D.mineGroup('Coal Mine') === 'mine');
   const mv = D.LAYER_BY_KEY.mvum;
-  const mf = { kind: 'line', src: 'mvum-trails', props: { name: 'Test Trail', id: '101', symbol: 8, passengervehicle: null, atv: 'open', atv_datesopen: '06/01-10/31', motorcycle: 'open', motorcycle_datesopen: '06/01-10/31' }, parts: [] };
+  const mf = { kind: 'line', src: 'mvum-trails', props: { name: 'Test Trail', id: '101', symbol: 8, passengervehicle: null, atv: 'open', atv_datesopen: '06/01-10/31', motorcycle: 'open', motorcycle_datesopen: '06/01-10/31', fourwd_gt50inches: 'open', fourwd_gt50_datesopen: '07/01-09/30' }, parts: [] };
   const mi = mv.info(mf);
   ok('MVUM card: rule, seasonal, who may drive and when', /50" or less/.test(mi.rows.find(r => r[0] === 'Rule')[1]) && /seasonal/.test(mi.rows.find(r => r[0] === 'Rule')[1])
-     && mi.rows.find(r => r[0] === 'Open to')[1] === 'ATVs (06/01-10/31); Motorcycles (06/01-10/31)', mi.rows);
+     && mi.rows.find(r => r[0] === 'Open to')[1] === '4WD over 50" (07/01-09/30); ATVs (06/01-10/31); Motorcycles (06/01-10/31)', mi.rows);
+  ok('MRDS link from its id when the copy has no url field', /show-mrds\.php\?dep_id=10012345$/.test(D.LAYER_BY_KEY.mines.info({ src: 'mrds', props: { dep_id: '10012345' } }).link));
+  ok('claims and MVUM ask for all fields (their servers fail on a field list)', D.LAYER_BY_KEY.claims.sources[0].fields === '*' && D.LAYER_BY_KEY.mvum.sources.every(s => s.fields === '*'));
   ok('MVUM look: trails dashed, seasonal marked', (s => s.dash && s.seasonal)(mv.style(mf)));
   const sp = D.LAYER_BY_KEY.springs.info({ props: { SPRING_NAME: 'Test Warm Spring', TEMP_C: 41, TEMP_F: 106 } });
   ok('spring card: temperature both ways', sp.rows.find(r => r[0] === 'Temperature')[1] === '41 °C / 106 °F');
@@ -151,6 +153,8 @@ function layer(name, feats) {
     if (target === 'https://tiles.openfreemap.org/planet') return J({ tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'] });
     if (target.startsWith('https://tiles.openfreemap.org/planet/test/')) return { ok: true, arrayBuffer: async () => mvt.buffer.slice(mvt.byteOffset, mvt.byteOffset + mvt.length) };
     if (target.includes('Mineral_Resource_Data_System')) return { ok: false, status: 500 };
+    if (target.includes('USMin_Prospect')) return J({ error: { code: 503, message: "User couldn't access this resource" } });
+    if (target.includes('ngmdb.usgs.gov') && target.includes('outFields=ftr_type')) return J({ error: { code: 400, message: 'Failed to execute query.' } });
     if (target.includes('USMin')) return J({ type: 'FeatureCollection', features: [{ geometry: { type: 'Point', coordinates: [-100.25, 45.5] }, properties: { ftr_type: 'Adit', ftr_name: '<b>Test</b> adit' } }] });
     return J({ type: 'FeatureCollection', features: [] });
   };
@@ -168,6 +172,10 @@ function layer(name, feats) {
   const tile = await prov.requestImage(zx, zy, 14);
   ok('a tile drawn even when one of two sources fails', tile.width === 512 && RL.refNote('Mines (USGS)') === 'some left out here', RL.refStatus('Mines (USGS)'));
   ok('…its data asked for at the layer\'s data zoom (z12 box)', calls.some(c => c.includes('USMin') && c.includes('/query?')));
+  ok('…USMIN: the first address down, the second retried with all fields, and that kept', calls.some(c => c.includes('ngmdb.usgs.gov') && c.includes('outFields=*')), calls.filter(c => /USMin/.test(c)));
+  ok('…MRDS: all three addresses tried', ['FeatureServer/3', 'MapServer/3', 'Hosted/Mineral_Resource_Data_System/FeatureServer/0'].every(a => calls.some(c => c.includes(a))));
+  const before = calls.length; await prov.requestImage(zx + 4, zy, 14);
+  ok('…the next data tile goes straight to the address that answered', calls.slice(before).filter(c => /USMin/.test(c)).length === 1 && calls.slice(before).filter(c => /USMin/.test(c)).every(c => c.includes('ngmdb.usgs.gov') && c.includes('outFields=*')), calls.slice(before));
   const picked = await prov.pickFeatures(zx, zy, 14, -100.25 * Math.PI / 180, 45.5 * Math.PI / 180);
   ok('click: the adit\'s card, its name escaped', picked.length === 1 && /^<b>Test<\/b> adit/.test(picked[0].name) && /&lt;b&gt;Test&lt;\/b&gt; adit/.test(picked[0].description), picked[0]);
   const none = await prov.pickFeatures(zx, zy, 14, -100.20 * Math.PI / 180, 45.45 * Math.PI / 180);

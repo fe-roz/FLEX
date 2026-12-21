@@ -60,12 +60,35 @@ const roadTile = (z, x, y) => remember(`osm/${z}/${x}/${y}`, async () => {
   return roadsFromMvt(decodeMvt(buf, ['transportation', 'transportation_name']), z, x, y);
 });
 
+/** An ArcGIS query on a source: its addresses in turn (from the one that last answered), each with its field list
+ *  and, for a source marked anyFields, once more with all fields (a copy of the data can name its fields otherwise).
+ *  The address and fields that answered are kept for the next query. Throws the first error when none answers. */
+const working = new Map();         // source id → { url, fields }
+async function arcgisGet(src, box, opts = {}) {
+  const w = working.get(src.id), tries = w ? [w] : [];
+  for (const url of src.urls) {
+    for (const fields of src.anyFields && src.fields !== '*' ? [src.fields, '*'] : [src.fields]) {
+      if (!w || w.url !== url || w.fields !== fields) tries.push({ url, fields });
+    }
+  }
+  let first = null;
+  for (const t of tries) {
+    try {
+      const j = await get(arcgisQueryUrl(t.url, box, Object.assign({}, opts, { fields: t.fields })));
+      if (!j || !Array.isArray(j.features)) throw new Error('no features in the answer');
+      working.set(src.id, t);
+      return j;
+    } catch (e) { if (!first) first = e; if (t === w) working.delete(src.id); }
+  }
+  throw first || new Error('no address');
+}
+
 const wholeSets = new Map();       // source id → Promise<features> (a small set fetched once: hot springs)
 async function wholeSet(src) {
   if (!wholeSets.has(src.id)) wholeSets.set(src.id, (async () => {
     const all = [];
     for (let page = 0; page < 6; page++) {
-      const j = await get(arcgisQueryUrl(src.url, [-180, -90, 180, 90], { fields: src.fields, offset: page * 2000 }));
+      const j = await arcgisGet(src, [-180, -90, 180, 90], { offset: page * 2000 });
       const f = fromGeoJson(j); all.push(...f);
       if (f.length < 2000) break;
     }
@@ -80,7 +103,7 @@ async function sourceBox(src, box, z) {
   if (src.whole) return { feats: (await wholeSet(src)).filter(f => inBox(box, f.parts[0][0])), partial: false };
   if (src.kind === 'pbdb') { const j = await get(pbdbUrl(box, 2000)); const f = fromPbdb(j); return { feats: f, partial: f.length >= 2000 }; }
   const degPx = (box[2] - box[0]) / TILE;
-  const j = await get(arcgisQueryUrl(src.url, box, { fields: src.fields, simplifyDeg: src.simplify ? degPx * 0.5 : 0 }));
+  const j = await arcgisGet(src, box, { simplifyDeg: src.simplify ? degPx * 0.5 : 0 });
   const f = fromGeoJson(j);
   return { feats: f, partial: !!(j && (j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit))) };
 }
@@ -395,7 +418,7 @@ export async function collect(keys, box, keep = () => true, say = () => {}, limi
             else if (src.kind === 'pbdb') got = fromPbdb(await get(pbdbUrl(box, 5000)));
             else {
               for (let page = 0; page < 10; page++) {
-                const j = await get(arcgisQueryUrl(src.url, box, { fields: src.fields, offset: page * 1000, count: 1000, simplifyDeg: src.simplify ? 0.00001 : 0 }));
+                const j = await arcgisGet(src, box, { offset: page * 1000, count: 1000, simplifyDeg: src.simplify ? 0.00001 : 0 });
                 const f = fromGeoJson(j); got.push(...f);
                 if (f.length < 1000) break;
                 if (page === 9) notes.push(`${L.short}: more than 10,000 in the area; the first 10,000 went in`);
