@@ -43,9 +43,26 @@
     for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
     return lo.slice(0, -1).concat(up.slice(0, -1));
   }
+  // The points of the project's features that can be on its outline. A project with millions of track points asked the
+  // hull to sort them all, at every change: only the points outside the eight-sided shape through the extremes (west,
+  // east, south, north and the four diagonals) can be on the hull, so the rest are left out first. Kept per replayed state.
+  const _fpts = new WeakMap();
   function featurePts(P) {
-    const out = [];
-    FL.liveFeatures(P).forEach(f => (f.coords || []).forEach(c => { if (Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])) out.push([c[0], c[1]]); }));
+    if (P && _fpts.has(P)) return _fpts.get(P);
+    const all = [];
+    FL.liveFeatures(P).forEach(f => (f.coords || []).forEach(c => { if (Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])) all.push(c); }));
+    let out = all;
+    if (all.length > 64) {
+      const key = [c => c[0], c => c[1], c => c[0] + c[1], c => c[0] - c[1]], ext = [];
+      key.forEach(k => { let lo = all[0], hi = all[0], klo = k(lo), khi = klo; for (const c of all) { const v = k(c); if (v < klo) { klo = v; lo = c; } if (v > khi) { khi = v; hi = c; } } ext.push(lo, hi); });
+      const ring = hull(ext.map(c => [c[0], c[1]]));
+      if (ring.length >= 3) {
+        const n = ring.length;
+        out = all.filter(c => { for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) return true; } return false; });
+      }
+    }
+    out = out.map(c => [c[0], c[1]]);
+    if (P && typeof P === 'object') _fpts.set(P, out);
     return out;
   }
   async function docsAll() {

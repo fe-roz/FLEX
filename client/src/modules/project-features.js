@@ -314,15 +314,19 @@
   // Imported points: the ground measured once from the best terrain and stored as the point's own height; the file's height
   // kept next to it (hsrc.fileH). A KMZ point with an absolute altitude keeps the file's height (hsrc.k 'file'). Lines and
   // areas stay draped: no heights added.
+  const BULK = 200;                                   // from here on a file is "large": one save for all of it, no guessed heights
   async function stampImported(items) {
     const pts = items.filter(it => it.kind === 'point' && it.cls);
     const asks = pts.filter(it => it.cls.k !== 'file');
-    const ms = asks.length && HM() ? await HM().stampMany(asks.map(it => [it.coords[0][0], it.coords[0][1]])) : [];
+    // The usual 12 s, and 15 ms more per point for a large file (at most 10 minutes). A point the terrain did not answer
+    // for in that time is not given a guessed height: it stays without one (drawn on the ground like an older point, and
+    // "Store heights for N older points" measures it later).
+    const ms = asks.length && HM() ? await HM().stampMany(asks.map(it => [it.coords[0][0], it.coords[0][1]]), Math.min(600000, 12000 + 15 * asks.length)) : [];
     pts.forEach(it => {
       const c = it.cls, lon = it.coords[0][0], lat = it.coords[0][1];
       if (c.k === 'file') { it.coords = [[lon, lat, c.fileH]]; it.hsrc = { k: 'file', fileH: c.fileH }; return; }
       const m = ms[asks.indexOf(it)];
-      if (!m) return;
+      if (!m || (m.exact === false && asks.length > BULK)) return;
       it.coords = [[lon, lat, +m.h.toFixed(2)]];
       it.hsrc = HM().ground(m.t);
       if (c.fileH != null) it.hsrc.fileH = c.fileH;
@@ -337,20 +341,26 @@
     try { items = walk(await loadFile(file), ext); } catch (e) { dialog({ title: 'Could not read the file', text: e.message || String(e) }); return; }
     if (!items.length) { toast('No points, lines or areas in that file'); return; }
     toast(`Importing ${items.length} feature(s)…`);
-    const top = FL.uid(10), q = { quiet: true };
-    await record('group.set', { group: top, name: file.name.replace(/\.[^.]+$/, '').slice(0, 80), parent: parent || '' }, null, q);
+    // Everything is saved together (recordMany: a few large writes), not one item at a time: a file of thousands of points
+    // took a save, and a wait for the answer, per point.
+    const top = FL.uid(10), list = [];
+    list.push({ op: 'group.set', group: top, name: file.name.replace(/\.[^.]+$/, '').slice(0, 80), parent: parent || '' });
     const groups = new Map([['', top]]);
-    const groupFor = async path => {
+    const groupFor = path => {
       let id = top, key = '';
       for (const nm of path) {
         key += '/' + nm;
-        if (!groups.has(key)) { const g = FL.uid(10); await record('group.set', { group: g, name: nm.slice(0, 80), parent: id }, null, q); groups.set(key, g); }
+        if (!groups.has(key)) { const g = FL.uid(10); list.push({ op: 'group.set', group: g, name: nm.slice(0, 80), parent: id }); groups.set(key, g); }
         id = groups.get(key);
       }
       return id;
     };
+    if (items.filter(it => it.kind === 'point').length > BULK) toast('Measuring the ground under the points…');
     await stampImported(items);
-    for (const it of items) await record('feature.set', Object.assign({ feature: FL.uid(12), kind: it.kind, coords: it.coords, name: it.name.slice(0, 120), desc: it.desc.slice(0, 4000), group: await groupFor(it.path) }, it.hsrc ? { hsrc: it.hsrc } : {}), null, q);
+    for (const it of items) { const group = groupFor(it.path); list.push(Object.assign({ op: 'feature.set', feature: FL.uid(12), kind: it.kind, coords: it.coords, name: it.name.slice(0, 120), desc: it.desc.slice(0, 4000), group }, it.hsrc ? { hsrc: it.hsrc } : {})); }
+    const saved = await A.recordMany(list);
+    if (!saved) return;
+    if (saved.length < list.length) { A.refresh('feature.set'); return; }      // the save stopped part-way (recordMany said so); what was saved shows
     F.open['g:' + top] = true;
     A.refresh('feature.set');
     toast(`Imported ${items.length} feature(s) into “${file.name}”`);

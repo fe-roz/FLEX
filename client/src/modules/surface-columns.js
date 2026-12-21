@@ -207,9 +207,19 @@
       // CalTopo is the master: with the project's map loaded, its folders and the project's are ONE tree under the map's row.
       MERGED = !!(src && NICT && window._surfMerge && ct.some(isNow));
       if (MERGED && window._ctSend) { try { CNT = window._ctSend.counts(NICT); } catch (e) { console.warn('[surface] counts', e); } }
+      // How many features each top-level folder holds (with its subfolders), counted in one pass over the features.
+      const topN = new Map(), topNict = new Map(), topOf = new Map();
+      if (!MERGED) feats.forEach(f => {
+        if (!f.group) return;
+        let t = topOf.get(f.group);
+        if (t === undefined) { const gp = FL.groupPath(pj.P, f.group); t = gp.length ? gp[0].id : ''; topOf.set(f.group, t); }
+        if (!t) return;
+        topN.set(t, (topN.get(t) || 0) + 1);
+        if (NICT && NICT.has(f.id)) topNict.set(t, (topNict.get(t) || 0) + 1);
+      });
       if (!MERGED) groups.filter(g => !g.parent).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })).forEach(g => {
-        const n = feats.filter(f => FL.groupPath(pj.P, f.group).some(x => x.id === g.id)).length;
-        const nict = NICT ? feats.filter(f => NICT.has(f.id) && FL.groupPath(pj.P, f.group).some(x => x.id === g.id)).length : 0;
+        const n = topN.get(g.id) || 0;
+        const nict = topNict.get(g.id) || 0;
         L.push({ kind: 'folder', id: g.id, name: g.name || 'Folder', n, nict, shown: !h['root'] && !h['g:' + g.id] });
       });
       const loose = MERGED ? 0 : feats.filter(f => !f.group).length;
@@ -372,24 +382,42 @@
     let out = '';
     if (gid) FL.liveGroups(pj.P).filter(g => (g.parent || '') === gid).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })).forEach(g => {
       const k = 'g:' + g.id, exp = !!fOpen()[k];
-      const n = FL.liveFeatures(pj.P).filter(f => FL.groupPath(pj.P, f.group).some(y => y.id === g.id)).length;
-      const nict = NICT ? FL.liveFeatures(pj.P).filter(f => NICT.has(f.id) && FL.groupPath(pj.P, f.group).some(y => y.id === g.id)).length : 0;
+      const cn = underCounts(pj.P), n = cn.n.get(g.id) || 0;
+      const nict = cn.nict.get(g.id) || 0;
       const fw = folderWaits(g.id);
       out += `<div class="sc-sub sc-fold${fw ? ' cc-moving' : ''}" data-fkey="project:${esc(g.id)}" ${pad(depth)}${fw ? ` title="${WAIT}: 💾 Save puts it in"` : ''}><button type="button" class="cc-eye ui-eye ui-eye-sm${h[k] ? ' half' : ' on'}" data-geye="${esc(g.id)}" title="${h[k] ? 'Show' : 'Hide'}"></button>
         <span class="sc-nm" data-expand="${esc(k)}">${arrowOf(k, exp)}<span class="pjs-sw" style="background:${esc(P.groupColor(g.id))}"></span>📁 ${esc(g.name)} <small>${fw ? WAIT : n}</small>${nict ? ` <b class="sc-st sc-nict" title="${NICT_TIP}">${nict} not in CalTopo</b>` : ''}</span>
         <span class="cc-tools"><button type="button" data-gadd="${esc(g.id)}" title="Add to this folder">＋</button><button type="button" data-gdl="${esc(g.id)}" title="Download for CalTopo">⇩</button><button type="button" data-gedit="${esc(g.id)}" title="Rename, colour, move">✏️</button>${fsBtn('project:' + g.id)}${moreBtn()}</span></div>`;
       if (exp) out += projectTree(g.id, depth + 1);
     });
-    FL.liveFeatures(pj.P).filter(f => (f.group || null) === (gid || null)).sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true })).forEach(f => {
+    // A folder of thousands of items lists its first 200 (and any row revealed from the map or G); "Show more" lists
+    // 500 more each time. Building every row at every change made each edit of a large project take seconds.
+    const mine = FL.liveFeatures(pj.P, gid || '').sort(byNameNum), lim = MORE.get(gid || '') || ROWS;
+    const some = mine.length > lim ? mine.filter((f, i) => i < lim || FORCE.has(f.id)) : mine;
+    some.forEach(f => {
       const fm = featWaits(f);
       out += `<div class="sc-sub sc-feat${NICT && NICT.has(f.id) ? ' sc-is-nict' + (window._ctSend && window._ctSend.hlOn() ? ' sc-hl' : '') : ''}${fm ? ' cc-moving' : ''}" data-feat="${esc(f.id)}" data-rkey="f:${esc(f.id)}" ${pad(depth)} title="Click: highlight · double-click: fly there"><button type="button" class="cc-eye ui-eye ui-eye-sm${h['f:' + f.id] ? ' half' : ' on'}" data-feye="${esc(f.id)}" title="${h['f:' + f.id] ? 'Show' : 'Hide'}"></button>
         <span class="sc-nm"><span class="sc-ic" style="color:${esc(P.colorOf(f))}">${fIcon[f.kind] || '•'}</span> ${esc(f.name || '(no name)')}${FL.flexTag(f.desc) ? ' <small>🕳</small>' : ''}${fm ? ` <small class="sc-wait">${WAIT}</small>` : ''}${NICT && NICT.has(f.id) ? ' ' + nictMark() : ''}</span>
         <span class="cc-tools"><button type="button" data-fedit="${esc(f.id)}" title="Edit">✏️</button>${moreBtn()}</span></div>`;
     });
+    if (some.length < mine.length) out += `<div class="sc-sub sc-none" ${pad(depth)}>${mine.length - some.length} more not listed <button type="button" data-more="${esc(gid || '')}" title="List 500 more of this folder">Show more</button></div>`;
     return out || '<div class="sc-sub sc-none">empty</div>';
   }
+  const ROWS = 200, MORE = new Map();          // folder id ('' = not in a folder) → how many of its items are listed
+  const _byNameNum = new Intl.Collator(undefined, { numeric: true }).compare, byNameNum = (a, b) => _byNameNum(String(a.name), String(b.name));   // localeCompare(…, { numeric: true }), faster
+  // How many features each folder holds with its subfolders (and how many of them are not in CalTopo): one pass, kept per project state.
+  const _under = new WeakMap();
+  function underCounts(P) {
+    const FL = window.FlexLib;
+    let c = _under.get(P);
+    if (c && c.nictRef === NICT) return c;
+    c = { n: new Map(), nict: new Map(), nictRef: NICT };
+    FL.liveFeatures(P).forEach(f => { if (!f.group) return; const isN = !!(NICT && NICT.has(f.id)); FL.groupPath(P, f.group).forEach(g => { c.n.set(g.id, (c.n.get(g.id) || 0) + 1); if (isN) c.nict.set(g.id, (c.nict.get(g.id) || 0) + 1); }); });
+    _under.set(P, c);
+    return c;
+  }
   /** A CalTopo map's or a data file's own folders and items. */
-  const FORCE = new Set();                     // entity ids revealed: listed even past the first 200
+  const FORCE = new Set();                     // entity or feature ids revealed: listed even past the first 200
   function overlayTree(src) {
     const P = PF(); if (!P) return '';
     const tree = P.overlayTree(src), h = P.hidden();
@@ -696,6 +724,7 @@
       const f = P && P.features[m[1]]; if (!f || f.removed) return null;
       if (MERGED) return NICT && NICT.has(f.id) ? { exp: mExp(f.group ? FL.groupPath(P, f.group).map(x => x.name || 'Folder') : []), sel: `[data-rkey="f:${cssq(f.id)}"]` } : null;   // the ones CalTopo has show as CalTopo's
       const exp = f.group ? FL.groupPath(P, f.group).map(x => 'g:' + x.id) : ['loose'];
+      FORCE.add(f.id);                                 // listed even past the folder's first rows
       return { exp, sel: `[data-rkey="f:${cssq(f.id)}"]` };
     }
     if ((m = key.match(/^my:(.+)$/)) || (m = [0, key])) {
@@ -858,6 +887,8 @@
       }
       return;
     }
+    const mr = e.target.closest('[data-more]');
+    if (mr) { const k = mr.dataset.more; MORE.set(k, (MORE.get(k) || ROWS) + 500); last = ''; soon(true); return; }
     const ex = e.target.closest('[data-expand]');
     if (ex && !e.target.closest('.cc-eye, .cc-tools')) { toggle(ex.dataset.expand); return; }
     const gb = e.target.closest('[data-gadd],[data-gdl],[data-gedit],[data-geye],[data-fedit],[data-oeye],[data-feye]');

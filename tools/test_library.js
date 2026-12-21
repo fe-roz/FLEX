@@ -23,6 +23,20 @@ const lines = t => t.split('\n').filter(Boolean).map(JSON.parse);
   const e1 = lib.append(sc, { op: 'project.set', name: 'Cave Ridge area', who: 'Tester' });
   const e2 = lib.append(sc, { op: 'note.set', note: 'n1', target: 'station:c1:A4', text: 'hi', who: 'Tester', id: 'forged', seq: 99 });
   ok('numbered here: dev.seq from 1', e1.id === dev + '.1' && e2.id === dev + '.2' && e2.seq === 2 && e2.dev === dev, [e1.id, e2.id]);
+  // many at once (an import): numbered on from the last, one write, the answer is small
+  {
+    const scm = 'p-many1';
+    lib.append(scm, { op: 'project.set', name: 'Many', who: 'Tester' });
+    const r = lib.appendMany(scm, [{ op: 'group.set', group: 'g1', name: 'Folder', who: 'Tester' }, { op: 'feature.set', feature: 'f1', kind: 'point', coords: [[-100.5, 45.1, 3]], who: 'Tester', id: 'forged', seq: 9 }, { op: 'feature.set', feature: 'f2', kind: 'point', coords: [[-100.6, 45.2, 4]], who: 'Tester', t: '2001-02-03T00:00:00.000Z' }]);
+    const got = lines(lib.read(scm));
+    ok('appendMany: numbered after the last entry, in order', r.dev === dev && r.first === 2 && r.n === 3 && got.map(e => e.id).join() === [1, 2, 3, 4].map(n => dev + '.' + n).join(), [r, got.map(e => e.id)]);
+    ok('appendMany: a time is given when the entry has none, kept when it has', got[1].t === r.t && got[3].t === '2001-02-03T00:00:00.000Z');
+    ok('appendMany: the next single entry follows', lib.append(scm, { op: 'note.set', note: 'n', target: 'x', text: 'y', who: 'Tester' }).seq === 5);
+    let threw = 0; for (const bad of [[], 'x', [{ op: '' }], [{ op: 'a' }, null]]) { try { lib.appendMany(scm, bad); } catch (_) { threw++; } }
+    ok('appendMany: an empty or broken list writes nothing', threw === 4 && lines(lib.read(scm)).length === 5);
+    const P = FL.replayProject(lines(lib.read(scm)), 'many1');
+    ok('appendMany: the entries replay like any others', FL.liveFeatures(P).length === 2 && P.groups.g1.name === 'Folder');
+  }
   ok('own file only', fs.readdirSync(path.join(L, sc)).join() === `log-${dev}.jsonl`);
   let threw = false; try { lib.append('../x', { op: 'a' }); } catch (_) { threw = true; }
   ok('bad scope refused', threw);
