@@ -34,7 +34,7 @@ def prepare():
 if __name__ == '__main__':
     prepare()
     bad = []
-    for t in ('test_ff_browser.py', 'test_ff_import.py', 'test_ff_app.py', 'test_ff_update.py'):
+    for t in ('test_ff_browser.py', 'test_ff_import.py', 'test_ff_check_export.py', 'test_ff_app.py', 'test_ff_update.py'):
         print(f'── {t}', flush=True)
         r = subprocess.run([sys.executable, str(HERE / t)], env={**os.environ, 'FF_WORK': WORK})
         if r.returncode:
