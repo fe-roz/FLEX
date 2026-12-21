@@ -43,15 +43,32 @@ async def click_modal(page, text):
     await page.click(f'.ff-modal button:has-text("{text}") >> nth=0')
     await page.wait_for_timeout(250)
 
+OPTIONAL = {'docs.json'}       # files of an export that are only there when it has them
+
 async def open_viewer(ctx):
     page = await ctx.new_page()
     errs = []
     page.on('pageerror', lambda e: errs.append(str(e)))
-    page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    # A 404 for a file an export may leave out is not an error: the URL is kept and checked at the end instead.
+    page.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'Failed to load resource' not in m.text else None)
+    page.on('response', lambda r: errs.append('404 ' + r.url) if r.status == 404 and not r.url.rsplit('/', 1)[-1].split('?')[0] in OPTIONAL else None)
     await page.goto(f'http://localhost:{PORT}/viewer.html')
     await page.wait_for_function('typeof stationMap !== "undefined" && stationMap.size > 5', timeout=60000)
     await page.wait_for_timeout(800)
     return page, errs
+
+async def edit_card(page):
+    """The station card's edit actions (❓ Lead, 📐 Survey from here, tap a note or lead to change it) sit behind ✎ Edit."""
+    await page.wait_for_timeout(150)
+    if not await page.evaluate('ffCardEdit'):
+        await page.click('#ff-edit-btn')
+        await page.wait_for_timeout(150)
+
+async def gallery_edit(page):
+    """The gallery's turn, tags and ⋯ buttons sit behind its ✎ Edit."""
+    if not await page.evaluate('document.getElementById("ff-gallery").classList.contains("editing")'):
+        await page.click('#ff-gallery .ffg-edit')
+        await page.wait_for_timeout(100)
 
 async def main():
     png, tif = make_images()
@@ -76,8 +93,14 @@ async def main():
         await page.evaluate('selectStation(stationMap.get("Cave Ridge|A8"))')
         await page.wait_for_timeout(300)
         txt = await page.inner_text('#info-rows')
-        for b_ in ['Note', 'Lead', 'Documents', 'Survey from here']:
+        for b_ in ['Add note', 'Documents', 'Edit']:
             ok('card button ' + b_, b_ in txt, txt[:300])
+        ok('edit actions hidden until ✎ Edit', 'Survey from here' not in txt and '❓ Lead' not in txt, txt[:300])
+        await edit_card(page)
+        txt = await page.inner_text('#info-rows')
+        for b_ in ['Lead', 'Survey from here', 'Done']:
+            ok('edit action ' + b_, b_ in txt, txt[:300])
+        await page.click('#ff-edit-btn')
         await page.click('#info-rows .ff-card button:has-text("Note")')
         await page.fill('.ff-modal textarea', 'Water drips here; cold air from the left.')
         await click_modal(page, 'Save')
@@ -96,6 +119,7 @@ async def main():
         ok('export lead active', n_active == 1, n_active)
         await page.evaluate(f'selectStation(stationMap.get("Cave Ridge|{lead_st}"))')
         await page.wait_for_timeout(200)
+        await edit_card(page)
         await page.click('#info-rows .ff-lead')
         await page.click('.ff-modal .ff-lf:has-text("Status") button:has-text("Dead end")')
         await page.click('.ff-modal .ff-lf:has-text("What it needs") button:has-text("Sediment dig")')
@@ -108,6 +132,7 @@ async def main():
         ok('dead end: out of the active list', await page.evaluate('[...stationMap.values()].reduce((a, s) => a + ffLeadsAt(s).filter(x => x.active).length, 0)') == 0)
         await page.evaluate('selectStation(stationMap.get("Cave Ridge|A8"))')
         await page.wait_for_timeout(200)
+        await edit_card(page)
         await page.click('#info-rows .ff-card button:has-text("Lead")')
         await page.click('.ff-modal .ff-lf:has-text("What it needs") button:has-text("Aid climb")')
         await page.click('.ff-modal .ff-lf:has-text("Priority") button:has-text("1")')
@@ -127,6 +152,7 @@ async def main():
         # A custom type added to the project list
         await page.evaluate('selectStation(stationMap.get("Cave Ridge|A8"))')
         await page.wait_for_timeout(200)
+        await edit_card(page)
         await page.click('#info-rows .ff-lead >> nth=0')
         await page.click('.ff-modal .ff-lf:has-text("What it needs") button:has-text("＋")')
         await page.fill('.ff-modal >> nth=1 >> input', 'Needs a ladder')
@@ -154,12 +180,14 @@ async def main():
         ok('gallery shows page 1', await page.evaluate('document.getElementById("ff-gallery").classList.contains("open") && document.querySelector("#ff-gallery .ffg-img").src.startsWith("blob:")'))
         await page.click('#ff-gallery .ffg-next')
         await page.wait_for_timeout(300)
+        await gallery_edit(page)
         await page.click('#ff-gallery .ffg-rr')
         await page.wait_for_timeout(200)
         ok('page turned 90°', await page.evaluate('Object.values(ffD.docs)[0].pages[1].rot') == 90)
         ok('turn shown', 'rotate(90deg)' in await page.evaluate('document.querySelector("#ff-gallery .ffg-img").style.transform'))
         await page.screenshot(path=f'{SHOTS}/02_gallery_tiff.png')
         # Tags: add the survey of the selected station, remove the station
+        await gallery_edit(page)
         await page.click('#ff-gallery .ffg-tag')
         await page.click('.ff-modal button:has-text("survey")')
         await page.click(f'.ff-modal .ff-chip:has-text("A8")')
@@ -187,6 +215,7 @@ async def main():
         a8 = await page.evaluate('stationMap.get("Cave Ridge|A8").pos.toArray()')
         a10 = await page.evaluate('stationMap.get("Cave Ridge|A10").pos.toArray()')
         await page.evaluate('selectStation(stationMap.get("Cave Ridge|A8"))')
+        await edit_card(page)
         await page.click('#info-rows .ff-card button:has-text("Survey from here")')
         await page.fill('.ff-modal input', 'Test survey')
         await click_modal(page, 'Start')
@@ -298,6 +327,7 @@ async def main():
         ok('A: card marks the conflict', 'edited on two devices' in await page.inner_text('#info-rows'))
         await page.screenshot(path=f'{SHOTS}/04_conflict.png')
         # Resolve on A: saving builds on both
+        await edit_card(page)
         await page.click('#info-rows .ff-note.conflict')
         await page.fill('.ff-modal textarea', 'Water drips; mud floor; strong air out')
         await click_modal(page, 'Save')

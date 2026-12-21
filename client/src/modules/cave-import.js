@@ -1105,13 +1105,16 @@ export function setupCaveImport({
       statusEl.style.color = 'rgba(255,255,255,0.35)';
       statusEl.textContent = 'Fetching…';
       try {
-        const year = new Date().getFullYear();
-        const r = await fetch('/api/declination?lat=' + lat + '&lon=' + lon + '&year=' + year);
+        // For the survey's own date (decl-year.js), not today's: an old survey gets its own declination.
+        let stSurvey = '', stName = document.getElementById('cwiz-station-select')?.value || '';
+        try { const o = JSON.parse(stName); stSurvey = o.survey || ''; stName = o.name || ''; } catch (_) { /* plain name */ }
+        const when = window._declYear ? window._declYear.declYearFor(state.cwizParsed, stName, stSurvey) : { year: new Date().getFullYear(), label: 'today' };
+        const r = await fetch('/api/declination?lat=' + lat + '&lon=' + lon + '&year=' + when.year);
         const data = await r.json();
         if (data.declination != null) {
           document.getElementById('cwiz-decl-input').value = data.declination.toFixed(2);
           statusEl.style.color = '#8fa';
-          statusEl.textContent = '✓ ' + data.declination.toFixed(2) + '° (' + data.year + ')';
+          statusEl.textContent = '✓ ' + data.declination.toFixed(2) + '° (' + when.label + (data.source ? '; ' + data.source : '') + ')';
         } else {
           statusEl.style.color = '#f88';
           statusEl.textContent = 'Error: ' + (data.error || 'unknown');

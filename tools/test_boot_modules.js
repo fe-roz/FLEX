@@ -9,7 +9,7 @@ function ok(label, cond, info) { if (cond) pass++; else { fail++; console.log('F
   const C = { ShadowMode: { DISABLED: 0 } };
   const o = cv.cesiumViewerOptions(C, 'T');
   ok('viewer opts', o.useDefaultRenderLoop === false && o.terrainProvider === 'T' && o.animation === false &&
-     o.baseLayerPicker === false && o.timeline === false && o.navigationHelpButton === false && o.terrainShadows === 0, o);
+     o.baseLayerPicker === false && o.baseLayer === false && o.timeline === false && o.navigationHelpButton === false && o.terrainShadows === 0, o);
   ok('default layers: OSM only visible', cv.DEFAULT_LAYERS.filter(l => l.show).map(l => l.name).join() === 'OpenStreetMaps' && cv.DEFAULT_LAYERS.length === 4);
   ok('translucency', cv.GLOBE_TRANSLUCENCY.nearValue === 0.7 && cv.GLOBE_TRANSLUCENCY.farValue === 1);
 }
