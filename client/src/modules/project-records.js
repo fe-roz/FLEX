@@ -87,6 +87,27 @@
     afterChange(e);
     return e;
   }
+  /** Many changes at once (an import): saved in a few large writes instead of one per item, kept, and the screen left
+   *  alone: call refresh() afterwards. list: [{ op, ...data }]. Answers the entries, or null when nothing was saved. */
+  const MANY_BYTES = 8 << 20;                        // one request stays well under the server's limit
+  async function recordMany(list, where, onProgress) {
+    if (!pj.pid && where !== 'docs') { toast('Choose or create a project first (Project panel)'); return null; }
+    if (pj.readonly) { toast(pj.mode === 'snapshot' ? 'A snapshot is read-only: leave it to change the project' : 'This project is archived (read-only): unarchive it to change it'); return null; }
+    if (!(await ensureAuthor())) return null;
+    const scope = where === 'docs' ? FL.DOCS : FL.projScope(pj.pid), path = 'append-many?scope=' + scope + (where === 'docs' && pj.pid ? '&project=' + encodeURIComponent(pj.pid) : '');
+    const t = new Date().toISOString(), w = who(), out = [], into = where === 'docs' ? pj.docs : pj.proj;
+    let i = 0;
+    while (i < list.length) {
+      const part = [], texts = []; let bytes = 0;
+      while (i < list.length && (!part.length || bytes < MANY_BYTES)) { const e = Object.assign({ t, who: w }, list[i++]), s = JSON.stringify(e); part.push(e); texts.push(s); bytes += s.length; }
+      let r;
+      try { r = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[' + texts.join(',') + ']' }); }
+      catch (err) { toast('Could not save: ' + err.message + (out.length ? ` (${out.length} of ${list.length} were saved)` : '')); return out.length ? out : null; }
+      part.forEach((e, k) => { e.seq = r.first + k; e.dev = r.dev; e.id = r.dev + '.' + e.seq; into.push(e); out.push(e); });
+      if (onProgress) onProgress(out.length, list.length);
+    }
+    return out;
+  }
   function refresh(op) { replay(); afterChange({ op: op || 'feature.set' }); }
   function afterChange(e) {
     render();
@@ -150,6 +171,6 @@
 
 
   Object.assign(X, {
-    api, post, blobUrl, who, ensureAuthor, loadAll, record, refresh, setProject, banner, archive, reload,
+    api, post, blobUrl, who, ensureAuthor, loadAll, record, recordMany, refresh, setProject, banner, archive, reload,
   });
 })();

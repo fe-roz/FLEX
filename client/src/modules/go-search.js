@@ -77,9 +77,12 @@ export function scoreText(q, text) {
   const nq = normalize(q), nt = normalize(text);
   if (!nq) return 1;
   if (!nt) return 0;
-  const words = nt.split(' ');
+  return scoreNorm(nq, nq.split(' '), nt, nt.split(' '));
+}
+// The same on texts already normalized (and split into words).
+function scoreNorm(nq, qWords, nt, words) {
   let score = 0;
-  for (const w of nq.split(' ')) {
+  for (const w of qWords) {
     if (words.some(x => x.startsWith(w))) score += 10;
     else if (nt.includes(w)) score += 4;
     else return 0;
@@ -89,12 +92,19 @@ export function scoreText(q, text) {
   return score;
 }
 
-/** items: [{label, words?, ...}]; the label counts double. Best first, then by label; at most limit. */
+/** items: [{label, words?, ...}]; the label counts double. Best first, then by label; at most limit.
+ *  An item's texts are normalized once and kept with it (a project of tens of thousands of features is searched at
+ *  every key typed). */
+const _norm = new WeakMap();
 export function searchItems(items, q, limit = 30) {
-  if (!normalize(q)) return items.slice(0, limit);
-  const out = [];
+  const nq = normalize(q);
+  if (!nq) return items.slice(0, limit);
+  const qWords = nq.split(' '), out = [];
   for (const it of items) {
-    const s = Math.max(scoreText(q, it.label) * 2, scoreText(q, [it.label, it.sub, it.words].filter(Boolean).join(' ')));
+    let n = _norm.get(it);
+    if (!n) { const a = normalize(it.label), b = normalize([it.label, it.sub, it.words].filter(Boolean).join(' ')); _norm.set(it, n = { a, aw: a.split(' '), b, bw: b.split(' ') }); }
+    if (!n.b) continue;
+    const s = Math.max(n.a ? scoreNorm(nq, qWords, n.a, n.aw) * 2 : 0, scoreNorm(nq, qWords, n.b, n.bw));
     if (s > 0) out.push([s, it]);
   }
   out.sort((a, b) => b[0] - a[0] || String(a[1].label).localeCompare(String(b[1].label)));
@@ -390,7 +400,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
       });
     });
   }
-  let fnCache = null, pjCache = null;
+  let fnCache = null, pjCache = null, pjKey = null;
   function refresh() {
     const q = input.value; seq++;                       // typing on cancels an online search still on its way
     const fns = fnCache || (fnCache = functionItems());
@@ -431,7 +441,11 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
   function open() {
     build();
     if (window._railRest) window._railRest.unfold();   // the strip comes back with G (flex-rail.js, At rest)
-    fnCache = null; pjCache = null;
+    fnCache = null;
+    // The project's items are kept while the project, its documents and the loaded caves are the same as last time:
+    // listing tens of thousands of features again at every G took seconds.
+    const pjw = w._pj || {}, key = [pjw.pid, (w._caveImports || []).length].join('|');
+    if (!(pjKey && pjKey.P === pjw.P && pjKey.D === pjw.D && pjKey.key === key)) { pjCache = null; pjKey = { P: pjw.P, D: pjw.D, key }; }
     root.classList.add('open');
     input.value = ''; col = 0;
     refresh();

@@ -506,6 +506,17 @@
       .sort((a, b) => a.n - b.n || (a.field < b.field ? -1 : 1));
   }
 
+  // A feature's coordinates as [[lon, lat(, h)]…] of numbers. Already so (every entry FLEX writes): the entry's own
+  // array is used, not a copy. Copying millions of track points at every replay cost seconds and doubled the memory;
+  // nothing changes a feature's coords in place (a move is a new entry).
+  function cleanCoords(cs) {
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i];
+      if (!Array.isArray(c) || c.length < 2 || c.length > 3 || typeof c[0] !== 'number' || typeof c[1] !== 'number' || (c.length === 3 && typeof c[2] !== 'number'))
+        return cs.filter(c => Array.isArray(c) && c.length >= 2).map(c => c.slice(0, 3).map(Number));
+    }
+    return cs;
+  }
   function replayProject(entries, pid) {
     const S = emptyProject(pid);
     const recs = { note: {}, lead: {} };
@@ -618,7 +629,7 @@
         case 'feature.set': {
           const f = S.features[e.feature] || (S.features[e.feature] = { id: e.feature, created: { t: e.t, who: e.who } });
           ['kind', 'name', 'desc', 'group'].forEach(k => { if (e[k] != null) f[k] = String(e[k]); });
-          if (Array.isArray(e.coords)) { f.coords = e.coords.filter(c => Array.isArray(c) && c.length >= 2).map(c => c.slice(0, 3).map(Number)); if (e.hsrc == null) delete f.hsrc; }   // new place, height source unknown
+          if (Array.isArray(e.coords)) { f.coords = cleanCoords(e.coords); if (e.hsrc == null) delete f.hsrc; }   // new place, height source unknown
           if (e.style != null) f.style = clone(e.style);
           // Where the stored height (coords z) of a point came from: { k: 'ground', t: <terrain key> } | { k: 'survey'|'gps'|'file' },
           // with fileH = the height the imported file had. A record without it leaves the old value; none ever = "ground, terrain unknown".
@@ -1374,17 +1385,35 @@
   // ── Surface features (the project's own; FLEX only — not in CalTopo) ──────
   // { id, kind: point | line | area, coords: [[lon, lat, h?]…], name, desc, group, style: { color } }
   // Groups nest by parent; a feature in a removed group goes to the top.
+  // A replayed state is never changed afterwards (a change is a new entry and a new replay), so what is worked out from
+  // one is kept with it: a project of tens of thousands of features asked for these lists many times a second. Every
+  // caller gets its own array (some sort or reverse what they get); the items in it are shared, as before.
+  const _kept = new WeakMap();
+  const kept = (S, key, make) => {
+    if (!S || typeof S !== 'object') return make();
+    let m = _kept.get(S); if (!m) _kept.set(S, m = new Map());
+    if (!m.has(key)) m.set(key, make());
+    return m.get(key);
+  };
+  const _byName = (typeof Intl !== 'undefined' && Intl.Collator) ? new Intl.Collator().compare : (a, b) => a.localeCompare(b);   // the order localeCompare gives, much faster
   function liveGroups(S) {
-    const all = (S && S.groups) || {};
-    const alive = id => { const seen = new Set(); while (id && all[id] && !seen.has(id)) { if (all[id].removed) return false; seen.add(id); id = all[id].parent; } return true; };
-    return Object.values(all).filter(g => alive(g.id)).sort((a, b) => a.name.localeCompare(b.name));
+    return kept(S, 'liveGroups', () => {
+      const all = (S && S.groups) || {};
+      const alive = id => { const seen = new Set(); while (id && all[id] && !seen.has(id)) { if (all[id].removed) return false; seen.add(id); id = all[id].parent; } return true; };
+      return Object.values(all).filter(g => alive(g.id)).sort((a, b) => _byName(a.name, b.name));
+    }).slice();
   }
   function liveFeatures(S, group) {
-    const groups = new Set(liveGroups(S).map(g => g.id));
-    return Object.values((S && S.features) || {}).filter(f => !f.removed && f.coords && f.coords.length)
-      .map(f => (f.group && !groups.has(f.group) ? Object.assign({}, f, { group: '' }) : f))
-      .filter(f => group === undefined || (f.group || '') === group)
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const L = kept(S, 'liveFeatures', () => {
+      const groups = new Set(liveGroups(S).map(g => g.id));
+      const all = Object.values((S && S.features) || {}).filter(f => !f.removed && f.coords && f.coords.length)
+        .map(f => (f.group && !groups.has(f.group) ? Object.assign({}, f, { group: '' }) : f))
+        .sort((a, b) => _byName(String(a.name || ''), String(b.name || '')));
+      const by = new Map();
+      all.forEach(f => { const k = f.group || ''; let l = by.get(k); if (!l) by.set(k, l = []); l.push(f); });
+      return { all, by };
+    });
+    return (group === undefined ? L.all : (L.by.get(group) || [])).slice();
   }
   // ── Process areas: the project's saved areas for processing (desktop Process panel) ──
   // An ordinary area feature kept in the project's folder of kind "process" ("Process areas", made when first needed),
@@ -1444,7 +1473,10 @@
   function livePresets(S) { return Object.values((S && S.presets) || {}).filter(q => !q.removed && q.name).sort((a, b) => a.name.localeCompare(b.name)); }
 
   // A group and everything under it.
-  function groupPath(S, id) { const out = [], seen = new Set(); while (id && S.groups[id] && !seen.has(id)) { seen.add(id); out.unshift(S.groups[id]); id = S.groups[id].parent; } return out; }
+  function groupPath(S, id) {
+    if (!id) return [];
+    return kept(S, 'groupPath:' + id, () => { const out = [], seen = new Set(); let g = id; while (g && S.groups[g] && !seen.has(g)) { seen.add(g); out.unshift(S.groups[g]); g = S.groups[g].parent; } return out; }).slice();
+  }
   function underGroup(S, gid) {
     if (!gid) return liveFeatures(S);
     const kids = new Set([gid]);

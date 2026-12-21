@@ -328,6 +328,25 @@ function append(scope, entry, pid) {
   scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
   return e;
 }
+/** Many entries this PC made at once (an import): numbered in order, written with one append. Answers { dev, first, n, t }:
+ *  entry i got seq first + i and id "<dev>.<seq>" (the page builds them, so the answer stays small). */
+function appendMany(scope, entries, pid) {
+  const d = writeDir(scope, pid);
+  if (!d) throw new Error('bad scope');
+  if (!Array.isArray(entries) || !entries.length) throw new Error('bad entries');
+  if (entries.some(x => !x || typeof x !== 'object' || Array.isArray(x) || typeof x.op !== 'string' || !x.op)) throw new Error('bad entry');
+  const dev = device(), t = new Date().toISOString(), out = [];
+  let first = 0;
+  for (const entry of entries) {
+    const seq = nextSeq(scope); if (!first) first = seq;
+    const e = Object.assign({}, entry, { id: dev + '.' + seq, dev, seq });
+    if (!e.t) e.t = t;
+    out.push(JSON.stringify(e));
+  }
+  fs.appendFileSync(path.join(d, `log-${dev}.jsonl`), out.join('\n') + '\n');
+  scheduleIndex(scopeProject(scope) || (pid && ID_RE.test(pid) ? pid : null));
+  return { dev, first, n: entries.length, t };
+}
 /** Entries from a sync file: those not known yet (anywhere in the scope), into their devices' files. */
 function merge(scope, entries, pid) {
   const d = writeDir(scope, pid);
@@ -828,6 +847,11 @@ async function handle(req, res, rest, query) {
       if (((sp && isArchived(sp)) || (q.scope === 'docs' && pidOf(q) && isArchived(pidOf(q)))) && o.op !== 'project.archive') return json(res, { error: 'this project is archived (read-only)' }, 403);
       return json(res, append(q.scope, o, pidOf(q)));
     }
+    if (req.method === 'POST' && rest === 'append-many') {         // an import: many entries, one write
+      const sp = scopeProject(q.scope), list = JSON.parse((await body(req)).toString('utf8'));
+      if ((sp && isArchived(sp)) || (q.scope === 'docs' && pidOf(q) && isArchived(pidOf(q)))) return json(res, { error: 'this project is archived (read-only)' }, 403);
+      return json(res, appendMany(q.scope, list, pidOf(q)));
+    }
     if (req.method === 'POST' && rest === 'archive' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, setArchived(pidOf(q), o.archived !== false, o.who, o.note)); }
     if (req.method === 'POST' && rest === 'move-cave') {
       const o = JSON.parse((await body(req, 1 << 14)).toString('utf8'));
@@ -951,4 +975,4 @@ function caltopoMaps(pid) {
   return FL.liveLayers(P).filter(l => l.kind === 'caltopo').map(l => ({ id: (String(l.url || '').match(/\/m\/([A-Za-z0-9]{1,40})/) || [])[1], url: l.url, name: l.name || '' }))
     .filter(m => m.id && !seen.has(m.id) && seen.add(m.id));
 }
-module.exports = { caltopoMaps, writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { caltopoMaps, writeIndex, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, appendMany, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

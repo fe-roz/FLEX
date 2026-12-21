@@ -216,10 +216,12 @@
   }
   // ── Asking once for items that store their own height (height-model.js) ──
   const MEASURE_MS = 12000;
-  async function measureMany(list) {
+  // maxMs: how long to wait at most (a large import gives more than the usual 12 s; whatever is not measured by then
+  // comes back with exact: false).
+  async function measureMany(list, maxMs) {
     const ks = list.map(c => keyAt(c[0], c[1]));
     list.forEach((c, i) => { if (get(c[0], c[1]) === undefined) want(c[0], c[1], ks[i]); });
-    await Promise.race([whenIdle(), new Promise(r => setTimeout(r, MEASURE_MS))]);
+    await Promise.race([whenIdle(), new Promise(r => setTimeout(r, maxMs > 0 ? maxMs : MEASURE_MS))]);
     return list.map((c, i) => {
       const t = keyAt(c[0], c[1]), h = get(c[0], c[1]);
       if (h !== undefined) return { h, t, exact: true };

@@ -48,7 +48,7 @@
   HM.ground = ground;
   HM.isOwn = f => !!(f && f.hsrc && !(f.style && f.style.ct));
   /** Same measuring for a list of spots at once: [[lon, lat]…] → [{ h, t }]. */
-  HM.stampMany = async list => (G() ? G().measureMany(list) : list.map(() => ({ h: 0, t: '' })));
+  HM.stampMany = async (list, maxMs) => (G() ? G().measureMany(list, maxMs) : list.map(() => ({ h: 0, t: '' })));
 
   // ── Imported points ──────────────────────────────────────────────────────
   const hrOf = e => {
