@@ -4,7 +4,7 @@
 //   B  as FLEX Field serves it: the bundled viewer with file names, the pictures read as files.
 // In both: a button and a sheet choice for each map by its name, picking one puts its picture on the terrain,
 // the About card lists them, and an export without extra maps shows none.
-//   node tools/browser_menu/check_viewer_extra_maps.js
+//   node tools/browser_menu/check_viewer_extra_maps.js      (FLEX_PYTHON = the Python that has pillow and pygltflib, else python3)
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
 const { spawnSync } = require('child_process');
@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', '..');
 let pass = 0, fail = 0;
 const ok = (l, c, i) => { if (c) { pass++; console.log('ok   ' + l); } else { fail++; console.log('FAIL ' + l + (i !== undefined ? ' ' + JSON.stringify(i).slice(0, 500) : '')); } };
-const py = (args, input) => { const r = spawnSync('python3', args, { cwd: ROOT, input, encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.status !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
+const py = (args, input) => { const r = spawnSync(process.env.FLEX_PYTHON || 'python3', args, { cwd: ROOT, input, encoding: 'utf8', maxBuffer: 1 << 28 }); if (r.status !== 0) throw new Error(r.stderr || r.stdout); return r.stdout; };
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xmaps-'));
