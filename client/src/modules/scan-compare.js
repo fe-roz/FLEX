@@ -370,6 +370,17 @@
       const b = btn(s.label, () => setStatus(pg, s.v), s.v === cur ? 'on' : '');
       b.dataset.status = s.v; b.title = s.tip; st.appendChild(b);
     });
+    // Who did each step: "Digitized by …" and "Checked by …" (the person who pressed Confirmed, and when).
+    const by = pg.page.scanBy || {}, saved = pg.page.scan || '', parts = [];
+    const one = (label, x) => `${label} by ${x.who || 'someone'}${x.t && A.when ? ', ' + A.when(x.t) : ''}`;
+    if (cur === saved) {
+      if (by.digitized && (cur === 'digitized' || cur === 'confirmed')) parts.push(one('Digitized', by.digitized));
+      if (by.confirmed && cur === 'confirmed') parts.push(one('Checked', by.confirmed));
+      if (by.noshots && cur === 'noshots') parts.push(one('Marked no shots', by.noshots));
+    } else if (cur === 'confirmed') parts.push('Checked by you once saved: your name and the date are kept with the page');
+    else if (cur) parts.push('Not saved yet');
+    const who = el('div', 'scx-by', parts.join(' · ')); who.style.cssText = 'flex-basis:100%;margin-top:4px;color:var(--fx-muted,#969cab);font-size:11px';
+    if (parts.length) st.appendChild(who);
   }
   // The sheet holds the page as shown (turned by its rotation): its size at zoom 1 is the image's, sides swapped at 90°.
   function layoutSheet() {

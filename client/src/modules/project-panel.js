@@ -41,7 +41,8 @@
     [...by].slice(0, 300).forEach(([d, ps]) => {
       const r = docEl(d, null, { page: ps[0].i });
       const c = {}; ps.forEach(p => { c[p.status] = (c[p.status] || 0) + 1; });
-      const sub = el('div', 'pj-sub pj-scan-sub', Object.keys(word).filter(k => c[k]).map(k => `${c[k]} ${word[k]}`).join(' · ') + (ps.length > 1 || ps[0].i ? ` · opens at page ${ps[0].i + 1}` : ''));
+      const checkers = [...new Set(ps.map(p => { const x = d.pages[p.i], y = x && x.scanBy && x.scan === 'confirmed' && x.scanBy.confirmed; return y && y.who; }).filter(Boolean))];
+      const sub = el('div', 'pj-sub pj-scan-sub', Object.keys(word).filter(k => c[k]).map(k => `${c[k]} ${word[k]}`).join(' · ') + (checkers.length ? ` · checked by ${checkers.join(', ')}` : '') + (ps.length > 1 || ps[0].i ? ` · opens at page ${ps[0].i + 1}` : ''));
       (r.lastElementChild || r).appendChild(sub);
       b.appendChild(r);
     });

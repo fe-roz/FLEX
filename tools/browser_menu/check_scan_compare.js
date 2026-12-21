@@ -124,6 +124,7 @@ const parsed = { surveys: [{ code: 'B' }], stations: ['B1', 'B2', 'B3', 'B4', 'B
   ok('status buttons: four, Confirmed picked', await p.evaluate(() => [...document.querySelectorAll('#scan-compare .scx-status button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join()) === 'Not looked at,Digitized,Confirmed*,No shots');
 
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });          // SHOT=file.png: a picture of the view
+  ok('before saving it says the check will carry your name', /Checked by you once saved/.test(await p.textContent('#scan-compare .scx-by')));
   // Close: Keep editing, then Save.
   await p.keyboard.press('Escape');
   await p.waitForSelector('.pj-modal');
@@ -149,6 +150,8 @@ const parsed = { surveys: [{ code: 'B' }], stations: ['B1', 'B2', 'B3', 'B4', 'B
   await p.waitForSelector('#scan-compare tbody tr');
   const kept = await p.$eval('#scan-compare tbody tr[data-n="1"] td[data-k="len"]', td => [td.textContent, td.className]);
   ok('reopened: the saved correction, kept', kept[0] === '21.5' && /fix/.test(kept[1]) && !/pend/.test(kept[1]), kept);
+  const byLine = await p.textContent('#scan-compare .scx-by');
+  ok('reopened: the page says who checked it', /Checked by Tester, /.test(byLine), byLine);
   const n0 = await p.evaluate(() => window._pj.proj.length + window._pj.docs.length);
   await p.click('#scan-compare .scx-status button[data-status="noshots"]');
   await p.keyboard.press('Escape');
