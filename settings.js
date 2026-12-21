@@ -35,6 +35,13 @@ const serverConfig = {
             'a.tile.openstreetmap.org',
             'b.tile.openstreetmap.org',
             'c.tile.openstreetmap.org',
+            // Reference layers (client/src/modules/ref-data.js): mines, claims, roads, MVUM, hot springs, fossils
+            'energy.usgs.gov',
+            'nlsdbpubgis.blm.gov',
+            'apps.fs.usda.gov',
+            'services2.arcgis.com',
+            'paleobiodb.org',
+            'tiles.openfreemap.org',
         ]
     },
     backend: {

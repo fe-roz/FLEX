@@ -15,6 +15,8 @@
 // Reference set once by loadLayers()
 // ---------------------------------------------------------------------------
 
+import { refCatalog } from './ref-layers.js';
+
 let imageryLayers = null;
 
 // ---------------------------------------------------------------------------
@@ -189,7 +191,9 @@ function buildLayerCatalog() {
           maximumLevel: 15,
           credit: "EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2023)"
         })
-    }
+    },
+    // ── Reference (ref-layers.js): mines, mining claims, roads with names, motor vehicle use, hot springs, fossils ──
+    ...refCatalog()
   );
 }
 

@@ -149,6 +149,9 @@ function renderLayerList() {
     else window.iconLabel(nameSpan, layer._custom ? [layer._custom.owner === 'p' ? 'folder' : layer._custom.owner === 'a' ? 'chart' : 'user', layer.name] : layer.name);
     if (layer._custom) nameSpan.title = ctl ? 'From the CalTopo map (change or remove it in CalTopo)' : layer._custom.owner === 'p' ? 'Part of the project' : layer._custom.owner === 'a' ? 'From a processed area on this computer (Analyze → Processed areas)' + (layer._custom.note ? ': ' + layer._custom.note : '') : 'In My data';
     if (layer._custom && layer._custom.note) { const n = document.createElement('span'); n.className = 'lp-note'; n.textContent = ' (' + layer._custom.note + ')'; n.style.opacity = '.6'; nameSpan.appendChild(n); }
+    const refNote = window._refLayers && window._refLayers.note ? window._refLayers.note(layer.name) : '';   // a reference layer (ref-layers.js): "zoom in", "not answering"
+    if (refNote) { const n = document.createElement('span'); n.className = 'lp-ref-note'; n.textContent = ' ' + refNote; n.style.color = refNote === 'zoom in' ? 'rgba(255,255,255,.45)' : '#fc6'; nameSpan.appendChild(n);
+      nameSpan.title = refNote === 'zoom in' ? 'Drawn only closer in: zoom in to see it' : refNote === 'not answering' ? 'The provider did not answer (' + window._refLayers.status(layer.name).slice(7) + ')' : 'The provider had more here than it sends at once: zoom in for all of them'; }
     if (layer._custom && layer._custom.warn) { const w = document.createElement('span'); w.className = 'lp-warn'; w.textContent = ' no tiles'; w.style.color = '#fc6'; nameSpan.appendChild(w); nameSpan.title += '. ' + layer._custom.warn; }
     nameSpan.style.cssText = 'flex:1; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
 
@@ -243,7 +246,19 @@ function renderLayerList() {
     'max-height:220px; overflow-y:auto;',
   ].join('');
 
-  available.forEach(def => {
+  // Plain layers first, then each group (layers.js: 'Reference' = ref-layers.js) under its own heading
+  const plainDefs = available.filter(d => !d.group), groups = [...new Set(available.filter(d => d.group).map(d => d.group))];
+  const ordered = plainDefs.concat(...groups.map(g => available.filter(d => d.group === g)));
+  let lastGroup = '';
+  ordered.forEach(def => {
+    if (def.group && def.group !== lastGroup) {
+      lastGroup = def.group;
+      const h = document.createElement('div');
+      h.className = 'lp-pick-group';
+      h.textContent = def.group;
+      h.style.cssText = 'padding:5px 10px 2px; font-size:9px; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,0.45); border-top:1px solid rgba(255,255,255,0.1); cursor:default;';
+      picker.appendChild(h);
+    }
     const item = document.createElement('div');
     item.textContent = def.name;
     item.style.cssText = 'padding:6px 10px; font-size:11px; color:rgba(255,255,255,0.85); cursor:pointer; white-space:nowrap;';
