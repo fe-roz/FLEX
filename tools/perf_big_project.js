@@ -5,8 +5,9 @@
 //   --gpu             use the GPU (Vulkan), as on the test machine. Without it Chromium draws in software: the
 //                     frame rates are then only good for comparing one run with another, not as real numbers.
 //   --import kml|geojson   bring the set in through 📍 Surface › Import (a file) instead of opening it ready-made; times the import
+//   --view 1400x860   the window's size; a small one (480x300) makes software drawing bearable when there is no GPU
 //   --secs 6          seconds measured per camera view
-//   --skip open,fps,list,search,edit,pick,sync    leave steps out
+//   --skip open,fps,list,search,edit,pick,hover,sync    leave steps out
 //   --profile import|open|fps|search|edit   a CPU profile of that step (top self-time functions)
 //   --kit ~/flex-tests --port 8393 --repo <checkout>
 // Prints one line per step, then one JSON line with everything.
@@ -52,7 +53,8 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
   await fetch(`http://localhost:${PORT}/api/lib/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'big', name: 'Big test' }) });
   const b = await chromium.launch({ args: (GPU ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     .concat(['--disable-frame-rate-limit', '--disable-gpu-vsync', '--enable-precise-memory-info', '--js-flags=--max-old-space-size=12000']) });
-  const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+  const [VW, VH] = String(arg('view', '1400x860')).split('x').map(Number);
+  const p = await b.newPage({ viewport: { width: VW, height: VH } });
   let crashed = false;
   p.on('pageerror', e => console.log('PAGE', String(e.stack || e).slice(0, 300)));
   p.on('crash', () => { crashed = true; console.log('PAGE CRASHED'); });
@@ -62,6 +64,10 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     if (u.startsWith(`http://localhost:${PORT}`)) return r.continue();
     if (/bootstrap@4\.0\.0\/dist\/css/.test(u)) return r.fulfill({ path: path.join(KIT, 'node_modules/bootstrap/dist/css/bootstrap.min.css'), contentType: 'text/css' });
     if (/bootstrap@4\.0\.0\/dist\/js/.test(u)) return r.fulfill({ path: path.join(KIT, 'node_modules/bootstrap/dist/js/bootstrap.min.js'), contentType: 'application/javascript' });
+    if (/bucket\.css/.test(u)) {              // Cesium's page template: it gives the map its size (without it the canvas is 0 px high)
+      const f = path.join(KIT, 'tests/fixtures/bucket.css'), own = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+      return r.fulfill({ contentType: 'text/css', body: own.trim() || 'html{height:100%}body{height:100%;width:100%;margin:0;overflow:hidden;padding:0}.fullSize{display:block;position:absolute;top:0;left:0;border:none;width:100%;height:100%}' });
+    }
     const m = u.match(/cesiumjs\/releases\/1\.122\/Build\/Cesium\/(.*)$/);
     if (m) { const f = path.join(CES, m[1].split('?')[0]); return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' }); }
     if (/code\.jquery\.com/.test(u)) return r.fulfill({ path: path.join(REPO, 'PotreeCopied/libs/jquery/jquery-3.1.1.min.js') });
@@ -119,10 +125,11 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
       await window._pj._setProject('big', { keep: true });
       out.setProjectMs = Math.round(performance.now() - t);
       const want = n * 0.98, t1 = performance.now();
-      while (window._pjfState.src ? window._pjfState.src.entities.values.length < want && performance.now() - t1 < 600000 : performance.now() - t1 < 600000) await new Promise(r => setTimeout(r, 250));
+      const count = () => (window._pjfState.src ? window._pjfState.src.entities.values.length : 0) + (window._pjfState.dots ? window._pjfState.dots.length : 0) + (window._pjfState.farLines ? window._pjfState.farLines.size : 0);
+      while (count() < want && performance.now() - t1 < 600000) await new Promise(r => setTimeout(r, 250));
       out.totalMs = Math.round(performance.now() - t);
       out.replayMs = Math.round(replayMs); out.replays = replays; out.drawMs = Math.round(drawMs); out.draws = draws;
-      out.entities = window._pjfState.src ? window._pjfState.src.entities.values.length : 0;
+      out.entities = window._pjfState.src ? window._pjfState.src.entities.values.length : 0; out.dots = window._pjfState.dots ? window._pjfState.dots.length : 0; out.farLines = window._pjfState.farLines ? window._pjfState.farLines.size : 0;
       FlexLib.replayProject = rp;
       return out;
     }, data.groups.length ? num('points') ?? 40000 : 0);
@@ -144,7 +151,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
           if (last !== null) f.push(now - last); last = now;
           const t = (now - t0) / 1000;
           if (t < secs) { v.camera.setView({ destination: C.Cartesian3.fromDegrees(lon + t * h * 2e-7, lat, h), orientation: { heading: 0, pitch: C.Math.toRadians(pitch), roll: 0 } }); requestAnimationFrame(tick); }
-          else { f.sort((a, b) => a - b); const sum = f.reduce((a, b) => a + b, 0), q = x => f[Math.min(f.length - 1, Math.floor(f.length * x))]; res({ fps: +(f.length / (sum / 1000)).toFixed(1), p50ms: +q(0.5).toFixed(1), p95ms: +q(0.95).toFixed(1), maxMs: Math.round(f[f.length - 1]), cmds: v.scene.frameState.commandList.length }); }
+          else { f.sort((a, b) => a - b); const sum = f.reduce((a, b) => a + b, 0), q = x => f[Math.min(f.length - 1, Math.floor(f.length * x))]; res({ canvas: v.scene.canvas.clientWidth + 'x' + v.scene.canvas.clientHeight, fps: +(f.length / (sum / 1000)).toFixed(1), p50ms: +q(0.5).toFixed(1), p95ms: +q(0.95).toFixed(1), maxMs: Math.round(f[f.length - 1]), entities: window._pjfState.src ? window._pjfState.src.entities.values.length : 0, dots: window._pjfState.dots ? window._pjfState.dots.length : 0, farLines: window._pjfState.farLines ? window._pjfState.farLines.size : 0, batchesReady: window._pjfState.lineBatches ? [...window._pjfState.lineBatches.values()].filter(B => B.prim.ready).length + '/' + window._pjfState.lineBatches.size : '' }); }
         };
         requestAnimationFrame(tick);
       }), { lon: homeLL[0], lat: homeLL[1], h, pitch, secs: SECS });
@@ -169,7 +176,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
 
   // G: open, type a name, time to the Project column's results.
   await step('search', async () => {
-    await p.mouse.click(700, 500);
+    await p.mouse.click(Math.round(VW / 2), Math.round(VH * 0.6));
     let t = Date.now();
     await p.keyboard.press('g');
     await p.waitForSelector('#go-search.open', { timeout: 60000 });
@@ -197,10 +204,27 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     v.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, 3000), orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 } });
     v.scene.render();
     const ts = [];
-    for (let i = 0; i < 5; i++) { const t = performance.now(); v.scene.pick(new Cesium.Cartesian2(300 + i * 150, 430)); ts.push(performance.now() - t); }
+    for (let i = 0; i < 5; i++) { const t = performance.now(); v.scene.pick(new Cesium.Cartesian2(v.scene.canvas.clientWidth * (0.2 + i * 0.12), v.scene.canvas.clientHeight / 2)); ts.push(performance.now() - t); }
     ts.sort((a, b) => a - b);
     return { pickMs: Math.round(ts[2]) };
   }, { lon: homeLL[0], lat: homeLL[1] }));
+
+  // Many points are drawn as dots: one far from the camera must become a full map object when the mouse comes over it.
+  await step('hover', async () => {
+    const at = await p.evaluate(({ lon, lat }) => {
+      const v = window.cesiumViewer, F = window._pjfState;
+      if (!F.light) return { why: 'not light' };
+      v.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, 150000), orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 } });
+      v.scene.render();
+      for (let i = 0; i < F.dots.length; i++) { const d = F.dots.get(i), w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, d.position); if (w && w.x > v.scene.canvas.clientWidth * 0.4 && w.x < v.scene.canvas.clientWidth * 0.9 && w.y > 60 && w.y < v.scene.canvas.clientHeight - 60) return { x: w.x, y: w.y, id: d.id.pjfDot, before: F.src.entities.values.length }; }
+      return { why: 'no dot in view', canvas: [v.scene.canvas.clientWidth, v.scene.canvas.clientHeight], dots: F.dots.length, promoted: F.promoted.size, camH: Math.round(v.camera.positionCartographic.height) };
+    }, { lon: homeLL[0], lat: homeLL[1] });
+    if (at.why) return at;
+    const box = await p.locator('#cesiumContainer canvas').first().boundingBox();
+    await p.mouse.move(box.x + at.x - 30, box.y + at.y - 30); await p.mouse.move(box.x + at.x, box.y + at.y, { steps: 4 });
+    await p.waitForTimeout(2500);
+    return p.evaluate(a => { const e = window._pjf.entityFor(a.id), F = window._pjfState; return { light: true, becameEntity: F.promoted.has(a.id), isEntity: !!(e && e.properties && e.properties.featureId.getValue() === a.id), promoted: F.promoted.size, dots: F.dots.length }; }, at);
+  }, 120000);
 
   // A sync file: choosing what goes in it (the zip is about the size of the gzipped log, in "data" above).
   await step('sync', () => p.evaluate(() => {
