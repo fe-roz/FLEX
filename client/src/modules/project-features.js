@@ -569,42 +569,33 @@
     }, 'tags');
     renderHeights(root, tags);
   }
-  // ── Entrance heights against the terrain loaded now (entrance-heights.js) ─
-  // Asked only when the button is pressed (one batch of ground readings, kept by ground-height.js); the result
-  // stays until the terrain or the project changes. The check writes nothing: a height changes only through the
-  // row's own button, after a question.
+  // ── Entrance heights against the LiDAR (entrance-heights.js) ─────────────
+  // Entrances are tied to the LiDAR by hand, so the loaded point clouds are the only judge here, never the terrain.
+  // Read only when the button is pressed: every return of every class within a few metres of each entrance (noise
+  // classes included, whatever the LiDAR panel's class switches show), at full detail. The result names the clouds it was read from and
+  // stays until a placement changes or the check is run again. The check writes nothing and offers no change of height.
   const EH = () => window._entranceHeights;
+  const shownClouds = () => { const pv = window.potreeViewer; return ((pv && pv.scene && pv.scene.pointclouds) || []).filter(pc => pc.visible !== false); };
+  const cloudName = (pc, i) => pc.name || (pc.pcoGeometry && pc.pcoGeometry.url ? String(pc.pcoGeometry.url).split('/').slice(-2, -1)[0] : '') || 'Point cloud ' + (i + 1);
   async function checkHeights() {
-    const E = EH(), G = window._groundH;
-    if (!E) return;
+    const E = EH();
+    if (!E || (F.heights && F.heights.busy)) return;
     const list = E.rows(pj.P.cavefiles, F.tags);
     const ask = list.filter(r => r.role !== 'utm');
-    let got = [];
-    F.heights = { busy: true };
+    const T = window.THREE, clouds = shownClouds();
+    let got = null;
+    F.heights = { busy: true, note: '' };
     render();
-    try { if (G && ask.length) got = await G.measureMany(ask.map(r => [r.lon, r.lat])); } catch (e) { console.warn('[features] entrance heights', e); }
+    try {
+      if (ask.length && clouds.length) got = await E.read(clouds, ask, { proj4: window.proj4, frameDef: window._pcFrame && window._pcFrame.def(), nameOf: cloudName,
+        vec: (x, y) => (T && T.Vector3 ? new T.Vector3(x, y, 0) : { x, y, z: 0 }),
+        onProgress: (d, n) => { const b = document.getElementById('pjf-heights-check'); if (b) b.textContent = `Reading the LiDAR… ${d} of ${n}`; } });
+    } catch (e) { console.warn('[features] entrance heights', e); }
     let k = 0;
-    const judged = list.map(r => E.judge(r, r.role === 'utm' ? null : (got[k++] || null)));
-    F.heights = { pid: pj.pid, judged, sum: E.summary(judged) };
+    const judged = list.map(r => E.judge(r, r.role === 'utm' || !got ? null : got[k++]));
+    F.heights = { pid: pj.pid, judged, sum: E.summary(judged), clouds: got ? clouds.map(cloudName) : [] };
     render();
     return F.heights;
-  }
-  // The stored height of a placed or pinned station set to the ground's reading, the rest of the placement kept.
-  async function setHeightToGround(j) {
-    const cf = pj.P.cavefiles[j.file], pl = cf && cf.place;
-    if (!pl || pl.mode !== 'anchor' || j.ground == null) return;
-    const to = +j.ground.toFixed(1);
-    const yes = await dialog({ title: `Set ${j.cave} · station ${j.station} to the ground height?`,
-      text: `Stored now: ${j.stored == null ? 'none' : j.stored.toFixed(1) + ' m'}. Ground now: ${to.toFixed(1)} m (${j.patch ? 'project DEM' : 'world terrain'}). ` +
-        (j.role === 'placed' ? 'The whole cave moves up or down with this station.' : 'The cave is re-fitted to its pins with this one at the new height.') +
-        (j.zTag != null ? ` The marker’s own z (${j.zTag.toFixed(1)} m) is not changed.` : ''),
-      buttons: [{ label: 'Cancel', value: null }, { label: 'Set to ' + to.toFixed(1) + ' m', value: 'set', primary: true }] });
-    if (!yes || yes.button !== 'set') return;
-    const place = Object.assign({}, pl);
-    if (j.role === 'placed') place.elev = to;
-    else place.controlPoints = (pl.controlPoints || []).map(cp => (cp.station === j.station ? Object.assign({}, cp, { elev: to }) : cp));
-    if (await placeFile(j.file, place)) toast(`${j.cave}: station ${j.station} now at ${to.toFixed(1)} m (was ${j.stored == null ? 'not set' : j.stored.toFixed(1) + ' m'})`);
-    checkHeights();                                     // the height is stored even when the survey file is not here to redraw
   }
   function renderHeights(root, tags) {
     const E = EH();
@@ -613,26 +604,29 @@
     if (!n && !tags.length) return;
     const H = F.heights && F.heights.pid === pj.pid ? F.heights : null;
     const busy = F.heights && F.heights.busy;
-    const title = 'Entrance heights' + (H ? (H.sum.off ? ` (${H.sum.off} off the ground)` : H.sum.unknown ? ` (${H.sum.unknown} unknown)` : ' (all on the ground)') : '');
+    const title = 'Entrance heights' + (H ? (H.sum.off ? ` (${H.sum.off} away from the LiDAR)` : H.sum.unknown ? ` (${H.sum.unknown} unknown)` : H.sum.ok ? ' (all on the LiDAR)' : '') : '');
     sec(root, title, !!(H && H.sum.off), b => {
-      b.appendChild(el('div', 'pj-note', `Compares the height each cave is placed or pinned at, and any z on its marker, with the terrain loaded now. More than ${E.TOL_M} m apart is flagged. Nothing is changed by the check.`));
+      b.appendChild(el('div', 'pj-note', `Compares the height each cave is placed or pinned at, and any z on its marker, with the loaded point cloud: every return of every class within ${E.RADIUS_M} m of the entrance, noise included. An entrance whose nearest return is more than ${E.TOL_M} m away is flagged. The terrain is not used. Nothing is changed.`));
       const row = el('div', 'pj-row');
-      const go = btn(busy ? 'Checking…' : H ? 'Check again' : `Check ${n} entrance height${n === 1 ? '' : 's'}`, () => checkHeights(), 'small' + (H ? '' : ' primary'));
+      const go = btn(busy ? 'Reading the LiDAR…' : H ? 'Check again' : `Check ${n} entrance height${n === 1 ? '' : 's'} against the LiDAR`, () => checkHeights(), 'small' + (H ? '' : ' primary'));
       go.id = 'pjf-heights-check'; go.disabled = !!busy || !n;
       row.appendChild(go);
       b.appendChild(row);
       if (!n) b.appendChild(el('div', 'pj-sub', 'No cave is placed at an entrance yet.'));
       if (!H) return;
+      if (!H.clouds.length) b.appendChild(el('div', 'pj-sub pjf-height-none', 'No point cloud is loaded, so nothing could be checked. Load the LiDAR over the entrances (LiDAR panel), then check again.'));
+      else b.appendChild(el('div', 'pj-sub', `Read from ${H.clouds.length === 1 ? 'the cloud ' + H.clouds[0] : H.clouds.length + ' clouds: ' + H.clouds.join(', ')}.`));
       const order = { off: 0, unknown: 1, ok: 2, skipped: 3 };
-      H.judged.slice().sort((x, y) => order[x.verdict] - order[y.verdict] || Math.abs(y.worst || 0) - Math.abs(x.worst || 0)).forEach(j => {
+      H.judged.slice().sort((x, y) => order[x.verdict] - order[y.verdict] || (y.worst || 0) - (x.worst || 0)).forEach(j => {
         const r = el('div', 'pj-item pjf-height pjf-height-' + j.verdict);
         const mark = { off: '⚠', ok: '✓', unknown: '?', skipped: '–' }[j.verdict];
         r.appendChild(el('div', 'pj-item-t', `${mark} ${j.cave}${j.station ? ' · station ' + j.station : ''}${j.role === 'pinned' ? ' · 🎯 pin' : j.role === 'marker' ? ' · marker only' : ''}`));
         r.appendChild(el('div', 'pj-sub', E.line(j)));
+        const cl = E.classLine(j);
+        if (cl) r.appendChild(el('div', 'pj-sub pjf-height-classes', cl));
         if (j.lon != null) {
           const act = el('div', 'pj-row');
           act.appendChild(btn('Go there', () => highlight({ kind: 'point', coords: [[j.lon, j.lat, 0]], key: 'eh:' + j.file + ':' + j.station }, true), 'small'));
-          if (j.verdict === 'off' && j.dStored != null && Math.abs(j.dStored) > E.TOL_M) act.appendChild(btn('Set to the ground height…', () => setHeightToGround(j), 'small'));
           r.appendChild(act);
         }
         b.appendChild(r);
@@ -640,7 +634,6 @@
     }, 'heights');
   }
   F.checkHeights = checkHeights;                       // tests
-  window.addEventListener('flex-terrain-changed', () => { if (F.heights) { F.heights = null; render(); } });   // the check was against the old terrain
   // ── Fly to and highlight (double-click a row; a click only highlights) ───
   // Heights: imported / CalTopo points are clamped to the ground and stored at
   // 0, so the ground under them is looked up before flying there.

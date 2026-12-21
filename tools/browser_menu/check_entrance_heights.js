@@ -1,8 +1,9 @@
 // Browser check of the entrance heights check in the real page (index.html) with a made-up project folder: two caves
-// placed at entrances (one with a pin) and one placed by its own coordinates. The ground is a stand-in for
-// ground-height.js (no terrain is fetched). The check lists every placed and pinned station against the ground, flags
-// the ones further than the tolerance, changes nothing by itself, and "Set to the ground height…" stores the new
-// height only after the question. Not part of tools/test_*.js: it needs Playwright and Chromium.
+// placed at entrances (one with a pin) and one placed by its own coordinates. The point cloud is a stand-in with
+// Potree's profile-request shape (made-up returns, noise classes among them); the terrain is a stand-in too and must
+// never be asked. With no cloud the check says so and judges nothing. With the cloud it lists every placed and pinned
+// station against its nearest return, names the classes and the cloud, flags what is far from the LiDAR, changes
+// nothing and offers no change of height. Not part of tools/test_*.js: it needs Playwright and Chromium.
 //
 //   node tools/browser_menu/check_entrance_heights.js
 'use strict';
@@ -50,46 +51,64 @@ fs.writeFileSync(path.join(L, 'project', 'log-pcT.jsonl'), [
   await p.click('.pjo-dir.pjo-proj');
   await p.click('.pj-modal button:has-text("Open this folder")');
   await p.waitForFunction(() => window._pj.pid === 'pp1');
-  ok('the rules are loaded', await p.evaluate(() => !!window._entranceHeights && typeof window._entranceHeights.rows === 'function'));
+  ok('the rules are loaded', await p.evaluate(() => !!window._entranceHeights && typeof window._entranceHeights.read === 'function'));
 
-  // The ground: A1 fits (500.6), B7 fits (512.0), P1 is 11 m under a project DEM (651).
+  // The terrain must never be asked; no point cloud yet.
   await p.evaluate(() => {
-    const H = { '20.0001,10.0001': 500.6, '20.003,10.002': 512, '20.01,10.01': 651 };
-    window._asked = 0;
-    window._groundH = Object.assign(window._groundH || {}, { measureMany: async list => { window._asked++; return list.map(c => ({ h: H[c[0] + ',' + c[1]], t: c[0] === 20.01 ? 'world+abc' : 'world', exact: true })); } });
-    window._pjf && window._pjf.render && window._pjf.render();
+    window._terrainAsked = 0;
+    window._groundH = Object.assign(window._groundH || {}, { measureMany: async list => { window._terrainAsked++; return list.map(() => ({ h: 999, t: 'world', exact: true })); }, measure: async () => { window._terrainAsked++; return { h: 999, t: 'world', exact: true }; } });
+    window.potreeViewer = { scene: { pointclouds: [] } };
+    window._pjf.render();
   });
   await p.waitForSelector('#pjf-heights-check', { state: 'attached' });
-  ok('the button names what it will check; nothing is asked before it is pressed', /Check 3 entrance heights/.test(await p.textContent('#pjf-heights-check')) && await p.evaluate(() => window._asked === 0));
+  ok('the button says what it checks against', /Check 3 entrance heights against the LiDAR/.test(await p.textContent('#pjf-heights-check')));
+  ok('the note says every class is read and the terrain is not used', /every return of every class within 3 m/.test(await p.textContent('#pjf-tags')) && /noise included/.test(await p.textContent('#pjf-tags')) && /The terrain is not used/.test(await p.textContent('#pjf-tags')));
   const before = await p.evaluate(() => JSON.stringify(window._pj.P.cavefiles));
   await p.evaluate(() => window._pjfState.checkHeights());
   await p.waitForSelector('.pjf-height', { state: 'attached' });
-  const rows = await p.$$eval('.pjf-height', a => a.map(x => ({ c: x.className, t: x.querySelector('.pj-item-t').textContent, s: x.querySelector('.pj-sub').textContent, b: [...x.querySelectorAll('button')].map(q => q.textContent) })));
-  ok('four rows, the flagged one first, the skipped one last', rows.length === 4 && /pjf-height-off/.test(rows[0].c) && /Example Pit · station P1/.test(rows[0].t) && /pjf-height-skipped/.test(rows[3].c), rows);
-  ok('the flagged row says how far and which terrain', /Placed at 640\.0 m · ground now 651\.0 m \(project DEM\) · 11\.0 m below the ground/.test(rows[0].s), rows[0].s);
-  ok('…and offers the ground height; the rows that fit do not', rows[0].b.join() === 'Go there,Set to the ground height…' && rows[1].b.join() === 'Go there' && rows[2].b.join() === 'Go there', rows.map(r => r.b));
-  ok('the pin is its own row', rows.some(r => /Sample Hollow · station B7 · 🎯 pin/.test(r.t) && /Pinned at 512\.4 m/.test(r.s)), rows);
-  ok('a file placed by its own coordinates is listed as not checked', /By Grid/.test(rows[3].t) && /Not checked/.test(rows[3].s) && !rows[3].b.length, rows[3]);
-  ok('the section title counts the flagged ones', /Entrance heights \(1 off the ground\)/.test(await p.textContent('#pjf-tags')));
-  ok('the check changed nothing, in one batch', await p.evaluate(x => JSON.stringify(window._pj.P.cavefiles) === x && window._asked === 1, before));
+  let rows = await p.$$eval('.pjf-height', a => a.map(x => ({ c: x.className, t: x.querySelector('.pj-item-t').textContent, s: [...x.querySelectorAll('.pj-sub')].map(q => q.textContent), b: [...x.querySelectorAll('button')].map(q => q.textContent) })));
+  ok('no point cloud: every entrance is unknown, none a match, none flagged', rows.length === 4 && rows.filter(r => /pjf-height-unknown/.test(r.c)).length === 3 && rows.every(r => !/pjf-height-(ok|off)/.test(r.c)) && rows.filter(r => /LiDAR unknown: no point cloud is loaded/.test(r.s[0])).length === 3, rows);
+  ok('…and the section says to load the LiDAR', /No point cloud is loaded, so nothing could be checked/.test(await p.textContent('#pjf-tags')) && /Entrance heights \(3 unknown\)/.test(await p.textContent('#pjf-tags')));
+  ok('…the terrain was not asked instead', await p.evaluate(() => window._terrainAsked === 0));
 
-  // Set to the ground height: asked first; Cancel keeps the height.
-  await p.evaluate(() => document.querySelector('.pjf-height-off button:nth-of-type(2)').click());
-  await p.waitForSelector('.pj-modal');
-  const q = await p.textContent('.pj-modal');
-  ok('the question gives both heights and what moves', /Stored now: 640\.0 m/.test(q) && /Ground now: 651\.0 m \(project DEM\)/.test(q) && /whole cave moves/.test(q), q);
-  await p.click('.pj-modal button:has-text("Cancel")');
-  ok('Cancel keeps the height', await p.evaluate(() => window._pj.P.cavefiles['Example Pit.plt'].place.elev === 640));
-  await p.evaluate(() => document.querySelector('.pjf-height-off button:nth-of-type(2)').click());
-  await p.click('.pj-modal button:has-text("Set to 651.0 m")');
-  await p.waitForFunction(() => window._pj.P.cavefiles['Example Pit.plt'].place.elev === 651);
-  ok('the placement keeps everything else', await p.evaluate(() => { const pl = window._pj.P.cavefiles['Example Pit.plt'].place; return pl.mode === 'anchor' && pl.station === 'P1' && pl.lat === 10.01 && pl.lon === 20.01; }));
-  await p.waitForFunction(() => /all on the ground/.test(document.getElementById('pjf-tags').textContent));
-  ok('the other cave was not touched', await p.evaluate(() => { const pl = window._pj.P.cavefiles['Sample Hollow.plt'].place; return pl.elev === 500 && pl.controlPoints[0].elev === 512.4; }));
-
-  // New terrain: the old answer is dropped.
-  await p.evaluate(() => window.dispatchEvent(new Event('flex-terrain-changed')));
-  ok('a terrain change clears the result', await p.evaluate(() => !document.querySelector('.pjf-height') || !window._pjfState.heights));
+  // A stand-in cloud in a made-up flat frame (metres east / north of 20, 10): returns around A1 and P1, none at B7.
+  await p.evaluate(() => {
+    const MX = 111320 * Math.cos(10 * Math.PI / 180), MY = 110540;
+    window.proj4 = () => ({ forward: q => [20 + q[0] / MX, 10 + q[1] / MY], inverse: q => [(q[0] - 20) * MX, (q[1] - 10) * MY] });
+    window._pcFrame = undefined;
+    const at = (lon, lat) => [(lon - 20) * MX, (lat - 10) * MY];
+    const A1 = at(20.0001, 10.0001), P1 = at(20.01, 10.01);
+    const list = [[A1[0] + 0.3, A1[1], 500.3, 2], [A1[0] - 1, A1[1] + 1, 499.5, 2], [A1[0], A1[1] - 0.5, 497.9, 7], [A1[0] + 2, A1[1], 508, 5],
+      [P1[0] + 0.5, P1[1], 651.2, 2], [P1[0], P1[1] + 1, 650.8, 2], [P1[0] - 0.4, P1[1], 646.5, 7], [P1[0] + 1, P1[1] - 1, 646, 7], [P1[0], P1[1] + 2, 660, 18]];
+    const pc = { name: 'Sample cloud', visible: true, projection: 'made-up', position: { x: 0, y: 0, z: 0 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, profileRequests: [] };
+    pc.getPointsInProfile = (profile, maxDepth, cb) => {
+      const a = profile.points[0], b = profile.points[1], half = profile.width / 2;
+      const inside = list.filter(q => q[0] >= Math.min(a.x, b.x) && q[0] <= Math.max(a.x, b.x) && Math.abs(q[1] - a.y) <= half);
+      const req = { pointcloud: pc, cancel() { cb.onCancel(); }, update() {
+        const position = new Float32Array(inside.length * 3), classification = new Uint8Array(inside.length);
+        inside.forEach((q, i) => { position.set([q[0], q[1], q[2]], i * 3); classification[i] = q[3]; });
+        pc.profileRequests.splice(pc.profileRequests.indexOf(req), 1);
+        if (inside.length) cb.onProgress({ request: req, points: { segments: [{ points: { numPoints: inside.length, data: { position, classification } } }] } });
+        cb.onFinish({ request: req });
+      } };
+      pc.profileRequests.push(req);
+      return req;
+    };
+    window.potreeViewer = { scene: { pointclouds: [pc, Object.assign({}, pc, { name: 'Hidden cloud', visible: false })] } };
+  });
+  await p.evaluate(() => window._pjfState.checkHeights());
+  await p.waitForFunction(() => /away from the LiDAR/.test(document.getElementById('pjf-tags').textContent));
+  rows = await p.$$eval('.pjf-height', a => a.map(x => ({ c: x.className, t: x.querySelector('.pj-item-t').textContent, s: [...x.querySelectorAll('.pj-sub')].map(q => q.textContent), b: [...x.querySelectorAll('button')].map(q => q.textContent) })));
+  ok('four rows: the flagged one first, then the unknown pin, the match, the skipped file', rows.length === 4 && /pjf-height-off/.test(rows[0].c) && /Example Pit · station P1/.test(rows[0].t) && /pjf-height-unknown/.test(rows[1].c) && /station B7 · 🎯 pin/.test(rows[1].t) && /pjf-height-ok/.test(rows[2].c) && /pjf-height-skipped/.test(rows[3].c), rows.map(r => r.c + ' ' + r.t));
+  ok('the flagged row: stored height, nearest return, how far, its class', /Placed at 640\.0 m · nearest return 6\.\d m away \(6\.\d m below it, low noise\)/.test(rows[0].s[0]), rows[0].s);
+  ok('…with every class around it counted, noise included, and the cloud named', /5 returns within 3 m, 646\.0 m to 660\.0 m · ground 2, low noise 2, high noise 1 · Sample cloud/.test(rows[0].s[1]), rows[0].s);
+  ok('the match is judged by the LiDAR', /Placed at 500\.0 m · nearest return 0\.\d m away \(0\.3 m below it, ground\)/.test(rows[2].s[0]) && /4 returns within 3 m/.test(rows[2].s[1]) && /low noise 1/.test(rows[2].s[1]) && /high vegetation 1/.test(rows[2].s[1]), rows[2].s);
+  ok('a pin with no return near it is unknown, not judged by anything else', /Pinned at 512\.4 m · LiDAR unknown: no return within 3 m in the loaded cloud/.test(rows[1].s[0]), rows[1].s);
+  ok('a file placed by its own coordinates is listed as not checked', /By Grid/.test(rows[3].t) && /Not checked/.test(rows[3].s[0]) && !rows[3].b.length, rows[3]);
+  ok('no row offers to change a height; only Go there', rows.slice(0, 3).every(r => r.b.join() === 'Go there') && !/ground height/i.test(await p.textContent('#pjf-tags')), rows.map(r => r.b));
+  ok('the section names the cloud it read (the hidden one is not read)', /Read from the cloud Sample cloud\./.test(await p.textContent('#pjf-tags')) && !/Hidden cloud/.test(await p.textContent('#pjf-tags')));
+  ok('the title counts the flagged ones', /Entrance heights \(1 away from the LiDAR\)/.test(await p.textContent('#pjf-tags')));
+  ok('the check changed nothing and never asked the terrain', await p.evaluate(x => JSON.stringify(window._pj.P.cavefiles) === x && window._terrainAsked === 0, before));
 
   ok('no page errors', !errs.length, errs.slice(0, 5));
   await b.close(); srv.close();
