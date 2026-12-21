@@ -843,7 +843,7 @@ npm install</pre>
 
 <h2 id="trouble">When something's wrong</h2>
 <ul>
-  <li><b>Black screen with stars, no globe:</b> FLEX tries to recover by itself after a few seconds. If it stays black, toggle any map layer off and on in <svg class="ico" width="14" height="14"><use href="#i-map"/></svg> Layers. If it happens again, open the browser's console (<kbd>F12</kbd>) and copy the line starting with <code>[globe]</code> — it says what was missing.</li>
+  <li><b>Black screen with stars, no globe:</b> FLEX recovers by itself after a few seconds: when the world terrain did not load (no network yet, a hiccup at the terrain server) it asks for it again (at once when the network comes back), and when a map layer's server does not answer it shows the globe without that layer until it does. If it stays black, toggle any map layer off and on in <svg class="ico" width="14" height="14"><use href="#i-map"/></svg> Layers. If it happens again, open the browser's console (<kbd>F12</kbd>), type <code>flexGlobeReport()</code> and press Enter, and copy the lines starting with <code>[globe]</code>: they say what the globe's tiles, the terrain, the camera and the layers were doing.</li>
   <li><b>No terrain or imagery at all:</b> check the Cesium ion token in <code>Tokens.js</code>.</li>
   <li><b>A private CalTopo map won't load:</b> check the key in <svg class="ico" width="14" height="14"><use href="#i-pin"/></svg> Surface → CalTopo map: link and key (🔑).</li>
   <li><b>"Survey file not on this computer yet":</b> a project names a survey file this computer doesn't have; import the sync file that carries it.</li>
