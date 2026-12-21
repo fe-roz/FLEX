@@ -667,6 +667,7 @@
   async function placeFile(file, place) {
     const w = ws(), cf = pj.P.cavefiles[file];
     await record('cavefile.set', { file, place });
+    F.heights = null;                                   // a check made before this no longer describes the placement
     const r = await fetch('/api/lib/blob/' + cf.h + '.' + (cf.ext || 'plt'));
     if (!r.ok) { toast('The survey file isn’t on this computer'); return false; }
     const style = (w.caveState().find(c => c.name === file) || {}).displayOptions || null;
@@ -767,7 +768,73 @@
         b.appendChild(r);
       });
     }, 'tags');
+    renderHeights(root, tags);
   }
+  // ── Entrance heights against the LiDAR (entrance-heights.js) ─────────────
+  // Entrances are tied to the LiDAR by hand, so the loaded point clouds are the only judge here, never the terrain.
+  // Read only when the button is pressed: every return of every class within a few metres of each entrance (noise
+  // classes included, whatever the LiDAR panel's class switches show), at full detail. The result names the clouds it was read from and
+  // stays until a placement changes or the check is run again. The check writes nothing and offers no change of height.
+  const EH = () => window._entranceHeights;
+  const shownClouds = () => { const pv = window.potreeViewer; return ((pv && pv.scene && pv.scene.pointclouds) || []).filter(pc => pc.visible !== false); };
+  const cloudName = (pc, i) => pc.name || (pc.pcoGeometry && pc.pcoGeometry.url ? String(pc.pcoGeometry.url).split('/').slice(-2, -1)[0] : '') || 'Point cloud ' + (i + 1);
+  async function checkHeights() {
+    const E = EH();
+    if (!E || (F.heights && F.heights.busy)) return;
+    const list = E.rows(pj.P.cavefiles, F.tags);
+    const ask = list.filter(r => r.role !== 'utm');
+    const T = window.THREE, clouds = shownClouds();
+    let got = null;
+    F.heights = { busy: true, note: '' };
+    render();
+    try {
+      if (ask.length && clouds.length) got = await E.read(clouds, ask, { proj4: window.proj4, frameDef: window._pcFrame && window._pcFrame.def(), nameOf: cloudName,
+        vec: (x, y) => (T && T.Vector3 ? new T.Vector3(x, y, 0) : { x, y, z: 0 }),
+        onProgress: (d, n) => { const b = document.getElementById('pjf-heights-check'); if (b) b.textContent = `Reading the LiDAR… ${d} of ${n}`; } });
+    } catch (e) { console.warn('[features] entrance heights', e); }
+    let k = 0;
+    const judged = list.map(r => E.judge(r, r.role === 'utm' || !got ? null : got[k++]));
+    F.heights = { pid: pj.pid, judged, sum: E.summary(judged), clouds: got ? clouds.map(cloudName) : [] };
+    render();
+    return F.heights;
+  }
+  function renderHeights(root, tags) {
+    const E = EH();
+    if (!E) return;
+    const n = E.rows(pj.P.cavefiles, tags).filter(r => r.role !== 'utm').length;
+    if (!n && !tags.length) return;
+    const H = F.heights && F.heights.pid === pj.pid ? F.heights : null;
+    const busy = F.heights && F.heights.busy;
+    const title = 'Entrance heights' + (H ? (H.sum.off ? ` (${H.sum.off} away from the LiDAR)` : H.sum.unknown ? ` (${H.sum.unknown} unknown)` : H.sum.ok ? ' (all on the LiDAR)' : '') : '');
+    sec(root, title, !!(H && H.sum.off), b => {
+      b.appendChild(el('div', 'pj-note', `Compares the height each cave is placed or pinned at, and any z on its marker, with the loaded point cloud: every return of every class within ${E.RADIUS_M} m of the entrance, noise included. An entrance whose nearest return is more than ${E.TOL_M} m away is flagged. The terrain is not used. Nothing is changed.`));
+      const row = el('div', 'pj-row');
+      const go = btn(busy ? 'Reading the LiDAR…' : H ? 'Check again' : `Check ${n} entrance height${n === 1 ? '' : 's'} against the LiDAR`, () => checkHeights(), 'small' + (H ? '' : ' primary'));
+      go.id = 'pjf-heights-check'; go.disabled = !!busy || !n;
+      row.appendChild(go);
+      b.appendChild(row);
+      if (!n) b.appendChild(el('div', 'pj-sub', 'No cave is placed at an entrance yet.'));
+      if (!H) return;
+      if (!H.clouds.length) b.appendChild(el('div', 'pj-sub pjf-height-none', 'No point cloud is loaded, so nothing could be checked. Load the LiDAR over the entrances (LiDAR panel), then check again.'));
+      else b.appendChild(el('div', 'pj-sub', `Read from ${H.clouds.length === 1 ? 'the cloud ' + H.clouds[0] : H.clouds.length + ' clouds: ' + H.clouds.join(', ')}.`));
+      const order = { off: 0, unknown: 1, ok: 2, skipped: 3 };
+      H.judged.slice().sort((x, y) => order[x.verdict] - order[y.verdict] || (y.worst || 0) - (x.worst || 0)).forEach(j => {
+        const r = el('div', 'pj-item pjf-height pjf-height-' + j.verdict);
+        const mark = { off: '⚠', ok: '✓', unknown: '?', skipped: '–' }[j.verdict];
+        r.appendChild(el('div', 'pj-item-t', `${mark} ${j.cave}${j.station ? ' · station ' + j.station : ''}${j.role === 'pinned' ? ' · 🎯 pin' : j.role === 'marker' ? ' · marker only' : ''}`));
+        r.appendChild(el('div', 'pj-sub', E.line(j)));
+        const cl = E.classLine(j);
+        if (cl) r.appendChild(el('div', 'pj-sub pjf-height-classes', cl));
+        if (j.lon != null) {
+          const act = el('div', 'pj-row');
+          act.appendChild(btn('Go there', () => highlight({ kind: 'point', coords: [[j.lon, j.lat, 0]], key: 'eh:' + j.file + ':' + j.station }, true), 'small'));
+          r.appendChild(act);
+        }
+        b.appendChild(r);
+      });
+    }, 'heights');
+  }
+  F.checkHeights = checkHeights;                       // tests
   // ── Fly to and highlight (double-click a row; a click only highlights) ───
   // Heights: imported / CalTopo points are clamped to the ground and stored at
   // 0, so the ground under them is looked up before flying there.
@@ -934,6 +1001,8 @@
 
   const st = document.createElement('style');
   st.textContent = `
+    .pjf-height-off .pj-item-t { color: #ffb020; }
+    .pjf-height-unknown .pj-item-t, .pjf-height-skipped .pj-item-t { opacity: .75; }
   .pjf-html-wrap { position: absolute; width: 0; height: 0; pointer-events: none; }
   .pjf-html-wrap .pjf-html { left: 0; top: 0; }
   .pjf-html-wrap .pjf-html::after { display: none; }
