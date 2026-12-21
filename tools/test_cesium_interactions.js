@@ -36,6 +36,24 @@ ok('speed floor', M.flySpeedMps(-100) === 2);
 ok('speed cap', M.flySpeedMps(1e9) === 20000);
 ok('speed grows with height', M.flySpeedMps(1000) === 135);
 
+// the detailed ground sample for fly speed: kept 200 m near the ground, further when high up
+ok('keep 200 m near the ground', M.flyGroundKeepM(20) === 200 && M.flyGroundKeepM(-50) === 200 && M.flyGroundKeepM(NaN) === 200);
+ok('keep the height above ground when high', M.flyGroundKeepM(1500) === 1500);
+ok('refresh: not before 30 m', !M.flyGroundRefreshDue(5000, 29));
+ok('refresh: after 1 s and 30 m', M.flyGroundRefreshDue(1000, 30) && !M.flyGroundRefreshDue(999, 30));
+ok('refresh: fast flight at once after 100 m', M.flyGroundRefreshDue(100, 100));
+// a fast flight (600 m/s, 300 ms per fetch) never runs past the kept sample
+{ let since = 0, dist = 0, stale = 0; for (let t = 0; t < 20000; t += 16) { dist += 600 * 0.016; since += 16; if (dist > M.flyGroundKeepM(1500)) stale++; if (M.flyGroundRefreshDue(since, dist) && since >= 300) { dist = 0; since = 0; } } ok('600 m/s at 1500 m: never stale', stale === 0, stale); }
+
+// eased speed
+ok('ease: first frame takes the target', M.smoothFlySpeed(null, 50, 0.016) === 50 && M.smoothFlySpeed(10, 50, 0) === 50);
+const e1 = M.smoothFlySpeed(10, 50, 0.016);
+ok('ease: one frame moves a little toward the target', e1 > 10 && e1 < 14, e1);
+let e = 10; for (let i = 0; i < 60; i++) e = M.smoothFlySpeed(e, 50, 1 / 60);
+ok('ease: about there after a second', Math.abs(e - 50) < 1, e);
+let a = 10, b = 10; for (let i = 0; i < 30; i++) a = M.smoothFlySpeed(a, 50, 1 / 60); for (let i = 0; i < 15; i++) b = M.smoothFlySpeed(b, 50, 1 / 30);
+ok('ease: same over the same time at any frame rate', Math.abs(a - b) < 1e-9, [a, b]);
+
 // multiplier clamp
 ok('clamp low', M.clampFlyMult(0.001) === M.FLY_MULT_MIN && M.FLY_MULT_MIN === 0.1);
 ok('clamp high', M.clampFlyMult(1e6) === M.FLY_MULT_MAX && M.FLY_MULT_MAX === 64);

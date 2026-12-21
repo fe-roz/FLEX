@@ -8,6 +8,7 @@
 // row shows where it is going, with a dot. Cave sets show as folders in My
 // data. With no project open, the left column invites to open or start one.
 //
+// window._caveCols.checkDecl(name): the 🧭 Declination… dialog of a loaded, anchored cave.
 // window._caveCols.reveal(key, { open }) → true when the row is shown: opens
 // the pane first with open: true, scrolls the cave's row into view and
 // flashes it (class row-flash, 1.8 s; a cave set holding it opens). The rows
@@ -182,6 +183,38 @@
     if (pw && pw.owns(name) && !pw.moving(name, 'in')) return pw.loadProjectCave(name);
     return w.recentCave(name);
   }
+  // 🧭 Declination…: the declination a placed cave is turned by, beside the magnetic model's value for its
+  // survey date (decl-year.js; WMM2025 or IGRF-14 on this computer's server). Nothing changes unless
+  // "Use" is pressed; the survey file itself is never touched (the declination lives in the cave's placing).
+  async function checkDecl(name) {
+    const A = window._pjApi, w = ws(), i = w.caveIndex(name), imp = (window._caveImports || [])[i];
+    if (!A || !imp || !imp.georef || imp.georef.mode !== 'anchor') return;
+    const g = imp.georef, DY = window._declYear;
+    const when = DY ? DY.declYearFor(imp.parsed, g.station, g.survey) : { year: new Date().getFullYear(), label: 'today' };
+    let model = null, src = '';
+    try {
+      const d = await (await fetch('/api/declination?lat=' + g.lat + '&lon=' + g.lon + '&year=' + when.year)).json();
+      if (d && d.declination != null) { model = +d.declination; src = d.source || ''; }
+    } catch (_) { /* below: not available */ }
+    const fmt = v => v == null ? 'none' : Math.abs(v).toFixed(2) + '° ' + (v >= 0 ? 'E' : 'W');
+    const stored = g.declination == null ? null : +g.declination;
+    const diff = model != null && stored != null ? model - stored : null;
+    const body = document.createElement('div'); body.className = 'cc-exp';
+    body.innerHTML = `<div class="cc-exp-r">Turned by now: <b>${fmt(stored)}</b></div>
+      <div class="cc-exp-r">Magnetic model for ${esc(when.label)}: <b>${model == null ? 'not available' : fmt(model)}</b>${src ? ' <small>' + esc(src) + '</small>' : ''}</div>
+      ${diff != null ? `<div class="cc-exp-w">${Math.abs(diff) < 0.05 ? 'They agree.' : 'Difference ' + Math.abs(diff).toFixed(2) + '°: using the model turns the whole cave by that much about its anchor station.'}</div>` : ''}
+      <div class="cc-exp-w">Only how FLEX places the cave changes; the survey file is not touched. With a project open, the change waits for 💾 Save like any other.</div>`;
+    const btns = [{ label: 'Keep', value: null }];
+    if (model != null && (stored == null || Math.abs(model - stored) >= 0.005)) btns.push({ label: 'Use ' + fmt(model), value: 'use', primary: true });
+    const r = await A.dialog({ title: 'Declination: ' + name.replace(/\.(plt|json)$/i, ''), body, buttons: btns });
+    if (!r || r.button !== 'use') return;
+    g.declination = +model.toFixed(4);
+    window._rerenderCave(i);
+    if (window._sessionSave) window._sessionSave();
+    if (imp.parsed && imp.parsed._rawText) w.keepRecent(imp.name, imp.parsed._rawText, g, imp.displayOptions);
+    A.toast('Declination of “' + name + '” set to ' + fmt(model));
+    render();
+  }
   async function move(name, dir) {
     const pw = PW();
     if (!pw || !PJ().pid) return;
@@ -196,6 +229,8 @@
     if (loaded) {
       acts.push(['⌖ Fly to', () => window._flyToCave(i)], ['🎯 Rectify', () => window._openRectifyPanel(i)], ['🎨 Style', () => window._openStylePanel(i)],
                 ['🏷 Labels', () => window._openLabelsPanel(i)], ['⟳ Replace survey file…', () => window._replaceCaveSurvey(i)], ['Unload', () => w.removeCave(name)]);
+      const imp = (window._caveImports || [])[i];
+      if (imp && imp.georef && imp.georef.mode === 'anchor') acts.splice(acts.length - 1, 0, ['🧭 Declination…', () => checkDecl(name), 'Compare the declination this cave is turned by with the magnetic model for its survey date']);
     }
     acts.push(['⇩ Export survey…', () => exportSurvey(name), inP ? 'Survex, CSV and PLT files into the cave’s Survey folder in the project' : 'Survex, CSV and PLT files, downloaded']);
     acts.push(['Add sketch…', () => window._sketches && window._sketches.addForFile(name), 'A scan of a sketch (image or PDF), kept in the project with this cave']);
@@ -436,7 +471,7 @@
   .cc-exp-w { font-size: 11.5px; opacity: .75; margin-top: 4px; line-height: 1.4; }`;
   document.head.appendChild(style);
 
-  window._caveCols = { render, reveal };
+  window._caveCols = { render, reveal, checkDecl };
   // Draw once flex.js and the project are there; then on every change (flex.js and project-workspace.js call render).
   const t = setInterval(() => { if (ws() && ws().recents) { clearInterval(t); render(); } }, 300);
   // Systems and the caves of a multi-cave file change through project records (also another device's, History's undo):

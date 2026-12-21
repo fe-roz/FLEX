@@ -24,6 +24,10 @@ export function cesiumViewerOptions(Cesium, terrainProvider) {
   return {
     useDefaultRenderLoop: false,
     terrainProvider,
+    // No layer of the viewer's own: it made one (Bing aerial through Cesium ion) that asked its server for
+    // tiles at every start, only for layers.js to remove it; its pictures stayed on the globe's root tiles
+    // and, when that server was slow, kept the globe (or its eastern half) from showing. layers.js adds ours.
+    baseLayer: false,
     animation: false,
     baseLayerPicker: false,
     timeline: false,
