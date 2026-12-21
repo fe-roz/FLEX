@@ -557,7 +557,7 @@
       </details>
       <details class="help-sec">
         <summary class="help-section">INVENTORIES</summary>
-        <div class="help-row"><span class="help-icon">📦</span><span class="help-desc">A chest at a station or a surface point keeps a dated log of what is stored there. The export carries them, and <b>Display → Inventories</b> shows or hides them (a faded chest has something possibly out of date). Tap a chest, or the <b>📦</b> line on its station’s card, for the contents table (item, quantity, last change, last checked) and the log (date, who, action, items, photos: tap one for full screen); a simple list shows as text. 🔍 finds an inventory by its name or by what is in it.</span></div>
+        <div class="help-row"><span class="help-icon">📦</span><span class="help-desc">A chest at a station or a surface point keeps a dated log of what is stored there. The export carries them, and <b>Display → Inventories</b> shows or hides them (a faded chest has something possibly out of date). Tap a chest, or the <b>📦</b> line on its station’s card, for the contents table (item, quantity, last change, last checked) and the log (date, who, action, items, photos: tap one for full screen); a simple list shows as text. 🔍 finds an inventory by its name or by what is in it. A cache that is not on the map (a storage unit, a truck) has no chest: <b>⋯ More → 📦 Caches off the map</b> lists them and adds one, and 🔍 Find finds them by name or by what is in them.</span></div>
         <div class="help-row"><span class="help-icon">＋</span><span class="help-desc"><b>＋ Add entry</b> is always there, like a note: <i>left</i> adds, <i>took</i> subtracts, <i>checked</i> sets the counts you saw (<b>✓ Check…</b> starts from the contents; leave “that was everything here” on and a line you take out counts as gone), <i>note</i> is text and photos only. The date is today, who is remembered, photos come from the camera or from files. Making an inventory (a station’s card → ✎ Edit → 📦 Add inventory here), renaming it, keeping it as a simple list, and changing or removing an entry wait behind the card’s small <b>✎ Edit</b>.</span></div>
       </details>
       <details class="help-sec">
@@ -4857,6 +4857,7 @@ function renderMoreSheet() {
   sheetHead('Entering data as');
   const ar = el('div', 'fp-row'); ar.appendChild(ffAuthorChip()); sheetEl.appendChild(ar);
   sheetRow('⇄', 'Project & sync', ffPid ? (ffP.name || 'project') + ' · sync files to other phones and FLEX' : 'pick or start this map’s project', () => { ffOpenProject(); });
+  if (window.ViewerInv && ffPid) { const n = ViewerInv.offMap().length; sheetRow('📦', 'Caches off the map', n ? `${n} · gear kept in storage, a truck…` : 'gear kept in storage, a truck…: add one', () => { closeSheet(); ViewerInv.offMapDialog(); }); }
   sheetRow('⇪', 'Export project data', 'notes, leads, documents list, field surveys, the log (JSON)', () => { closeSheet(); ffExportData(); });
   if (window.FF_MAP_ID) sheetRow('🗂', 'Maps', 'back to the list of maps', () => { location.href = '../../assets/flexfield/index.html'; });
   sheetRow('⛶', 'Fullscreen', null, () => { closeSheet(); document.getElementById('btn-fullscreen').click(); });

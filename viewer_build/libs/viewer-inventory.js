@@ -219,7 +219,8 @@
       it.kind = 'station'; it.station = str(t.name);
       it.cave = l.byId[t.cave] != null ? l.byId[t.cave] : null;           // a cave of the project that is not on this map: not drawn
     }
-    it.where = it.kind === 'station' ? it.station + (it.cave ? ' · ' + it.cave : '') : 'a surface point';
+    if (t.kind === 'place' && !(exp && exp.station)) { it.kind = 'place'; it.place = str(t.place); }       // a cache off the map (a storage unit, a truck): no chest, its card from ⋯ More and Find
+    it.where = it.kind === 'station' ? it.station + (it.cave ? ' · ' + it.cave : '') : it.kind === 'place' ? (it.place || 'somewhere') + ' (off the map)' : 'a surface point';
     it.list = FL.invLine(it.rec, 4);
   }
 
@@ -430,6 +431,7 @@
   /** Where a chest stands: { pos (scene frame), st (its station, or null) }: the station's own place, else where the export put it, else a library surface point's; null when it has none on this map. */
   function placeOf(it) {
     const exp = it.exp, near = exp ? V3(exp.xyz) : null;
+    if (it.kind === 'place') return null;
     if (it.kind === 'station') {
       if (it.cave == null) return null;
       const st = stationFor(it.cave, it.station, near);
@@ -902,6 +904,37 @@
     open(data.inv);
     toast('Inventory added');
   }
+  // Caches off the map (as FLEX's "A cache off the map"): gear kept somewhere with no map position. Target "place:<where>".
+  const offMap = () => model().v.filter(it => it.kind === 'place');
+  /** ⋯ More → Caches off the map: the ones the project has (open a card), or a new one. */
+  async function offMapDialog() {
+    if (!PG.pid()) { toast('This map has no project yet: ⋯ More → Project & sync.'); return; }
+    const list = offMap().sort((a, b) => (a.place + a.rec.name).localeCompare(b.place + b.rec.name));
+    const v = await ffChoose('📦 Caches off the map', 'Gear kept somewhere that is not on the map: a storage unit, a truck, someone’s garage. Moving gear from here to a cave cache is “took” here and “left” there.',
+      list.map(i => ({ label: '📦 ' + (i.rec.name || 'Inventory'), sub: [i.place, i.rec.mode === 'list' ? 'a simple list' : i.list || 'nothing recorded'].filter(Boolean).join(' · '), value: i.id }))
+        .concat([{ label: '＋ New cache off the map', value: '+', primary: !list.length }]), 'Close');
+    if (!v) return;
+    if (v !== '+') { open(v); return; }
+    await addOffMap();
+  }
+  async function addOffMap() {
+    if (!PG.pid()) { toast('This map has no project yet: ⋯ More → Project & sync.'); return null; }
+    const known = [...new Set(offMap().map(i => i.place).filter(Boolean))];
+    const r = await ffDialog({ title: 'A cache off the map', text: 'Where is it?', input: { value: '', placeholder: 'e.g. Storage unit', list: known },
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Next', value: 'ok', primary: true }] });
+    const where = r && str(r.value).trim().slice(0, 80);
+    if (!where) return null;
+    await ensureAuthor();
+    const d = await invDialog('New inventory at ' + shortName(where, 30), null, { askMode: true });
+    if (!d) return null;
+    const { op, ...data } = FL.invSetBody(null, { target: FL.T.place(where), name: d.name || shortName(where, 40), desc: d.desc, mode: d.mode, list: d.list });
+    data.inv = FL.uid(12);
+    if (!ffRecord(op, data)) return null;
+    redraw();
+    open(data.inv);
+    toast('Cache added');
+    return data.inv;
+  }
   async function renameDialog(id) {
     const it = get(id);
     if (!it) return;
@@ -967,7 +1000,7 @@
   }
   /** 🔍 Find: matches as the Find panel's own rows ({ e, score }, e shaped like its index entries). */
   function findMatches(q) {
-    const list = model().v.filter(it => S.sprites.has(it.id));
+    const list = model().v.filter(it => S.sprites.has(it.id) || it.kind === 'place');
     return search(list, q).map(h => {
       const it = get(h.inv), name = it.rec.name || 'Inventory';
       return { score: h.score - 0.25, e: { kind: h.kind, inv: h.inv, text: h.text, lc: h.text.toLowerCase(),
@@ -978,6 +1011,7 @@
   function go(id) {
     const it = get(id);
     if (!it) return;
+    if (it.kind === 'place') { open(it.id); return; }          // off the map: nowhere to fly, its card straight away
     const sp = S.sprites.get(it.id);
     if (!sp) { toast('That place isn’t on this map'); return; }
     if (!S.group.visible) setVisible(true);
@@ -1021,7 +1055,7 @@
 
   return Object.assign(Core, {
     visible, setVisible, refresh, redraw, changed, size, pick, open, closeCard, isOpen, go, at, stationLine, stationEdit, addHere,
-    findMatches, describe, inverse, pagesPicked, exportData, entryForm, showPhotos,
+    findMatches, describe, inverse, pagesPicked, exportData, entryForm, showPhotos, offMap, offMapDialog, addOffMap,
     list: () => model().v, get, sprites: () => [...S.sprites.entries()].map(([id, sp]) => ({ id, x: sp.position.x, y: sp.position.y, z: sp.position.z, opacity: sp.material.opacity, visible: sp.visible && S.group.visible, label: sp.userData.label })),
     hitPoint: id => {                                            // the middle of a chest on the page, in client pixels (for taps in tests)
       const sp = S.sprites.get(str(id));
