@@ -116,6 +116,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check('xyz_url placeholders', et.xyz_url('http://x/{s}/{z}/{x}/{y}.png', 3, 2, 5) == 'http://x/a/5/3/2.png'
           and et.xyz_url('http://x/{z}/{x}/{-y}.png', 3, 2, 5) == 'http://x/5/3/29.png'
           and et.xyz_url('http://x/{z}/{x}/{reverseY}.png', 3, 2, 5) == 'http://x/5/3/29.png')
+    bx = et.xyz_url('http://x/wms?BBOX={westProjected},{southProjected},{eastProjected},{northProjected}&W={width}', 0, 0, 1)
+    check('xyz_url: a link that asks by box (Web Mercator metres)', bx == 'http://x/wms?BBOX=-20037508.3428,0.0,0.0,20037508.3428&W=256', bx)
+    bg = et.xyz_url('http://x/wms?BBOX={west},{south},{east},{north}', 1, 1, 1)
+    check('xyz_url: a link that asks by box (degrees)', bg == 'http://x/wms?BBOX=0.0,-85.05112878,180.0,0.0', bg)
 
     # ── 3. a whole export ────────────────────────────────────────────────────
     def no_points(*a, **k): raise AssertionError('no point cloud may be read')
@@ -160,6 +164,37 @@ with tempfile.TemporaryDirectory() as tmp:
         check('the satellite texture is the layer (red and blue both present)', red > 5000 and blue > 5000, (int(red), int(blue)))
         hs = np.asarray(Image.open(io.BytesIO(z.read('tex_hs.jpg'))).convert('RGB')).astype(int)
         check('the hillshade texture is the layer', ((hs[:, :, 0] > 150) & (hs[:, :, 2] < 80)).sum() > 5000)
+
+    # more maps of the project's own: a picture that lies on the area is carried, one off the area and a dead link are left out
+    import viewer_inline as vi
+    xm = [json.dumps({'name': 'Old  quad\n1950', 'image': str(tmp / 'layer.png'), 'bounds': [bw, bs, be, bn]}),
+          json.dumps({'name': 'Elsewhere', 'image': str(tmp / 'layer.png'), 'bounds': [bw + 5, bs, be + 5, bn]}),
+          json.dumps({'name': 'Dead link', 'url': 'http://127.0.0.1:9/{z}/{x}/{y}.png', 'max_zoom': 12}),
+          json.dumps({'name': 'Second', 'image': str(tmp / 'layer.png'), 'bounds': [bw, bs, be, bn]}),
+          json.dumps({'name': 'Fifth is one too many', 'image': str(tmp / 'layer.png'), 'bounds': [bw, bs, be, bn]})]
+    out, log = run([a for m in xm for a in ('--extra-map', m)])
+    check('more maps: export written', out.exists(), log[-600:])
+    if out.exists():
+        z = zipfile.ZipFile(out)
+        meta = json.loads(z.read('caves.json'))['meta']
+        check('more maps: meta names the two that were made, in order', meta.get('extra_maps') == [{'key': 'x1', 'name': 'Old quad 1950', 'file': 'tex_x1.jpg'}, {'key': 'x2', 'name': 'Second', 'file': 'tex_x2.jpg'}], meta.get('extra_maps'))
+        check('more maps: their pictures are in the zip, no others', sorted(n for n in z.namelist() if n.startswith('tex_x')) == ['tex_x1.jpg', 'tex_x2.jpg'], z.namelist())
+        x1 = np.asarray(Image.open(io.BytesIO(z.read('tex_x1.jpg'))).convert('RGB')).astype(int)
+        check('more maps: the picture is the layer', ((x1[:, :, 0] > 150) & (x1[:, :, 2] < 80)).sum() > 5000 and ((x1[:, :, 2] > 150) & (x1[:, :, 0] < 80)).sum() > 5000)
+        check('more maps: the log says what was left out', 'the map "Elsewhere" was left out' in log and 'the map "Dead link" was left out' in log and 'the first 4 are taken' in log, log[-900:])
+        check('more maps: the card\'s facts name them', (meta.get('about') or {}).get('layers', {}).get('extra') == ['Old quad 1950', 'Second'], (meta.get('about') or {}).get('layers'))
+    html = vi.build_inline_viewer(b'glb', 'AAAA', {'meta': {}}, {}, progress=lambda m: None, extra_b64={'x1': 'QUJD'})
+    check('more maps: inlined in the single-file viewer', 'const TERRAIN_EXTRA_B64 = {"x1":"QUJD"};' in html)
+    html = vi.build_inline_viewer(b'glb', 'AAAA', {'meta': {}}, {}, progress=lambda m: None)
+    check('no more maps: an empty object', 'const TERRAIN_EXTRA_B64 = {};' in html)
+    # a layer with its own deepest zoom is not asked for finer tiles
+    asked = {}
+    real_stitch = et._stitch_tiles
+    et._stitch_tiles = lambda ll, zoom, *a, **k: (asked.setdefault('z', zoom), (_ for _ in ()).throw(ValueError('stop')))[1]
+    try: et.fetch_imagery(et.UtmGrid(500000, 4400000, 500600, 4400600, 33, False), 600, source='xyz', url_template='http://127.0.0.1:9/{z}/{x}/{y}', tile_px=256, max_zoom=11)
+    except ValueError: pass
+    et._stitch_tiles = real_stitch
+    check('max_zoom caps the zoom asked for', asked.get('z') == 11, asked)
 
     # a tile link that gives nothing: the export still finishes, on Bing/grey, and says so
     et.fetch_satellite_texture = lambda grid, tex_size=8192, source='esri', progress=print: Image.new('RGB', grid.tex_dims(300), (90, 110, 80))

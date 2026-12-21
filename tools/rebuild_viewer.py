@@ -45,6 +45,7 @@ def main():
         html = build_inline_viewer(z.read('terrain.glb'), tex_b64, caves, local_viewer_libs(),
                                    progress=lambda m: print(m), hs_b64=hs_b64, walls_bytes=walls, docs_json=docs_json,
                                    ridge_json=ridge_json, hsb_b64=hsb_b64, slope_b64=slope_b64,
+                                   extra_b64={m['key']: base64.b64encode(z.read(m['file'])).decode('ascii') for m in (caves.get('meta') or {}).get('extra_maps') or [] if m.get('file') in names},   # the project's own extra maps
                                    trees_json=trees_inline_json(json.loads(z.read('trees.json')), z.read, names) if 'trees.json' in names else None,   # trees and brush
                                    brush_json=brush_inline_json(json.loads(z.read('brush.json')), z.read, names) if 'brush.json' in names else None,   # the brush grid
                                    features_json=features_text(clean_features(json.loads(z.read('features.json')))) if 'features.json' in names else None)

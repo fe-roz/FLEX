@@ -6,7 +6,7 @@
 // stations, leads) and what it actually loaded. An older export has no `about`: the card then shows what the rest
 // of its meta says and leaves the rest out. Nothing here changes anything.
 //
-//   AboutMap.facts({ meta, caves, ridge, trees, features, has: { sat, hs, hsb, slope }, units, version })
+//   AboutMap.facts({ meta, caves, ridge, trees, features, has: { sat, hs, hsb, slope, extra: [names] }, units, version })
 //       version: FLEX Field's map_version.json after an update package { exported, updated_from, updates, first }
 //       → [{ h: 'Section' } | { k: 'Label', v: 'value' }]          (pure: tools/test_about_map.js)
 //   AboutMap.open({ el, dialog, ...the same })                    the card, in the viewer's own dialog
@@ -59,6 +59,8 @@
     if (has.hsb || (has.hsb === undefined && L.hsb)) row('Hillshade + brush', num(brushOp) ? 'brush at ' + pct(brushOp) : 'yes');
     var slopeOp = A && A.slope ? A.slope.opacity : meta.slope_map ? meta.slope_map.opacity : null;
     if (has.slope || (has.slope === undefined && L.slope)) row('Slope', num(slopeOp) ? 'slope colours at ' + pct(slopeOp) + ', from 27°' : 'yes');
+    var extra = has.extra || (has.extra === undefined && L.extra) || [];
+    if (extra.length) row(extra.length === 1 ? 'Another map' : 'More maps', extra.join(', '));
     var tt = meta.texture_tiles;
     if (tt && tt.cols * tt.rows > 1) row('Pictures', 'in ' + tt.cols + ' × ' + tt.rows + ' tiles (a large area)');
 

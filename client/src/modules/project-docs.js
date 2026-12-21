@@ -100,6 +100,7 @@
       document.head.appendChild(s);
     });
   }
+  window._loadPdfJs = () => loadPdfJs();            // also used for GeoPDF map layers (custom-layers.js)
   function loadPdfJs() {
     if (_pdfjs) return _pdfjs;
     _pdfjs = pdfJsFrom(PDFJS_LOCAL).catch(() => pdfJsFrom(PDFJS)).catch(() => { _pdfjs = null; throw new Error('PDF reader could not load (offline?)'); });

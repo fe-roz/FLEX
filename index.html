@@ -1433,6 +1433,14 @@
                     Mines, claims, roads and the rest inside the area, as points and lines you can tap on the phone, offline. Ticked to start: the ones shown on the map now. Each one asks its provider for what lies in the area's box when you press Export.
                   </div>
                 </div>
+                <!-- Your own map layers as more maps on the phone (custom-layers.js fillExtraMaps; export_terrain.py --extra-map) -->
+                <div class="exp-row" id="export_maps_section" style="display:none;">
+                  <div style="margin:2px 0 3px;">More maps for the phone</div>
+                  <div id="export_maps_list"></div>
+                  <div style="font-size:10px; color:rgba(255,255,255,0.4);">
+                    Your own map layers, each baked in as one more map to switch to on the phone beside the aerial and the hillshade, offline. At most four; each adds about as much to the file as the aerial does.
+                  </div>
+                </div>
                 <!-- V2 - Ridgewalking (export_terrain.py --ridgewalk): off every time the page loads -->
                 <div class="exp-row" id="export_ridge_row">
                   <label style="display:block; margin:2px 0 3px;">
@@ -1933,6 +1941,8 @@
 <script src="client/src/modules/row-menu.js"></script>  <!-- the ⋯ menu on 📍 Surface rows (window._rowMenu) -->
 <script src="client/src/modules/terrain-patch.js"></script>
 <script src="client/src/modules/minimap-view.js"></script>
+<script src="client/src/modules/layer-links.js"></script>  <!-- a WMS / WMTS / ArcGIS link → layers (window._layerLinks) -->
+<script src="client/src/modules/layer-files.js"></script>  <!-- KMZ map pictures and GeoPDF positions (window._layerFiles) -->
 <script src="client/src/modules/custom-layers.js"></script>
 <script src="client/src/modules/area-picker.js"></script>  <!-- the one area picker: draw a polygon or box, KML, project footprint, a polygon on the map, processed areas, the export box (window._areaPicker) -->
 <script src="client/src/modules/waypoint-sessions.js"></script>  <!-- old waypoints (Gaia GPS GPX / KML / GeoJSON) by session, inside an area (window._wptSessions, _wptDialog) -->

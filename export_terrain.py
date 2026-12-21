@@ -988,10 +988,28 @@ def _bing_quadkey(tx, ty, z):
 
 def xyz_url(template, tx, ty, z):
     """A slippy-map URL for tile (tx, ty) at zoom z from a template with {z} {x} {y}
-    ({reverseY} or {-y}: rows counted from the south; {s}: a subdomain)."""
+    ({reverseY} or {-y}: rows counted from the south; {s}: a subdomain).
+
+    A link that asks by box (a WMS GetMap, an ArcGIS export: layer-links.js) has the
+    tile's box in it instead: {westProjected} {southProjected} {eastProjected}
+    {northProjected} (Web Mercator metres) or {west} {south} {east} {north} (degrees),
+    and {width} / {height} (256)."""
     flip = str(2 ** z - 1 - ty)
-    return (template.replace('{z}', str(z)).replace('{x}', str(tx)).replace('{reverseY}', flip)
-            .replace('{-y}', flip).replace('{y}', str(ty)).replace('{s}', 'a'))
+    u = (template.replace('{z}', str(z)).replace('{x}', str(tx)).replace('{reverseY}', flip)
+         .replace('{-y}', flip).replace('{y}', str(ty)).replace('{s}', 'a'))
+    if '{west' in u or '{south' in u or '{east' in u or '{north' in u:
+        R = 6378137.0
+        span = 2 * math.pi * R / 2 ** z
+        xw, yn = -math.pi * R + tx * span, math.pi * R - ty * span
+        xe, ys = xw + span, yn - span
+        lon = lambda x: math.degrees(x / R)
+        lat = lambda y: math.degrees(2 * math.atan(math.exp(y / R)) - math.pi / 2)
+        for k, v in (('{westProjected}', xw), ('{southProjected}', ys), ('{eastProjected}', xe), ('{northProjected}', yn)):
+            u = u.replace(k, repr(round(v, 4)))
+        for k, v in (('{west}', lon(xw)), ('{south}', lat(ys)), ('{east}', lon(xe)), ('{north}', lat(yn))):
+            u = u.replace(k, repr(round(v, 9)))
+        u = u.replace('{width}', '256').replace('{height}', '256')
+    return u
 
 
 def warp_lonlat_image(path, bounds, grid, out_w, out_h, fill=(160, 160, 160), step=256):
@@ -1024,12 +1042,13 @@ def warp_lonlat_image(path, bounds, grid, out_w, out_h, fill=(160, 160, 160), st
     return Image.fromarray(out, 'RGB'), covered / float(out_w * out_h)
 
 
-def fetch_imagery(grid, tex_size, source='bing', url_template=None, progress=print, tile_px=None):
+def fetch_imagery(grid, tex_size, source='bing', url_template=None, progress=print, tile_px=None, max_zoom=None):
     """Imagery for the export rectangle, resampled onto the UTM grid.
 
     source: 'bing' or 'esri' (satellite), or 'xyz' with url_template holding
     {z}/{x}/{y} (a hillshade or any other slippy-map layer; 512-px tiles unless
     tile_px says otherwise). {reverseY} / {-y} count rows from the south (TMS), {s} is 'a'.
+    max_zoom: the deepest zoom the layer has (a map file with its own levels); finer detail is not asked for.
     """
     import random as _rand
     out_w, out_h = grid.tex_dims(tex_size)
@@ -1055,6 +1074,8 @@ def fetch_imagery(grid, tex_size, source='bing', url_template=None, progress=pri
     else:
         raise ValueError(f'unknown imagery source {source!r}')
     zoom = _choose_zoom(lat_mid, target_mpp, tile_px)
+    if max_zoom is not None and 0 <= int(max_zoom) < zoom:
+        zoom = int(max_zoom)
     canvas, ox, oy = _stitch_tiles(ll, zoom, tile_px, url_for, headers, progress, label)
     img = warp_mercator_to_utm(canvas, (ox, oy), zoom, tile_px, grid, out_w, out_h)
     progress(f"  {label} texture: {out_w}x{out_h} px, warped onto UTM zone {grid.zone} "
@@ -1062,14 +1083,14 @@ def fetch_imagery(grid, tex_size, source='bing', url_template=None, progress=pri
     return img
 
 
-def layer_texture(grid, tex_size, kind, url, tile_px, image, bounds, progress=print):
+def layer_texture(grid, tex_size, kind, url, tile_px, image, bounds, progress=print, max_zoom=None):
     """A project map layer as an export texture: kind 'xyz' (tiles from `url`, fetched now: needs the
     internet unless the tiles are on this computer) or 'image' (a picture on a lon/lat box).
     Raises when it gives nothing, so the caller can fall back."""
     if kind == 'xyz':
         if not url:
             raise ValueError('no tile link')
-        return fetch_imagery(grid, tex_size, source='xyz', url_template=url, tile_px=tile_px, progress=progress)
+        return fetch_imagery(grid, tex_size, source='xyz', url_template=url, tile_px=tile_px, progress=progress, max_zoom=max_zoom)
     if not image or not bounds:
         raise ValueError('no picture')
     out_w, out_h = grid.tex_dims(tex_size)
@@ -1078,6 +1099,51 @@ def layer_texture(grid, tex_size, kind, url, tile_px, image, bounds, progress=pr
         raise ValueError('the picture is not on the exported area')
     progress(f"  Map layer picture: {out_w}x{out_h} px, covers {share * 100:.0f}% of the area")
     return img
+
+
+EXTRA_MAPS_MAX = 4
+
+def build_extra_maps(specs, grid, tex_size, poly_utm=None, progress=print):
+    """The --extra-map maps as JPEGs on the export's frame: [{key 'x1'.., name, file 'tex_x1.jpg', bytes}].
+    A map that fails (no tiles, a picture off the area, a bad description) is left out with a line in the log;
+    the export goes on. Keys follow the order given, counting only the maps that were made."""
+    import io as _io
+    out = []
+    if len(specs) > EXTRA_MAPS_MAX:
+        progress(f"More maps: {len(specs)} asked, the first {EXTRA_MAPS_MAX} are taken")
+    for raw in specs[:EXTRA_MAPS_MAX]:
+        name = 'Map'
+        try:
+            spec = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            name = ' '.join(str(spec.get('name') or 'Map').split())[:60] or 'Map'
+            if spec.get('image'):
+                b = [float(v) for v in spec.get('bounds') or []]
+                if len(b) != 4:
+                    raise ValueError('the picture has no bounds')
+                w, h = grid.tex_dims(tex_size)
+                img, share = warp_lonlat_image(spec['image'], b, grid, w, h, fill=(160, 160, 160))
+                if share < 0.01:
+                    raise ValueError('it is not on the exported area')
+                said = f"covers {share * 100:.0f}% of the area"
+            elif spec.get('url'):
+                img = fetch_imagery(grid, tex_size, source='xyz', url_template=str(spec['url']),
+                                    tile_px=int(spec.get('tile_px') or 256), progress=lambda m: None,
+                                    max_zoom=spec.get('max_zoom'))
+                said = 'from its tiles'
+            else:
+                raise ValueError('neither a link nor a picture')
+            img = img.convert('RGB')
+            if poly_utm is not None:
+                blank_outside(img, grid, poly_utm)
+            buf = _io.BytesIO()
+            img.save(buf, format='JPEG', quality=85)
+            key = f'x{len(out) + 1}'
+            out.append({'key': key, 'name': name, 'file': f'tex_{key}.jpg', 'bytes': buf.getvalue()})
+            progress(f"More maps: \"{name}\" {img.size[0]}x{img.size[1]} px, {len(buf.getvalue()) // 1024} KB, {said}")
+            del img
+        except Exception as e:
+            progress(f"WARNING: the map \"{name}\" was left out ({e})")
+    return out
 
 
 def fetch_satellite_texture(grid, tex_size=8192, source='esri', progress=print):
@@ -2272,6 +2338,8 @@ def main():
                          '--satellite-bounds). A layer that fails falls back to bing/esri.')
     ap.add_argument('--satellite-url', default='', help='XYZ tile URL template for --satellite-source xyz.')
     ap.add_argument('--satellite-tile-px', type=int, default=256, help='Tile size of --satellite-url (default 256).')
+    ap.add_argument('--satellite-max-zoom', type=int, default=None, help='The deepest zoom --satellite-url has (a map file with its own levels).')
+    ap.add_argument('--hillshade-max-zoom', type=int, default=None, help='The deepest zoom --hillshade-url has.')
     ap.add_argument('--satellite-image', default=None, help='Picture (png/webp/jpg) for --satellite-source image.')
     ap.add_argument('--satellite-bounds', nargs=4, type=float, metavar=('W', 'S', 'E', 'N'), default=None,
                     help='Lon/lat box of --satellite-image, in degrees.')
@@ -2324,6 +2392,11 @@ def main():
     ap.add_argument('--brush-colours', default=None, metavar='LIGHT,MEDIUM,DENSE',
         help='With --ridgewalk: the three brush colours as RRGGBB values, light,medium,dense '
              '(default b7e4a0,5fae4f,1f5f1f).')
+    ap.add_argument('--extra-map', action='append', default=[], metavar='JSON',
+        help='One more map for the phone, beside the aerial and the hillshade (tex_x1.jpg ... tex_x4.jpg; at most 4). '
+             'A JSON object: {"name": "...", "url": "https://.../{z}/{x}/{y}.png", "max_zoom": 15} for tiles (or a by-box link), or '
+             '{"name": "...", "image": "<picture file>", "bounds": [W, S, E, N]} for a picture on a lon/lat box. '
+             'One that cannot be fetched or does not touch the area is left out, and the log says so.')
     ap.add_argument('--slope-map', action='store_true',
         help='One more map for the phone: the slope-angle colours over the hillshade (tex_slope.jpg). From the '
              'ridgewalking ground or the LiDAR DEM; not made on map terrain (too coarse).')
@@ -2652,7 +2725,7 @@ def main():
             try:
                 texture = layer_texture(grid, args.tex_size, args.satellite_source, args.satellite_url,
                                         args.satellite_tile_px, args.satellite_image, args.satellite_bounds,
-                                        progress=lambda m: print(f"[4/7] {m}"))
+                                        progress=lambda m: print(f"[4/7] {m}"), max_zoom=args.satellite_max_zoom)
             except Exception as e:
                 print(f"[4/7] WARNING: the map layer could not be used ({e}); taking Bing imagery instead")
                 sat_used = 'bing'
@@ -2715,7 +2788,7 @@ def main():
             try:
                 hs_img = fetch_imagery(grid, args.tex_size, source='xyz',
                                        url_template=args.hillshade_url, tile_px=args.hillshade_tile_px,
-                                       progress=lambda m: print(f"[4b/7] {m}"))
+                                       progress=lambda m: print(f"[4b/7] {m}"), max_zoom=args.hillshade_max_zoom)
                 if poly_utm is not None:
                     blank_outside(hs_img, grid, poly_utm)
                 hs_buf = _hs_io.BytesIO()
@@ -2803,6 +2876,8 @@ def main():
             print(f"[4b/7] Slope map: {slope_img.size[0]}x{slope_img.size[1]} px, {len(slope_bytes)//1024} KB; "
                   f"{steep:.0f}% of the area is {slope_cls[0][0]:g} degrees or steeper")
             del slope_img, slope_base
+        # 4b'''. More maps of the project's own (--extra-map): each one picture over the whole area (tex_x<n>.jpg)
+        extra_maps = build_extra_maps(args.extra_map, grid, args.tex_size, poly_utm, progress=lambda m: print(f"[4b/7] {m}"))
         # 4c. Past ~5 km one texture caps the detail: every tile of the area gets
         # its own satellite + hillshade at full size (tex_tiles.py). The single
         # textures above stay as the overview.
@@ -2866,6 +2941,8 @@ def main():
             if slope_bytes:
                 zf.writestr(zipfile.ZipInfo('tex_slope.jpg'), slope_bytes,
                             compress_type=zipfile.ZIP_STORED)
+            for xm in extra_maps:
+                zf.writestr(zipfile.ZipInfo(xm['file']), xm['bytes'], compress_type=zipfile.ZIP_STORED)
             for tname, tbytes in tile_files.items():
                 zf.writestr(zipfile.ZipInfo(tname), tbytes, compress_type=zipfile.ZIP_STORED)
 
@@ -2911,6 +2988,7 @@ def main():
                                         **({"colours": ['%02x%02x%02x' % c for _, c in sorted(brush_cls)]} if args.brush_colours else {})}}
                    if hsb_bytes else {}),
                 **({"slope_map": slope_meta} if slope_bytes else {}),
+                **({"extra_maps": [{"key": xm['key'], "name": xm['name'], "file": xm['file']} for xm in extra_maps]} if extra_maps else {}),
             }
             if tile_files:
                 caves_out["meta"]["texture_tiles"] = meta_entry(tcols, trows, True, tile_hs, hsb=any(k.startswith('tex_hsb_') for k in tile_files),
@@ -3042,6 +3120,7 @@ def main():
                 poly_utm is not None, 'ridge' if ridge is not None else 'map' if map_terrain else 'area' if area_terrain else 'lidar', args.resolution,
                 lidar=[] if map_terrain else [args.ept] + list(args.also_ept or []),
                 layers={'aerial': sat_used, 'hillshade': caves_out["meta"].get("hillshade"), 'hsb': bool(hsb_bytes), 'slope': bool(slope_bytes),
+                        **({'extra': [xm['name'] for xm in extra_maps]} if extra_maps else {}),
                         **({'tiles': [int(tcols), int(trows)]} if tile_files else {})},
                 ridge_meta=ridge.meta if ridge is not None else None, ridge_shapes=about_facts.get('ridge_shapes'),
                 brush_opacity=brush_opacity if hsb_bytes else None, slope_opacity=slope_meta['opacity'] if slope_bytes else None,
@@ -3053,7 +3132,8 @@ def main():
             inline_html = build_inline_viewer(
                 glb_path, tex_b64, caves_out, viewer_libs,
                 progress=lambda m: print(f"[6/7] {m}"),
-                hs_b64=hs_b64, walls_bytes=walls_bytes, docs_json=docs_json, ridge_json=ridge_json, hsb_b64=hsb_b64, slope_b64=slope_b64, features_json=features_json, trees_json=trees_json, brush_json=brush_json)
+                hs_b64=hs_b64, walls_bytes=walls_bytes, docs_json=docs_json, ridge_json=ridge_json, hsb_b64=hsb_b64, slope_b64=slope_b64, features_json=features_json, trees_json=trees_json, brush_json=brush_json,
+                extra_b64={xm['key']: __import__('base64').b64encode(xm['bytes']).decode('ascii') for xm in extra_maps})
             zf.writestr('viewer.html', inline_html.encode('utf-8'))
 
             # serve.bat (Windows) — double-click to start local HTTP server

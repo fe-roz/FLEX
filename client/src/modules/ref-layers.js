@@ -10,7 +10,7 @@
 // Data goes through FLEX's server (/proxy?url=...; settings.js lists the hosts).
 import {
   TILE, SCALE, LAYERS, LAYER_BY_KEY, ROAD_CLASSES, ROAD_ORDER, lonToX, latToY, tileBox, tilesFor,
-  decodeMvt, arcgisQueryUrl, fromGeoJson, pbdbUrl, fromPbdb, roadsFromMvt, OFM_TILEJSON, infoHtml, simplify, joinLines, fieldItems,
+  decodeMvt, arcgisQueryUrl, fromGeoJson, pbdbUrl, fromPbdb, roadsFromMvt, OFM_TILEJSON, infoHtml, simplify, joinLines, fieldItems, customLayer,
 } from './ref-data.js';
 
 const W = typeof window !== 'undefined' ? window : globalThis;
@@ -22,13 +22,13 @@ const MAX_AT_ONCE = 6, CACHE_MAX = 600;
 let running = 0; const waiting = [];
 function slot() { return new Promise(r => { if (running < MAX_AT_ONCE) { running++; r(); } else waiting.push(r); }); }
 function free() { const n = waiting.shift(); if (n) n(); else running--; }
-async function get(url, kind = 'json') {
+async function get(url, kind = 'json', direct = false) {
   await slot();
   try {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const t = ctl ? setTimeout(() => ctl.abort(), 30000) : null;
     let r;
-    try { r = await fetch(proxied(url), ctl ? { signal: ctl.signal } : {}); } finally { if (t) clearTimeout(t); }
+    try { r = await fetch(direct ? url : proxied(url) /* direct: your own layer, asked at its own server */, ctl ? { signal: ctl.signal } : {}); } finally { if (t) clearTimeout(t); }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (kind === 'buf') return new Uint8Array(await r.arrayBuffer());
     const j = await r.json();
@@ -74,7 +74,7 @@ async function arcgisGet(src, box, opts = {}) {
   let first = null;
   for (const t of tries) {
     try {
-      const j = await get(arcgisQueryUrl(t.url, box, Object.assign({}, opts, { fields: t.fields })));
+      const j = await get(arcgisQueryUrl(t.url, box, Object.assign({}, opts, { fields: t.fields, extra: src.query || '' })), 'json', !!src.direct);
       if (!j || !Array.isArray(j.features)) throw new Error('no features in the answer');
       working.set(src.id, t);
       return j;
@@ -388,9 +388,10 @@ export function refStatus(name) { return statusOf.get(name) || ''; }
  * a big area); only what keep() accepts goes in. Never throws: a layer that fails is left out with a note.
  */
 export async function collect(keys, box, keep = () => true, say = () => {}, limits = {}) {
-  const feats = {}, notes = [];
+  const feats = {}, notes = [], used = [];
   for (const key of keys) {
-    const L = LAYER_BY_KEY[key]; if (!L) continue;
+    const L = LAYER_BY_KEY[key] || customs.get(key); if (!L) continue;
+    used.push(L);
     say(`Map layers: ${L.short}…`);
     try {
       if (key === 'roads') {
@@ -439,9 +440,20 @@ export async function collect(keys, box, keep = () => true, say = () => {}, limi
       notes.push(`${L.short}: not answering (${String((e && e.message) || e).slice(0, 80)}); left out`);
     }
   }
-  const r = fieldItems(feats, keep, limits);
+  const r = fieldItems(feats, keep, Object.assign({}, limits, { layers: used }));
   if (r.cut) notes.push(`${r.cut} map-layer features over the phone's limit were left out`);
   return { folders: r.folders, items: r.items, notes };
 }
 
-W._refLayers = { LAYERS, collect, status: refStatus, note: refNote };
+// ── Your own ArcGIS feature layers (custom-layers.js, kind 'features') ──────────
+const customs = new Map();            // 'c:<id>' → its layer description (ref-data.js customLayer)
+/** The imagery provider for { id, name, url } (an ArcGIS FeatureServer layer). */
+export function customProvider(entry) {
+  const L = customLayer(entry);
+  customs.set(L.key, L);
+  return new RefTileProvider(W.Cesium, L);
+}
+/** The ones on the globe now, for the export's tick boxes: [{ key, name }]. */
+export function customList(names) { return [...customs.values()].filter(L => !names || names.has(L.name)).map(L => ({ key: L.key, name: L.name })); }
+
+W._refLayers = { LAYERS, collect, status: refStatus, note: refNote, customProvider, customList };
