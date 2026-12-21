@@ -472,13 +472,28 @@
     if (l.bounds) v.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(...l.bounds), duration: 1.5 });
   }
   function pickFile(terrain) {
-    const inp = document.createElement('input'); if (terrain) inp.dataset.terrain = '1'; inp.type = 'file'; inp.accept = terrain ? '.tif,.tiff,image/tiff' : '.tif,.tiff,image/tiff,.kmz,.kml,.pdf,application/pdf'; inp.hidden = true;
+    const inp = document.createElement('input'); if (terrain) inp.dataset.terrain = '1'; inp.type = 'file'; inp.accept = terrain ? '.tif,.tiff,image/tiff' : '.tif,.tiff,image/tiff,.kmz,.kml,.pdf,application/pdf,.mbtiles'; inp.hidden = true;
     document.body.appendChild(inp);
     inp.addEventListener('change', async () => { const f = inp.files && inp.files[0]; inp.remove(); if (!f) return; try { await (inp.dataset.terrain ? addTerrain(f) : addFile(f)); } catch (e) { toast('Could not add “' + f.name + '”: ' + e.message); console.warn('[layers]', e); } });
     inp.click();
   }
-  /** A map file → a layer, by what it is: GeoTIFF, KMZ / KML (its map pictures), GeoPDF. */
+  /** An MBTiles file (one SQLite file of map tiles) → a layer. The file is copied into the project folder (FLEX/Maps/), or My data's,
+   *  and its tiles are read from there by this computer's FLEX (mbtiles_api.js): it is too large to keep as a picture. Returns the layer id. */
+  async function addMbtiles(file, name) {
+    const pid = PJ().pid;
+    toast(`Copying ${file.name} (${file.size > 1e9 ? (file.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(file.size / 1e6)) + ' MB'}) into ${pid ? 'the project folder' : 'My data'}…`);
+    const r = await fetch('/api/mbtiles/put?name=' + encodeURIComponent(name || file.name) + (pid ? '&project=' + encodeURIComponent(pid) : ''), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'could not copy it');
+    const nm = name || j.name || file.name.replace(/\.mbtiles$/i, '');
+    const id = await record({ layer: 'mbt-' + Math.random().toString(36).slice(2, 10), kind: 'tiles', url: '/api/mbtiles/t/' + encodeURIComponent(j.scope) + '/' + encodeURIComponent(j.file) + '/{z}/{x}/{y}',
+      bounds: j.bounds, minZoom: j.minZoom, maxZoom: j.maxZoom, name: nm });
+    toast(`Map layer “${nm}” added to ${whereName()} (zoom ${j.minZoom} to ${j.maxZoom})`);
+    return id;
+  }
+  /** A map file → a layer, by what it is: GeoTIFF, KMZ / KML (its map pictures), GeoPDF, MBTiles. */
   function addFile(f, name) {
+    if (/\.mbtiles$/i.test(f.name)) return addMbtiles(f, name);
     if (/\.(kmz|kml)$/i.test(f.name)) return addKmz(f, name);
     if (/\.pdf$/i.test(f.name)) return addPdf(f, name);
     return addTiff(f, name);
@@ -632,5 +647,5 @@
   const gen = { toggle: on => window._terrainPanel && window._terrainPanel.generate(on), isOpen: () => !!(window._terrainPanel && window._terrainPanel.generateOpen()), busy: () => !!(window._terrainPanel && window._terrainPanel.busy()) };
   // What the Terrain panel needs of the data side (an object, not a function: the hooks list is unchanged).
   const api = { viewOf, setView, flyTo, record, store, keepCopy, projectName: () => (window._pjWs && window._pjWs.projName && window._pjWs.projName()) || (PJ().P && PJ().P.name) || 'the project' };
-  window._customLayers = { exportExtras, fillExport, keyOf, gen, api, sync, render, pickFile, addFile, addKmz, addPdf, askTiles, askService, readService, addService, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
+  window._customLayers = { exportExtras, fillExport, keyOf, gen, api, sync, render, pickFile, addFile, addKmz, addPdf, addMbtiles, askTiles, askService, readService, addService, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
 })();
