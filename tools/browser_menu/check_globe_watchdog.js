@@ -22,9 +22,35 @@ window.drawn = () => { const r = cesiumViewer.scene.globe._surface._levelZeroTil
 window.logs = []; const w = console.warn; console.warn = (...a) => { logs.push(a.join(' ')); w(...a); };
 </script>
 <script src="/client/src/modules/globe-watchdog.js"></script></body></html>`;
+// A globe as with the world terrain (its tiles know their heights before their mesh is built, so map pictures
+// load meanwhile), a fast map layer, and a layer that never answers: shown, or hidden with its pictures still
+// tied to the tiles. Without help this globe never shows.
+const PAGE2 = kind => `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0"><div id="c" style="width:800px;height:500px"></div>
+<script>window.CESIUM_BASE_URL = '/cesium/';</script><script src="/cesium/Cesium.js"></script>
+<script>
+const base = new Cesium.EllipsoidTerrainProvider();
+const tp = Object.create(base);
+tp.requestTileGeometry = (x, y, l, r) => Promise.resolve(base.requestTileGeometry(x, y, l, r)).then(d => { d._minimumHeight = -10; d._maximumHeight = 10; return d; });
+const cv = document.createElement('canvas'); cv.width = cv.height = 16; cv.getContext('2d').fillRect(0, 0, 16, 16);
+window.hungAsked = 0;
+function prov(hung) { const p = new Cesium.UrlTemplateImageryProvider({ url: '/t/{z}/{x}/{y}.png', maximumLevel: 3 });
+  p.requestImage = () => hung ? (window.hungAsked++, new Promise(() => {})) : Promise.resolve(cv); return p; }
+window.cesiumViewer = new Cesium.Viewer('c', { terrainProvider: tp, baseLayer: false, animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false,
+  sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false });
+const L = cesiumViewer.imageryLayers;
+const fast = L.addImageryProvider(prov(false)); fast.name = 'Fast map';
+const hung = L.addImageryProvider(prov(true)); hung.name = 'Silent map'; window.hung = hung;
+if ('${kind}' === 'hidden') setTimeout(() => { hung._show = false; hung.show = false; }, 150);   // hidden without Cesium taking its pictures off the tiles
+window.drawn = () => { const r = cesiumViewer.scene.globe._surface._levelZeroTiles; return !!(r && r.length && r.every(t => t.renderable)); };
+window.logs = []; const w = console.warn; console.warn = (...a) => { logs.push(a.join(' ')); w(...a); };
+</script>
+${kind.endsWith('-nowd') ? '' : '<script src="/client/src/modules/globe-watchdog.js"></script>'}</body></html>`;
 const srv = http.createServer((q, r) => { const p = decodeURIComponent(q.url.split('?')[0]);
   const m = p.match(/^\/page(\d+)\.html$/);
   if (m) { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(PAGE(+m[1])); }
+  const m2 = p.match(/^\/layer-([a-z-]+)\.html$/);
+  if (m2) { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(PAGE2(m2[1])); }
   const f = p.startsWith('/cesium/') ? path.join(CES, p.slice(8)) : path.join(ROOT, p);
   fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : f.endsWith('.json') ? 'application/json' : 'application/octet-stream' }); r.end(b); }); }).listen(PORT);
 let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL', l, i === undefined ? '' : JSON.stringify(i)); } };
@@ -71,6 +97,23 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   // The report on demand.
   const line = await pg.evaluate(() => flexGlobeReport());
   ok('flexGlobeReport(): one [globe] line with tiles, camera, layers', /^\[globe\] root tiles: drawn/.test(line) && /camera \d+ m/.test(line) && /layers: none/.test(line) && /online yes/.test(line), line);
+
+  // A map layer that never answers, with the fast layer's picture in before the terrain mesh.
+  await pg.goto('http://localhost:' + PORT + '/layer-shown-nowd.html'); await pg.waitForFunction(() => window.cesiumViewer);
+  await pg.waitForTimeout(3000);
+  ok('without the watchdog this globe never shows (the test proves something)', !(await pg.evaluate(() => drawn())));
+  for (const kind of ['shown', 'hidden']) {
+    await pg.goto('http://localhost:' + PORT + '/layer-' + kind + '.html'); await pg.waitForFunction(() => window.cesiumViewer);
+    await pg.waitForFunction(() => drawn(), null, { timeout: 15000 }).catch(() => {});
+    s = await pg.evaluate(() => ({ drawn: drawn(), logs, show: hung.show }));
+    ok('a ' + kind + ' layer that never answers: the globe shows', s.drawn, s);
+    if (kind === 'shown') ok('…it is said, and the layer stays shown', s.logs.some(l => /waiting on "Silent map" - showing the globe without it/.test(l)) && (await pg.waitForTimeout(400), await pg.evaluate(() => hung.show)), s);
+    else {
+      ok('…it is said, and the layer stays hidden', s.logs.some(l => /the hidden layer "Silent map" never answered/.test(l)) && !s.show, s);
+      const a0 = await pg.evaluate(() => hungAsked); await pg.evaluate(() => { hung.show = true; }); await pg.waitForTimeout(600);
+      ok('…and shown later it asks its server again', (await pg.evaluate(() => hungAsked)) > a0 && (await pg.evaluate(() => drawn())));
+    }
+  }
 
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close();

@@ -10,50 +10,68 @@
 //    globe's tiles are asked for again, with growing waits (2 s, 4 s, ... 60 s),
 //    and at once when the browser says it is back online.
 //
-// 2. A map layer stalls. Cesium draws a level-0 globe tile only once at least
-//    one shown imagery layer has its picture for that tile (or every layer has
-//    finished, even by failing). If the only shown layers are waiting on a tile
-//    server that never answers, there is no globe. Turning such a layer off and
-//    on fixes it, because Cesium never hides already-drawn level-0 tiles when a
-//    layer is shown again; this does the same automatically (the layers stay
-//    shown and fill in whenever their server answers).
+// 2. A map layer stalls. Cesium makes a level-0 tile drawable in the frame a
+//    layer's picture for it finishes loading (if the terrain mesh is in by
+//    then), or once every layer has finished, even by failing. At startup a
+//    picture from the browser's cache often arrives before the terrain mesh is
+//    built, so that chance is missed; the globe then waits for every other
+//    layer, and one layer whose tile server never answers keeps it away for
+//    good. That layer can even be a hidden one: its level-0 pictures stay
+//    attached to the tiles when the layer was added shown and hidden right
+//    away. Here a hidden layer in the way is detached from the tiles (it is
+//    attached again when it is shown), and a shown one is switched off and on,
+//    which is what fixes it by hand: Cesium never hides already-drawn level-0
+//    tiles when a layer is shown again, so the layer stays shown and fills in
+//    whenever its server answers. If the globe is still missing after that,
+//    all its tiles are built again.
 //
 // For anything else it writes one line starting with "[globe]" to the console:
 // what the root tiles, the terrain, the camera and the layers were doing.
 // window.flexGlobeReport() writes that line on demand.
 //
 // Uses Cesium internals (globe._surface._levelZeroTiles, tile and imagery
-// states, QuadtreePrimitive.invalidateAllTiles), checked against Cesium 1.122;
+// states, QuadtreePrimitive.invalidateAllTiles, the tile provider's
+// _onLayerRemoved), checked against Cesium 1.122 and 1.130;
 // on any surprise it does nothing.
 (function () {
   'use strict';
   const CHECK_MS = 1000;       // how often to look
   const STUCK_MS = 6000;       // how long a tile may wait before a layer is nudged
-  const MAX_NUDGES = 5;        // layer nudges per page load
+  const MAX_NUDGES = 8;        // layer nudges per page load
   const RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 60000, MAX_RETRIES = 30;   // terrain re-asks
 
   let stuckSince = 0, nudges = 0, told = false, lastFrame = -1;
   let retries = 0, nextRetryAt = 0, lastTerrainError = '', hookedProvider = null;
 
-  // Imagery states (Cesium ImageryState): READY 3, FAILED 4, INVALID 5.
-  const settled = im => !im || im.state === 3 || im.state === 4 || im.state === 5;
+  // Imagery states (Cesium ImageryState): UNLOADED 0, TRANSITIONING 1, RECEIVED 2, TEXTURE_LOADED 3, READY 4,
+  // FAILED 5, INVALID 6, PLACEHOLDER 7. (Until Dec 2026 this took 3, 4, 5 for the settled ones.)
+  const settled = im => !im || im.state === 4 || im.state === 5 || im.state === 6;
   // QuadtreeTileLoadState.FAILED 3; TerrainState.FAILED 0.
   const rootFailed = t => !!t && !t.renderable && (t.state === 3 || (t.data && t.data.terrainState === 0));
 
   function retryWait(n) { return Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * Math.pow(2, n)); }
 
-  function stalledLayers(tiles) {
+  // The layers whose picture for one of these tiles has not settled: shown ones, or hidden ones.
+  function stalledLayers(tiles, hidden) {
     const out = new Set();
     for (const tile of tiles) {
       const imagery = (tile.data && tile.data.imagery) || [];
       for (const ti of imagery) {
-        if (ti.readyImagery) continue;                 // already has a picture here
-        const im = ti.loadingImagery;
+        const im = ti.loadingImagery;                  // (a picture already there does not count for Cesium while this one loads)
         if (!im || settled(im)) continue;
-        if (im.imageryLayer && im.imageryLayer.show) out.add(im.imageryLayer);
+        if (im.imageryLayer && !!im.imageryLayer.show === !hidden) out.add(im.imageryLayer);
       }
     }
     return [...out];
+  }
+  const layerNames = layers => layers.map(l => '"' + (l.name || 'a layer') + '"').join(', ');
+
+  // Take hidden layers' pictures off the loaded tiles, as Cesium does when a layer is hidden.
+  function detachHidden(v, layers) {
+    const tp = v.scene.globe._surface && v.scene.globe._surface.tileProvider;
+    if (!tp || typeof tp._onLayerRemoved !== 'function') return false;
+    for (const l of layers) { if (!l.show) tp._onLayerRemoved(l, v.imageryLayers.indexOf(l)); }
+    return true;
   }
 
   // Keep the last terrain error (Cesium's own message), for the [globe] line.
@@ -141,18 +159,33 @@
     if (rootsOk && notDrawn.length < roots.length) { stuckSince = 0; return; }
     if (!stuckSince) { stuckSince = now; return; }
     if (now - stuckSince < STUCK_MS || nudges >= MAX_NUDGES) return;
-    // 2. Terrain is in (it has a mesh) but a shown layer has no picture yet.
-    let layers = stalledLayers(notDrawn.filter(t => t.data && t.data.vertexArray));
+    const stuckSince0 = stuckSince;
+    // 2. Terrain is in (it has a mesh) but a layer's picture is still loading.
+    const withMesh = notDrawn.filter(t => t.data && t.data.vertexArray);
+    nudges++; stuckSince = now;
+    // a. A hidden layer in the way: off the tiles with it.
+    const hiddenOnes = stalledLayers(withMesh, true);
+    if (hiddenOnes.length && detachHidden(v, hiddenOnes)) {
+      console.warn('[globe] no globe yet: the hidden layer' + (hiddenOnes.length > 1 ? 's ' : ' ') + layerNames(hiddenOnes) +
+        ' never answered and held it back - set aside until shown');
+      return;
+    }
+    // b. A shown layer: off and on (it stays shown and fills in when its server answers).
+    let layers = stalledLayers(withMesh, false);
     if (!layers.length) {
-      // Something else: say what, once, for the bug report; then the by-hand
-      // fix (a shown layer off and on), which has always brought it back.
-      if (!told) { told = true; console.warn(report(v) + ' (no globe after ' + Math.round((now - stuckSince) / 1000) + ' s)'); }
+      // Something else: say what, once, for the bug report. Then the by-hand fix (a shown layer off and
+      // on), and from the third time on every globe tile is built again.
+      if (!told) { told = true; console.warn(report(v) + ' (no globe after ' + Math.round((now - stuckSince0) / 1000) + ' s)'); }
+      if (nudges >= 3 && withMesh.length) {
+        console.warn('[globe] still no globe - building its tiles again');
+        v.scene.globe._surface.invalidateAllTiles();
+        return;
+      }
       layers = [];
       for (let i = 0; i < v.imageryLayers.length; i++) { const l = v.imageryLayers.get(i); if (l.show) layers.push(l); }
       if (!layers.length) return;
     }
-    nudges++; stuckSince = now;
-    console.warn('[globe] no globe yet: waiting on ' + layers.map(l => '"' + (l.name || 'a layer') + '"').join(', ') +
+    console.warn('[globe] no globe yet: waiting on ' + layerNames(layers) +
       ' - showing the globe without ' + (layers.length > 1 ? 'them' : 'it') + ' until ' + (layers.length > 1 ? 'they load' : 'it loads'));
     // Cesium notices show changes once per frame, so the off and the on must
     // land in different frames.

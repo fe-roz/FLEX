@@ -217,9 +217,12 @@ function updateLayerList() {
 async function addLayerOption(name, imageryProviderPromise, alpha, show) {
   try {
     const imageryProvider = await Promise.resolve(imageryProviderPromise);
-    const layer = imageryLayers.addImageryProvider(imageryProvider);
-    layer.alpha = Cesium.defaultValue(alpha, 1.0);
-    layer.show  = Cesium.defaultValue(show,  true);
+    // Made with its show state, not added shown and hidden afterwards: a layer added shown asks its server
+    // for tiles at once and ties them to the globe's tiles, even if it is hidden a line later. A hidden layer
+    // whose server never answers then kept the whole globe from showing at startup (globe-watchdog.js), and
+    // hidden layers' servers were asked for tiles nobody had asked to see.
+    const layer = new Cesium.ImageryLayer(imageryProvider, { show: Cesium.defaultValue(show, true), alpha: Cesium.defaultValue(alpha, 1.0) });
+    imageryLayers.add(layer);
     layer.name  = name;
     Cesium.knockout.track(layer, ["alpha", "show", "name"]);
     updateLayerList();
