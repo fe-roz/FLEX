@@ -23,7 +23,7 @@
   const STATUS = [
     { v: '', label: 'Not looked at', tip: 'Nobody has read this page into shots yet' },
     { v: 'digitized', label: 'Digitized', tip: 'Its shots are in a survey file (typed by a person, or read by the AI pass)' },
-    { v: 'confirmed', label: 'Confirmed', tip: 'A person checked this page against the shots. Only a person sets this.' },
+    { v: 'confirmed', label: 'Confirmed', tip: 'You looked at this page and its shots and they agree. Only a person sets this; who checked it and when is kept (“Checked by”).' },
     { v: 'noshots', label: 'No shots', tip: 'A sketch or page with no shots on it: nothing to digitize' },
   ];
   const statusLabel = v => (STATUS.find(s => s.v === (v || '')) || STATUS[0]).label;

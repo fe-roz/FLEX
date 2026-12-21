@@ -818,7 +818,16 @@
             // pass), 'confirmed' (a person checked it) or 'noshots' (a sketch with no shots, set by a person). Any
             // other value is ignored.
             if (e.fields.scan != null && SCAN_STATES.includes(String(e.fields.scan))) {
-              if (e.fields.scan) p.scan = String(e.fields.scan); else delete p.scan;
+              const st = String(e.fields.scan);
+              if (st) p.scan = st; else delete p.scan;
+              // Who set each step and when (scanBy.digitized: who read it into shots; scanBy.confirmed: who checked
+              // it, "checked by"; scanBy.noshots). Back to not looked at clears them; back to digitized clears the check.
+              if (!st || st === 'noshots') delete p.scanBy;
+              if (st) {
+                const by = p.scanBy || (p.scanBy = {});
+                if (st === 'digitized') delete by.confirmed;
+                by[st] = { who: e.who == null ? '' : String(e.who), t: e.t || '' };
+              }
             }
           }); break;
           case 'doc.pages': {
