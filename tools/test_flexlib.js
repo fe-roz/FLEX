@@ -1104,7 +1104,7 @@ const pid = 'proj1', cid = 'cave1', cid2 = 'cave2';
   const pq = D.docs.q.pages;
   ok('doc.page sets and clears a page\'s scan status, ignores other values', pq[0].scan === undefined && pq[1].scan === 'confirmed', pq);
   ok('a TopoDroid export kind counts apart', L.scanStatus([{ kind: 'topodroid-export', pages: [{ h: 'z' }] }]).topodroid === 1);
-  ok('scanStatus empty', JSON.stringify(L.scanStatus([])) === '{"scans":0,"digitized":0,"confirmed":0,"topodroid":0}' && L.scanStatus(null).scans === 0);
+  ok('scanStatus empty', JSON.stringify(L.scanStatus([])) === '{"scans":0,"digitized":0,"confirmed":0,"topodroid":0,"noshots":0}' && L.scanStatus(null).scans === 0);
 }
 
 console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');

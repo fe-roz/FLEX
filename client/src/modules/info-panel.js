@@ -767,6 +767,14 @@
     return el('div', 'inf-result ' + R.cls, R.message);
   }
 
+  // A survey's or station's "Compare with scan" (scan-compare.js): only when its survey has a tagged scan page.
+  function compareBtn(s) {
+    const SC = window._scanCompare, cv = s && s.cave;
+    if (!SC || !cv || (s.kind !== 'survey' && s.kind !== 'station') || !cv.survey || !SC.canCompare(cv.cid, cv.survey)) return null;
+    const b = btn('Compare with scan', () => { collapse(true); SC.open({ cid: cv.cid, code: cv.survey }); }, 'small inf-compare');
+    b.title = `Survey ${cv.survey}'s shots beside its scanned pages`;
+    return b;
+  }
   // ── Brief (in the details panel) ─────────────────────────────────────────
   function briefNode(s) {
     const b = el('div', 'inf-brief' + (s.brief === 'strip' ? ' strip' : ''));
@@ -789,6 +797,7 @@
     if (s.card) b.appendChild(s.card(false));
     const row = el('div', 'inf-acts');
     if (s.edit) row.appendChild(btn('Edit', () => { collapse(true); s.edit(); }, 'small inf-edit'));
+    const cmp = compareBtn(s); if (cmp) row.appendChild(cmp);
     if (paneOf(s)) row.appendChild(btn('Show in list', () => reveal(s, { open: true }), 'small inf-list'));
     row.appendChild(btn('⤢ More', () => { expand(); I.pinned = true; paintPin(); }, 'small'));
     row.appendChild(el('span', 'inf-hint', 'hover for more'));
@@ -908,6 +917,7 @@
     if (!s.docs.length && s.target && pj.pid) body.appendChild(el('div', 'inf-none', 'No survey notes, sketches, media or other documents for it yet.'));
     const r = el('div', 'inf-acts');
     if (s.ref && !s.refIsHost && s.ref.editable && s.ref.kind === 'point' && FE()) r.appendChild(btn('Move on the map', () => { collapse(true); FE().drag(s.ref); }, 'small inf-drag'));
+    const cmp = compareBtn(s); if (cmp) r.appendChild(cmp);
     if (paneOf(s)) r.appendChild(btn('Show in list', () => reveal(s, { open: true }), 'small inf-list'));
     if (s.target && pj.pid && s.canAdd) r.append(btn('📄 Add files', () => A.addPages({ tags: [s.target] }), 'small'), btn('📝 Note', () => A.editNote(s.target, null), 'small'));
     if (r.childNodes.length) body.appendChild(r);

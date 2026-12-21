@@ -61,7 +61,13 @@
       'doc.pagetag': () => `Tagged page ${pageNo(e)} of ${doc(e.doc)}: ${targetLabel(e.target)}`,
       'doc.pageuntag': () => `Untagged page ${pageNo(e)} of ${doc(e.doc)}: ${targetLabel(e.target)}`,
       'doc.set': () => `Edited ${doc(e.doc)} (${Object.keys(e.fields || {}).join(', ')})`,
-      'doc.page': () => `Page details in ${doc(e.doc)}`,
+      'doc.page': () => e.fields && e.fields.scan != null && Object.keys(e.fields).length === 1
+        ? `Page ${pageNo(e)} of ${doc(e.doc)}: ${{ '': 'not looked at', digitized: 'digitized', confirmed: 'confirmed against the shots', noshots: 'no shots' }[e.fields.scan] || e.fields.scan}`
+        : `Page details in ${doc(e.doc)}`,
+      'scanfix.set': () => e.removed ? 'Took back a correction from a scan' : e.field === 'declination'
+        ? `Survey ${e.survey} declination corrected to ${e.now}° (the file has ${e.was}°), kept in FLEX`
+        : `Survey ${e.survey}, shot ${e.from}–${e.to}: ${e.field} ${e.was === '' ? '–' : e.was} → ${e.now === '' ? '–' : e.now} from the scan, kept in FLEX`,
+      'scanpin.set': () => e.y == null ? 'Took away a shot mark on a scanned page' : 'Marked where a shot is written on a scanned page',
       'doc.del': () => `Deleted ${doc(e.doc)}`,
       'doc.restore': () => `Restored ${doc(e.doc)}`,
       'survey.add': () => `New field survey “${e.survey && e.survey.name}”`,
