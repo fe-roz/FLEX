@@ -65,7 +65,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     if (u.startsWith(`http://localhost:${PORT}/flex.js`)) { const res = await r.fetch(); let body = await res.text(); body = body.replace(/await Cesium\.createWorldTerrainAsync\(\)/g, 'new Cesium.EllipsoidTerrainProvider()'); return r.fulfill({ response: res, body }); }
     if (u.startsWith(`http://localhost:${PORT}`)) return r.continue();
     if (/bootstrap@4\.0\.0\/dist\/css/.test(u)) return r.fulfill({ path: path.join(KIT, 'node_modules/bootstrap/dist/css/bootstrap.min.css'), contentType: 'text/css' });
-    if (/bootstrap@4\.0\.0\/dist\/js/.test(u)) return r.fulfill({ path: path.join(KIT, 'node_modules/bootstrap/dist/js/bootstrap.min.js'), contentType: 'application/javascript' });
+    if (/bootstrap@4\.0\.0\/dist\/js/.test(u)) return r.fulfill({ contentType: 'application/javascript', body: '' });   // it needs the page's jQuery, which is not served here (integrity check): it only threw at load
     if (/bucket\.css/.test(u)) {              // Cesium's page template: it gives the map its size (without it the canvas is 0 px high)
       const f = path.join(KIT, 'tests/fixtures/bucket.css'), own = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
       return r.fulfill({ contentType: 'text/css', body: own.trim() || 'html{height:100%}body{height:100%;width:100%;margin:0;overflow:hidden;padding:0}.fullSize{display:block;position:absolute;top:0;left:0;border:none;width:100%;height:100%}' });
@@ -240,6 +240,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
       out.filterMs = Math.round(performance.now() - t - 200); out.listed = S.view.length;
       t = performance.now(); root.querySelector('[data-sort="lat"]').click(); out.sortMs = Math.round(performance.now() - t);
       root.querySelector('[data-act="all"]').click(); out.selected = S.sel.size;
+      if (!out.selected) return out;                     // nothing listed (an empty project): nothing to move
       const before = Object.keys(window._pj.P.groups).length;
       t = performance.now(); root.querySelector('[data-act="move"]').click(); await wait(150);
       const box = document.querySelector('.pj-modal'), sel = box.querySelector('select'); sel.value = '+'; sel.dispatchEvent(new Event('change'));
