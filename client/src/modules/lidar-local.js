@@ -429,17 +429,20 @@
 
     // Your own scans: point clouds you built yourself with Entwine, served from their folder (entwine-local.js; it was
     // "Link Entwine" under Point Clouds).
-    b.appendChild(h('Your own scans', 'Point clouds you built yourself (an Entwine output folder on this computer)'));
-    b.appendChild(el('div', 'll-note', 'Point clouds you built yourself with Entwine: link their folder once, then serve it and load them like any other cloud.'));
+    // Each of these two blocks is one box (#ll-own, #ll-lan-box): LiDAR › Sources (lidar-sources.js) shows it in its card.
+    const own = el('div'); own.id = 'll-own'; b.appendChild(own);
+    own.appendChild(h('Your own scans', 'Point clouds you built yourself (an Entwine output folder on this computer)'));
+    own.appendChild(el('div', 'll-note', 'Point clouds you built yourself with Entwine: link their folder once, then serve it and load them like any other cloud.'));
     const ob = el('button', 'll-btn ll-wide', 'Add my own scans…'); ob.type = 'button'; ob.id = 'entwine-btn';
     ob.addEventListener('click', () => { if (w._entwineBtn) w._entwineBtn(); });
-    b.appendChild(ob);
+    own.appendChild(ob);
     try { if (w._entwineRender) w._entwineRender(); } catch (_) {}
 
     // Point clouds a LiDAR server on the network serves (the old LAN server's catalog): its footprints on the map,
     // "Add Point Cloud" on one loads it (flex.js window._lanPointClouds → cesium-datasources.js). The address is kept
     // on this computer only (localStorage flex.lanServer; Tokens.js FLEX_BACKEND_URL wins).
-    b.appendChild(h('Point clouds on a LAN server', 'A LiDAR server on your network that lists the point clouds it serves'));
+    const lan = el('div'); lan.id = 'll-lan-box'; b.appendChild(lan);
+    lan.appendChild(h('Point clouds on a LAN server', 'A LiDAR server on your network that lists the point clouds it serves'));
     const lr = el('div', 'll-row'); const li = el('input', 'll-in'); li.id = 'll-lan'; li.type = 'text'; li.maxLength = 200; li.placeholder = 'http://<address>:8083'; li.setAttribute('aria-label', 'Address of the LAN server');
     try { li.value = localStorage.getItem('flex.lanServer') || ''; } catch (_) {}
     const lm = el('div', 'll-msg'); lm.id = 'll-lan-msg';
@@ -454,7 +457,7 @@
       const r = await w._lanPointClouds.load(); lb.disabled = false;
       lsay(r && r.ok ? (r.count ? `${r.count} point cloud${r.count === 1 ? '' : 's'} on the map (cyan): pick one and press Add Point Cloud.` : 'The server lists no point clouds.') : 'No answer from ' + w._lanPointClouds.base() + '. Is it on, and is the address right?', !(r && r.ok));
     });
-    lr.append(li, lb); b.append(lr, lm);
+    lr.append(li, lb); lan.append(lr, lm);
     paintList(); paintFind(); paintServer();
   }
   function opened() {
@@ -476,37 +479,37 @@
 
   const css = doc.createElement('style');
   css.textContent = `
-  #lidarlocal-host .ll-note, #lidarlocal-host .ll-dim { font-size: 10.5px; color: rgba(255,255,255,.55); margin: 2px 0 4px; }
-  #lidarlocal-host .ll-h { font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,255,255,.5); margin: 10px 0 3px; }
-  #lidarlocal-host .ll-status { font-size: 10.5px; color: rgba(255,255,255,.7); line-height: 1.5; } #lidarlocal-host .ll-status .ico { vertical-align: -2px; }
-  #lidarlocal-host .ll-dir { word-break: break-all; } #lidarlocal-host .ll-status .ok { color: #7bd88f; } #lidarlocal-host .ll-status .bad { color: #ffb86b; }
-  #lidarlocal-host .ll-link { background: none; border: 0; padding: 0; color: #8ab4f8; font-size: 10.5px; cursor: pointer; text-decoration: underline; }
-  #lidarlocal-host .ll-set { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 11px; margin: 4px 0; } #lidarlocal-host .ll-set[hidden] { display: none; }
-  #lidarlocal-host .ll-set input { width: 62px; background: #222; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 2px 4px; font-size: 11px; }
-  #lidarlocal-host .ll-row { display: flex; gap: 5px; align-items: center; margin: 4px 0; } #lidarlocal-host .ll-l { font-size: 11px; color: rgba(255,255,255,.7); }
-  #lidarlocal-host .ll-in { background: #222; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 3px 5px; font-size: 11px; min-width: 0; flex: 1; }
-  #lidarlocal-host .ll-btn { background: #222; color: #eee; border: 1px solid #555; border-radius: 3px; padding: 3px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-  #lidarlocal-host .ll-btn:hover:not(:disabled) { border-color: #999; } #lidarlocal-host .ll-btn:disabled { opacity: .45; cursor: default; }
-  #lidarlocal-host .ll-btn.pri { border-color: #7bd88f; color: #a8e6b4; } #lidarlocal-host .ll-btn.danger { margin-left: auto; color: #ffb0a4; }
-  #lidarlocal-host .ll-wide { width: 100%; margin-top: 6px; }
-  #lidarlocal-host .ll-none { font-size: 10.5px; color: rgba(255,255,255,.4); }
-  #lidarlocal-host .ll-card { border: 1px solid rgba(255,255,255,.15); border-radius: 4px; padding: 5px 7px; margin: 4px 0; font-size: 11px; }
-  #lidarlocal-host .ll-c1 { display: flex; gap: 6px; align-items: center; } #lidarlocal-host .ll-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #lidarlocal-host .ll-c2 { color: rgba(255,255,255,.6); font-size: 10.5px; margin-top: 1px; }
-  #lidarlocal-host .ll-chip, #lidarlocal-host .ll-tag { font-size: 9.5px; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 0 6px; color: rgba(255,255,255,.75); white-space: nowrap; }
-  #lidarlocal-host .ll-chip.ok { border-color: #7bd88f; color: #7bd88f; } #lidarlocal-host .ll-chip.bad { border-color: #ff9a8a; color: #ff9a8a; }
-  #lidarlocal-host .ll-chip.warn, #lidarlocal-host .ll-tag.warn { border-color: #ffb86b; color: #ffb86b; } #lidarlocal-host .ll-chip.run { border-color: #8ab4f8; color: #8ab4f8; }
-  #lidarlocal-host .ll-bar { height: 4px; background: rgba(255,255,255,.12); border-radius: 2px; margin: 5px 0 2px; overflow: hidden; } #lidarlocal-host .ll-bar > div { height: 100%; background: #7bd88f; transition: width .3s; }
-  #lidarlocal-host .ll-bar.wait > div { background: repeating-linear-gradient(90deg, rgba(123,216,143,.25) 0 8px, rgba(123,216,143,.6) 8px 16px); }
-  #lidarlocal-host .ll-step { font-size: 10.5px; color: rgba(255,255,255,.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #lidarlocal-host .ll-err, #lidarlocal-host .ll-warn { font-size: 10.5px; color: #ff9a8a; margin: 3px 0; } #lidarlocal-host .ll-warn { color: #ffb86b; }
-  #lidarlocal-host .ll-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-  #lidarlocal-host .ll-msg { font-size: 11px; color: rgba(255,255,255,.65); margin: 5px 0; min-height: 4px; } #lidarlocal-host .ll-msg.bad { color: #ff9a8a; }
-  #lidarlocal-host .ll-fixed { font-size: 11px; margin: 3px 0; }
-  #lidarlocal-host .ll-gh, #lidarlocal-host .ll-g { display: grid; grid-template-columns: 16px minmax(0, 1fr) 34px 44px 38px 62px; gap: 5px; align-items: center; font-size: 10.5px; padding: 2px 0; margin: 0; }
-  #lidarlocal-host .ll-gh { color: rgba(255,255,255,.45); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; } #lidarlocal-host .ll-g { cursor: pointer; border-top: 1px solid rgba(255,255,255,.08); }
-  #lidarlocal-host .ll-gn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #lidarlocal-host .ll-g span:nth-child(n+3), #lidarlocal-host .ll-gh span:nth-child(n+3) { text-align: right; }
-  #lidarlocal-host .ll-total { font-size: 11px; margin: 6px 0 2px; } #lidarlocal-host .ll-ck { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 4px 0 0; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-note, :is(#lidarlocal-host, #lidar-sources) .ll-dim { font-size: 10.5px; color: rgba(255,255,255,.55); margin: 2px 0 4px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-h { font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,255,255,.5); margin: 10px 0 3px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-status { font-size: 10.5px; color: rgba(255,255,255,.7); line-height: 1.5; } :is(#lidarlocal-host, #lidar-sources) .ll-status .ico { vertical-align: -2px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-dir { word-break: break-all; } :is(#lidarlocal-host, #lidar-sources) .ll-status .ok { color: #7bd88f; } :is(#lidarlocal-host, #lidar-sources) .ll-status .bad { color: #ffb86b; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-link { background: none; border: 0; padding: 0; color: #8ab4f8; font-size: 10.5px; cursor: pointer; text-decoration: underline; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-set { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 11px; margin: 4px 0; } :is(#lidarlocal-host, #lidar-sources) .ll-set[hidden] { display: none; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-set input { width: 62px; background: #222; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 2px 4px; font-size: 11px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-row { display: flex; gap: 5px; align-items: center; margin: 4px 0; } :is(#lidarlocal-host, #lidar-sources) .ll-l { font-size: 11px; color: rgba(255,255,255,.7); }
+  :is(#lidarlocal-host, #lidar-sources) .ll-in { background: #222; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 3px 5px; font-size: 11px; min-width: 0; flex: 1; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-btn { background: #222; color: #eee; border: 1px solid #555; border-radius: 3px; padding: 3px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-btn:hover:not(:disabled) { border-color: #999; } :is(#lidarlocal-host, #lidar-sources) .ll-btn:disabled { opacity: .45; cursor: default; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-btn.pri { border-color: #7bd88f; color: #a8e6b4; } :is(#lidarlocal-host, #lidar-sources) .ll-btn.danger { margin-left: auto; color: #ffb0a4; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-wide { width: 100%; margin-top: 6px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-none { font-size: 10.5px; color: rgba(255,255,255,.4); }
+  :is(#lidarlocal-host, #lidar-sources) .ll-card { border: 1px solid rgba(255,255,255,.15); border-radius: 4px; padding: 5px 7px; margin: 4px 0; font-size: 11px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-c1 { display: flex; gap: 6px; align-items: center; } :is(#lidarlocal-host, #lidar-sources) .ll-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-c2 { color: rgba(255,255,255,.6); font-size: 10.5px; margin-top: 1px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-chip, :is(#lidarlocal-host, #lidar-sources) .ll-tag { font-size: 9.5px; border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 0 6px; color: rgba(255,255,255,.75); white-space: nowrap; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-chip.ok { border-color: #7bd88f; color: #7bd88f; } :is(#lidarlocal-host, #lidar-sources) .ll-chip.bad { border-color: #ff9a8a; color: #ff9a8a; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-chip.warn, :is(#lidarlocal-host, #lidar-sources) .ll-tag.warn { border-color: #ffb86b; color: #ffb86b; } :is(#lidarlocal-host, #lidar-sources) .ll-chip.run { border-color: #8ab4f8; color: #8ab4f8; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-bar { height: 4px; background: rgba(255,255,255,.12); border-radius: 2px; margin: 5px 0 2px; overflow: hidden; } :is(#lidarlocal-host, #lidar-sources) .ll-bar > div { height: 100%; background: #7bd88f; transition: width .3s; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-bar.wait > div { background: repeating-linear-gradient(90deg, rgba(123,216,143,.25) 0 8px, rgba(123,216,143,.6) 8px 16px); }
+  :is(#lidarlocal-host, #lidar-sources) .ll-step { font-size: 10.5px; color: rgba(255,255,255,.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-err, :is(#lidarlocal-host, #lidar-sources) .ll-warn { font-size: 10.5px; color: #ff9a8a; margin: 3px 0; } :is(#lidarlocal-host, #lidar-sources) .ll-warn { color: #ffb86b; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-msg { font-size: 11px; color: rgba(255,255,255,.65); margin: 5px 0; min-height: 4px; } :is(#lidarlocal-host, #lidar-sources) .ll-msg.bad { color: #ff9a8a; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-fixed { font-size: 11px; margin: 3px 0; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-gh, :is(#lidarlocal-host, #lidar-sources) .ll-g { display: grid; grid-template-columns: 16px minmax(0, 1fr) 34px 44px 38px 62px; gap: 5px; align-items: center; font-size: 10.5px; padding: 2px 0; margin: 0; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-gh { color: rgba(255,255,255,.45); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; } :is(#lidarlocal-host, #lidar-sources) .ll-g { cursor: pointer; border-top: 1px solid rgba(255,255,255,.08); }
+  :is(#lidarlocal-host, #lidar-sources) .ll-gn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :is(#lidarlocal-host, #lidar-sources) .ll-g span:nth-child(n+3), :is(#lidarlocal-host, #lidar-sources) .ll-gh span:nth-child(n+3) { text-align: right; }
+  :is(#lidarlocal-host, #lidar-sources) .ll-total { font-size: 11px; margin: 6px 0 2px; } :is(#lidarlocal-host, #lidar-sources) .ll-ck { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 4px 0 0; }
   .ll-log { max-height: 60vh; overflow: auto; font-size: 10.5px; white-space: pre-wrap; word-break: break-all; margin: 0; }`;
   doc.head.appendChild(css);
 

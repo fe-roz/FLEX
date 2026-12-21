@@ -18,6 +18,8 @@ code.
 
 `viewer_build/libs/flexlib.js` is FLEX's own code.
 
+`viewer_build/libs/igrf.js` holds the coefficients of the **International Geomagnetic Reference Field, 14th generation** (IAGA, freely available for any use; https://doi.org/10.5281/zenodo.14012302), converted by `tools/make_igrf_js.py` from `IGRF14.shc` as shipped in the ppigrf package (MIT). The code around them is FLEX's own.
+
 ## Vendored in `PotreeCopied/` (a copy of Potree)
 
 | Library | Version | Licence | Source | Files |

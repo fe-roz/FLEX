@@ -453,8 +453,11 @@ function handleDeclinationLocal(req, res) {
             jsonResponse(res, { error: 'Missing or invalid lat/lon' }, 400);
             return;
         }
-        const decl = wmmDeclination(lat, lon, 0, year);
-        jsonResponse(res, { declination: parseFloat(decl.toFixed(4)), year, source: 'WMM2025 (local)' });
+        // WMM2025 covers 2025-2030; earlier (and later) dates use IGRF-14 (1900-2030), the same file FLEX Field has.
+        const igrf = require('./viewer_build/libs/igrf.js');
+        const useIgrf = (year < 2025 || year > 2030) && year >= igrf.FIRST && year <= igrf.LAST;
+        const decl = useIgrf ? igrf.declination(lat, lon, 0, year) : wmmDeclination(lat, lon, 0, year);
+        jsonResponse(res, { declination: parseFloat(decl.toFixed(4)), year, source: useIgrf ? 'IGRF-14 (local)' : 'WMM2025 (local)' });
     } catch (e) {
         jsonResponse(res, { error: 'WMM computation failed: ' + e.message }, 500);
     }
