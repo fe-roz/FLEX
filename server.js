@@ -708,6 +708,7 @@ function handleExportTerrain(req, res) {
             terrain_patches   = null,        // ['<sha>.bin', ...]: the project's terrain patches, laid over the map terrain
             satellite_layer   = null,        // a map layer as the satellite texture (satellite_source 'layer'): see exportLayerArgs
             hillshade_layer   = null,        // a map layer as the hillshade texture (hillshade_mode 'layer')
+            extra_maps        = null,        // more of the project's map layers for the phone, at most 4: [{kind, url | blob+bounds, name, maxZoom}]
             docs_project      = null,        // project id: carry its documents (export_docs.js), with docs_caves = the exported caves' ids
             docs_caves        = null,
             features          = null,        // { folders, items }: the open project's surface items inside the area (export-ui.js); checked again by the exporter
@@ -802,6 +803,7 @@ function handleExportTerrain(req, res) {
         args.push(...(satArgs || ['--satellite-source', satellite_source === 'esri' ? 'esri' : 'bing']));
         const hsLayer = hsMode === 'layer' ? terrainGen.exportLayerArgs('hillshade', hillshade_layer, settings.server.port) : null;
         args.push(...(hsMode === 'layer' ? (hsLayer || ['--hillshade', demGrid ? 'dem' : 'lidar']) : ['--hillshade', (hsMode === 'url' && !hillshade_url) ? 'lidar' : hsMode]));
+        if (Array.isArray(extra_maps)) for (const L of extra_maps.slice(0, 4)) { const x = terrainGen.exportLayerArgs('extra', L, settings.server.port); if (x) args.push('--extra-map', JSON.stringify(x)); }
         if (demGrid) for (const f of terrainGen.exportPatchFiles(terrain_patches)) args.push('--terrain-patch', f);
         if (hsMode === 'url' && hillshade_url) args.push('--hillshade-url', hillshade_url);
         if (mapName) args.push('--name', mapName);

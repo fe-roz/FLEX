@@ -126,6 +126,14 @@ function decode(png) {          // grey + alpha 8-bit, filter 0 only (what this 
   const a3 = gen.exportLayerArgs('hillshade', { kind: 'tiles', url: '/api/terrain/tiles/p1/F/{z}/{x}/{y}.png?dem=a.bin' }, 8081);
   ok('export: a link on this server is fetched from here', a3 && a3[3].startsWith('http://127.0.0.1:8081/api/terrain/tiles/') && a3[0] === '--hillshade' && a3[1] === 'url', a3);
   ok('export: a link without {z}{x}{y} (WMS) → null', gen.exportLayerArgs('satellite', { kind: 'tiles', url: 'https://x.invalid/wms?bbox={westProjected}' }, 8081) === null);
+  // more maps for the phone (--extra-map), and a map file's own deepest zoom
+  const x1 = gen.exportLayerArgs('extra', { kind: 'imagery', blob: png.h + '.png', bounds: [-100.57, 45.12, -100.55, 45.14], name: 'Old quad\n1950' }, 8081);
+  ok('export: a picture layer as one more map', x1 && x1.name === 'Old quad 1950' && x1.image === library.blobPath(png.h + '.png') && x1.bounds.length === 4 && !x1.url, x1);
+  const x2 = gen.exportLayerArgs('extra', { kind: 'tiles', url: '/api/mbtiles/t/mine/Quad/{z}/{x}/{y}', maxZoom: 14, name: 'Quad' }, 8081);
+  ok('export: a map file on this computer as one more map, with its deepest zoom', x2 && x2.url === 'http://127.0.0.1:8081/api/mbtiles/t/mine/Quad/{z}/{x}/{y}' && x2.max_zoom === 14 && x2.name === 'Quad', x2);
+  ok('export: one more map that can\'t be used → null', gen.exportLayerArgs('extra', { kind: 'tiles', url: 'file:///etc/{z}/{x}/{y}' }, 8081) === null && gen.exportLayerArgs('extra', { kind: 'features', url: 'https://x.invalid/' }, 8081) === null);
+  const a4 = gen.exportLayerArgs('satellite', { kind: 'tiles', url: '/api/mbtiles/t/mine/Quad/{z}/{x}/{y}', maxZoom: 14 }, 8081);
+  ok('export: the deepest zoom goes with a tile layer as aerial or hillshade', a4.join(' ').endsWith('--satellite-max-zoom 14') && gen.exportLayerArgs('hillshade', { kind: 'tiles', url: 'https://tiles.example.invalid/{z}/{x}/{y}.png', maxZoom: 15.5 }, 8081).indexOf('--hillshade-max-zoom') < 0, a4);
   ok('export: file: and other schemes → null', gen.exportLayerArgs('satellite', { kind: 'tiles', url: 'file:///etc/{z}/{x}/{y}' }, 8081) === null);
   server.close();
   console.log(`terrain tiles: ${pass} passed, ${fail} failed`);

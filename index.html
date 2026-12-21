@@ -1433,6 +1433,14 @@
                     Mines, claims, roads and the rest inside the area, as points and lines you can tap on the phone, offline. Ticked to start: the ones shown on the map now. Each one asks its provider for what lies in the area's box when you press Export.
                   </div>
                 </div>
+                <!-- Your own map layers as more maps on the phone (custom-layers.js fillExtraMaps; export_terrain.py --extra-map) -->
+                <div class="exp-row" id="export_maps_section" style="display:none;">
+                  <div style="margin:2px 0 3px;">More maps for the phone</div>
+                  <div id="export_maps_list"></div>
+                  <div style="font-size:10px; color:rgba(255,255,255,0.4);">
+                    Your own map layers, each baked in as one more map to switch to on the phone beside the aerial and the hillshade, offline. At most four; each adds about as much to the file as the aerial does.
+                  </div>
+                </div>
                 <!-- V2 - Ridgewalking (export_terrain.py --ridgewalk): off every time the page loads -->
                 <div class="exp-row" id="export_ridge_row">
                   <label style="display:block; margin:2px 0 3px;">

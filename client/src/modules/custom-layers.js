@@ -589,16 +589,37 @@
   // (a link that asks by box, as a WMS or an ArcGIS export does, is baked the same way: layer-links.js bakeable)
   const bakeable = u => (window._layerLinks ? window._layerLinks.bakeable(u) : /\{z\}/.test(u) && /\{x\}/.test(u) && /\{(y|-y|reverseY)\}/.test(u));
   const exportable = l => l.owner !== 'a' && (l.kind === 'imagery' && l.blob && l.bounds) || (l.kind === 'tiles' && l.url && bakeable(l.url));
+  const online = l => l.kind === 'tiles' && !String(l.url).startsWith('/');       // a link FLEX has to go online for (not this computer's own tiles)
+  const EXTRA_MAX = 4;
+  /** The export panel's "More maps for the phone": a tick box for each layer that can be baked in, none ticked to start, at most four. */
+  function fillExtraMaps(ls) {
+    const sec = document.getElementById('export_maps_section'), box = document.getElementById('export_maps_list');
+    if (!sec || !box) return;
+    const was = new Set(extraChosen());
+    box.textContent = '';
+    sec.style.display = ls.length ? '' : 'none';
+    const cap = () => { const n = extraChosen().length; box.querySelectorAll('input[data-map]').forEach(c => { c.disabled = !c.checked && n >= EXTRA_MAX; }); };
+    for (const l of ls) {
+      const lab = document.createElement('label'); lab.style.cssText = 'display:block; margin:1px 0;';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.map = keyOf(l); cb.checked = was.has(keyOf(l));
+      cb.addEventListener('change', cap);
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + (l.owner === 'p' ? '📁 ' : l.owner === 'c' ? '' : '👤 ') + (l.name || 'Layer') + (online(l) ? ' (link, needs internet)' : '')));
+      box.appendChild(lab);
+    }
+    cap();
+  }
+  const extraChosen = () => Array.from(document.querySelectorAll('#export_maps_list input[data-map]')).filter(c => c.checked).map(c => c.dataset.map);
   function fillExport(all) {
     const sat = document.getElementById('export_satellite_source'), hs = document.getElementById('export_hillshade_mode');
     if (!sat || !hs) return;
     const ls = all.filter(exportable), sig = ls.map(l => keyOf(l) + '|' + l.name).join(';');
     if (fillExport.sig === sig) return;
     fillExport.sig = sig;
+    fillExtraMaps(ls);
     for (const sel of [sat, hs]) {
       const cur = sel.value;
       [...sel.options].filter(o => o.value.startsWith('layer:')).forEach(o => o.remove());
-      for (const l of ls) { const o = document.createElement('option'); o.value = 'layer:' + keyOf(l); o.textContent = '🗺 ' + (l.owner === 'p' ? '📁 ' : l.owner === 'c' ? '' : '👤 ') + (l.name || 'Layer') + (l.kind === 'tiles' ? ' (link, needs internet)' : ''); sel.appendChild(o); }
+      for (const l of ls) { const o = document.createElement('option'); o.value = 'layer:' + keyOf(l); o.textContent = '🗺 ' + (l.owner === 'p' ? '📁 ' : l.owner === 'c' ? '' : '👤 ') + (l.name || 'Layer') + (online(l) ? ' (link, needs internet)' : ''); sel.appendChild(o); }
       if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
     }
     const note = document.getElementById('export_layers_note');
@@ -611,13 +632,17 @@
       const hit = all.filter(l => l.kind === 'terrain' && l.blob && l.bounds && viewOf(l.id).show && l.bounds[2] > o.w && l.bounds[0] < o.e && l.bounds[3] > o.s && l.bounds[1] < o.n);
       if (hit.length) body.terrain_patches = hit.map(l => l.blob);
     }
-    const desc = l => l.kind === 'imagery' ? { kind: 'imagery', blob: l.blob, bounds: l.bounds, name: l.name } : { kind: 'tiles', url: l.url, name: l.name };
+    const desc = l => l.kind === 'imagery' ? { kind: 'imagery', blob: l.blob, bounds: l.bounds, name: l.name } : Object.assign({ kind: 'tiles', url: l.url, name: l.name }, Number.isInteger(l.maxZoom) ? { maxZoom: l.maxZoom } : {});
     const sat = byKey.get(String(o.satelliteSource || '').replace(/^layer:/, ''));
     if (/^layer:/.test(o.satelliteSource || '') && sat && exportable(sat)) { body.satellite_source = 'layer'; body.satellite_layer = desc(sat); }
     else if (/^layer:/.test(o.satelliteSource || '')) body.satellite_source = 'bing';
     const hs = byKey.get(String(o.hillshadeMode || '').replace(/^layer:/, ''));
     if (/^layer:/.test(o.hillshadeMode || '') && hs && exportable(hs)) { body.hillshade_mode = 'layer'; body.hillshade_layer = desc(hs); }
     else if (/^layer:/.test(o.hillshadeMode || '')) body.hillshade_mode = o.mapTerrain ? 'dem' : 'lidar';
+    // more maps for the phone (the ticked ones; one that is already the aerial or the hillshade is not carried twice)
+    const used = new Set([body.satellite_source === 'layer' ? keyOf(sat) : null, body.hillshade_mode === 'layer' ? keyOf(hs) : null]);
+    const more = (o.extraMaps || extraChosen()).map(k => byKey.get(k)).filter(l => l && exportable(l) && !used.has(keyOf(l))).slice(0, EXTRA_MAX);
+    if (more.length) body.extra_maps = more.map(desc);
     return body;
   }
   async function removeById(id) {
@@ -647,5 +672,5 @@
   const gen = { toggle: on => window._terrainPanel && window._terrainPanel.generate(on), isOpen: () => !!(window._terrainPanel && window._terrainPanel.generateOpen()), busy: () => !!(window._terrainPanel && window._terrainPanel.busy()) };
   // What the Terrain panel needs of the data side (an object, not a function: the hooks list is unchanged).
   const api = { viewOf, setView, flyTo, record, store, keepCopy, projectName: () => (window._pjWs && window._pjWs.projName && window._pjWs.projName()) || (PJ().P && PJ().P.name) || 'the project' };
-  window._customLayers = { exportExtras, fillExport, keyOf, gen, api, sync, render, pickFile, addFile, addKmz, addPdf, addMbtiles, askTiles, askService, readService, addService, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
+  window._customLayers = { exportExtras, fillExport, fillExtraMaps, extraChosen, keyOf, gen, api, sync, render, pickFile, addFile, addKmz, addPdf, addMbtiles, askTiles, askService, readService, addService, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
 })();

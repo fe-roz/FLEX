@@ -81,5 +81,15 @@ let threw = null; try { r = A.facts({}); A.facts(null); A.facts({ meta: { about:
 ok('no data, or junk: no error', !threw && get(r, 'Map') === 'No name', threw && threw.stack);
 ok('helpers', A.areaText(0.005) === '5000 m²' && A.areaText(12.34) === '12.3 km²' && A.sizeText(12500, 300) === '12.5 km × 300 m' && A.when('nonsense') === '');
 
+// more maps of the project's own (an export made with "More maps for the phone")
+{
+  const m2 = { name: 'Made-up map', satellite: 'bing', about: { v: 1, layers: { aerial: 'bing', extra: ['Old quad 1950', 'Geology'] } } };
+  let rr = A.facts({ meta: m2, caves: { surveys: [] }, has: {} });
+  ok('more maps: named from the export when the viewer does not say', get(rr, 'More maps') === 'Old quad 1950, Geology', get(rr, 'More maps'));
+  rr = A.facts({ meta: m2, caves: { surveys: [] }, has: { sat: true, extra: ['Geology'] } });
+  ok('more maps: the ones that loaded, when the viewer says', get(rr, 'Another map') === 'Geology' && get(rr, 'More maps') === undefined, rr.filter(x => /map/i.test(x.k || '')));
+  rr = A.facts({ meta: m2, caves: { surveys: [] }, has: { sat: true, extra: [] } });
+  ok('more maps: none loaded, no row', get(rr, 'Another map') === undefined && get(rr, 'More maps') === undefined);
+}
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
