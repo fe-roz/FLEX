@@ -39,8 +39,9 @@ function prov(hung) { const p = new Cesium.UrlTemplateImageryProvider({ url: '/t
 window.cesiumViewer = new Cesium.Viewer('c', { terrainProvider: tp, baseLayer: false, animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false,
   sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false });
 const L = cesiumViewer.imageryLayers;
-const fast = L.addImageryProvider(prov(false)); fast.name = 'Fast map';
+if ('${kind}' !== 'only') { const fast = L.addImageryProvider(prov(false)); fast.name = 'Fast map'; }
 const hung = L.addImageryProvider(prov(true)); hung.name = 'Silent map'; window.hung = hung;
+if ('${kind}' === 'gone') setTimeout(() => { L._layers.splice(L._layers.indexOf(hung), 1); }, 150);   // out of the list with its pictures left on the tiles
 if ('${kind}' === 'hidden') setTimeout(() => { hung._show = false; hung.show = false; }, 150);   // hidden without Cesium taking its pictures off the tiles
 window.drawn = () => { const r = cesiumViewer.scene.globe._surface._levelZeroTiles; return !!(r && r.length && r.every(t => t.renderable)); };
 window.logs = []; const w = console.warn; console.warn = (...a) => { logs.push(a.join(' ')); w(...a); };
@@ -114,6 +115,17 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
       ok('…and shown later it asks its server again', (await pg.evaluate(() => hungAsked)) > a0 && (await pg.evaluate(() => drawn())));
     }
   }
+
+  // The only shown layer never answers; and a layer out of the list whose pictures stayed on the tiles.
+  await pg.goto('http://localhost:' + PORT + '/layer-only.html'); await pg.waitForFunction(() => window.cesiumViewer);
+  await pg.waitForFunction(() => drawn(), null, { timeout: 15000 }).catch(() => {});
+  await pg.waitForTimeout(400);
+  s = await pg.evaluate(() => ({ drawn: drawn(), logs, show: hung.show }));
+  ok('the only shown layer never answers: the globe shows (plain), the layer stays shown', s.drawn && s.show && s.logs.some(l => /waiting on "Silent map"/.test(l)), s);
+  await pg.goto('http://localhost:' + PORT + '/layer-gone.html'); await pg.waitForFunction(() => window.cesiumViewer);
+  await pg.waitForFunction(() => drawn(), null, { timeout: 15000 }).catch(() => {});
+  s = await pg.evaluate(() => ({ drawn: drawn(), logs, n: cesiumViewer.imageryLayers.length }));
+  ok('a layer no longer in the list held the tiles: cleared, the globe shows', s.drawn && s.n === 1 && s.logs.some(l => /1 layer no longer in the list still held it back - cleared/.test(l)), s);
 
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close();

@@ -18,8 +18,10 @@
 //    layer, and one layer whose tile server never answers keeps it away for
 //    good. That layer can even be a hidden one: its level-0 pictures stay
 //    attached to the tiles when the layer was added shown and hidden right
-//    away. Here a hidden layer in the way is detached from the tiles (it is
-//    attached again when it is shown), and a shown one is switched off and on,
+//    away. Or one that is not in the layer list any more: the viewer's own
+//    first layer, removed at startup, left its pictures on the tiles. Here a
+//    hidden or removed layer in the way is detached from the tiles (a hidden
+//    one is attached again when it is shown), and a shown one is switched off and on,
 //    which is what fixes it by hand: Cesium never hides already-drawn level-0
 //    tiles when a layer is shown again, so the layer stays shown and fills in
 //    whenever its server answers. If the globe is still missing after that,
@@ -51,26 +53,31 @@
 
   function retryWait(n) { return Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * Math.pow(2, n)); }
 
-  // The layers whose picture for one of these tiles has not settled: shown ones, or hidden ones.
-  function stalledLayers(tiles, hidden) {
+  // The layers whose picture for one of these tiles has not settled. kind 'shown': in the layer list and shown.
+  // kind 'loose': hidden, or not in the list at all (removed from it with its pictures left on the tiles, as
+  // happened to the viewer's own first layer) - nothing will ever finish or remove those pictures.
+  function stalledLayers(v, tiles, kind) {
     const out = new Set();
     for (const tile of tiles) {
       const imagery = (tile.data && tile.data.imagery) || [];
       for (const ti of imagery) {
         const im = ti.loadingImagery;                  // (a picture already there does not count for Cesium while this one loads)
         if (!im || settled(im)) continue;
-        if (im.imageryLayer && !!im.imageryLayer.show === !hidden) out.add(im.imageryLayer);
+        const l = im.imageryLayer;
+        if (!l) continue;
+        const shown = !!l.show && v.imageryLayers.indexOf(l) >= 0;
+        if (shown === (kind === 'shown')) out.add(l);
       }
     }
     return [...out];
   }
   const layerNames = layers => layers.map(l => '"' + (l.name || 'a layer') + '"').join(', ');
 
-  // Take hidden layers' pictures off the loaded tiles, as Cesium does when a layer is hidden.
-  function detachHidden(v, layers) {
+  // Take layers' pictures off the loaded tiles, as Cesium does when a layer is hidden or removed.
+  function detach(v, layers) {
     const tp = v.scene.globe._surface && v.scene.globe._surface.tileProvider;
     if (!tp || typeof tp._onLayerRemoved !== 'function') return false;
-    for (const l of layers) { if (!l.show) tp._onLayerRemoved(l, v.imageryLayers.indexOf(l)); }
+    for (const l of layers) tp._onLayerRemoved(l, v.imageryLayers.indexOf(l));
     return true;
   }
 
@@ -163,15 +170,18 @@
     // 2. Terrain is in (it has a mesh) but a layer's picture is still loading.
     const withMesh = notDrawn.filter(t => t.data && t.data.vertexArray);
     nudges++; stuckSince = now;
-    // a. A hidden layer in the way: off the tiles with it.
-    const hiddenOnes = stalledLayers(withMesh, true);
-    if (hiddenOnes.length && detachHidden(v, hiddenOnes)) {
-      console.warn('[globe] no globe yet: the hidden layer' + (hiddenOnes.length > 1 ? 's ' : ' ') + layerNames(hiddenOnes) +
+    // a. A hidden layer, or one no longer in the list, in the way: off the tiles with it.
+    const loose = stalledLayers(v, withMesh, 'loose');
+    const gone = loose.filter(l => v.imageryLayers.indexOf(l) < 0), hiddenOnes = loose.filter(l => !gone.includes(l));
+    if (loose.length && detach(v, loose)) {
+      if (hiddenOnes.length) console.warn('[globe] no globe yet: the hidden layer' + (hiddenOnes.length > 1 ? 's ' : ' ') + layerNames(hiddenOnes) +
         ' never answered and held it back - set aside until shown');
-      return;
+      if (gone.length) console.warn('[globe] no globe yet: ' + gone.length + ' layer' + (gone.length > 1 ? 's' : '') +
+        ' no longer in the list still held it back - cleared');
     }
     // b. A shown layer: off and on (it stays shown and fills in when its server answers).
-    let layers = stalledLayers(withMesh, false);
+    let layers = stalledLayers(v, withMesh, 'shown');
+    if (!layers.length && loose.length) return;
     if (!layers.length) {
       // Something else: say what, once, for the bug report. Then the by-hand fix (a shown layer off and
       // on), and from the third time on every globe tile is built again.
