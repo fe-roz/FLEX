@@ -466,6 +466,7 @@
   async function placeFile(file, place) {
     const w = ws(), cf = pj.P.cavefiles[file];
     await record('cavefile.set', { file, place });
+    F.heights = null;                                   // a check made before this no longer describes the placement
     const r = await fetch('/api/lib/blob/' + cf.h + '.' + (cf.ext || 'plt'));
     if (!r.ok) { toast('The survey file isn’t on this computer'); return false; }
     const style = (w.caveState().find(c => c.name === file) || {}).displayOptions || null;
@@ -566,7 +567,80 @@
         b.appendChild(r);
       });
     }, 'tags');
+    renderHeights(root, tags);
   }
+  // ── Entrance heights against the terrain loaded now (entrance-heights.js) ─
+  // Asked only when the button is pressed (one batch of ground readings, kept by ground-height.js); the result
+  // stays until the terrain or the project changes. The check writes nothing: a height changes only through the
+  // row's own button, after a question.
+  const EH = () => window._entranceHeights;
+  async function checkHeights() {
+    const E = EH(), G = window._groundH;
+    if (!E) return;
+    const list = E.rows(pj.P.cavefiles, F.tags);
+    const ask = list.filter(r => r.role !== 'utm');
+    let got = [];
+    F.heights = { busy: true };
+    render();
+    try { if (G && ask.length) got = await G.measureMany(ask.map(r => [r.lon, r.lat])); } catch (e) { console.warn('[features] entrance heights', e); }
+    let k = 0;
+    const judged = list.map(r => E.judge(r, r.role === 'utm' ? null : (got[k++] || null)));
+    F.heights = { pid: pj.pid, judged, sum: E.summary(judged) };
+    render();
+    return F.heights;
+  }
+  // The stored height of a placed or pinned station set to the ground's reading, the rest of the placement kept.
+  async function setHeightToGround(j) {
+    const cf = pj.P.cavefiles[j.file], pl = cf && cf.place;
+    if (!pl || pl.mode !== 'anchor' || j.ground == null) return;
+    const to = +j.ground.toFixed(1);
+    const yes = await dialog({ title: `Set ${j.cave} · station ${j.station} to the ground height?`,
+      text: `Stored now: ${j.stored == null ? 'none' : j.stored.toFixed(1) + ' m'}. Ground now: ${to.toFixed(1)} m (${j.patch ? 'project DEM' : 'world terrain'}). ` +
+        (j.role === 'placed' ? 'The whole cave moves up or down with this station.' : 'The cave is re-fitted to its pins with this one at the new height.') +
+        (j.zTag != null ? ` The marker’s own z (${j.zTag.toFixed(1)} m) is not changed.` : ''),
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Set to ' + to.toFixed(1) + ' m', value: 'set', primary: true }] });
+    if (!yes || yes.button !== 'set') return;
+    const place = Object.assign({}, pl);
+    if (j.role === 'placed') place.elev = to;
+    else place.controlPoints = (pl.controlPoints || []).map(cp => (cp.station === j.station ? Object.assign({}, cp, { elev: to }) : cp));
+    if (await placeFile(j.file, place)) toast(`${j.cave}: station ${j.station} now at ${to.toFixed(1)} m (was ${j.stored == null ? 'not set' : j.stored.toFixed(1) + ' m'})`);
+    checkHeights();                                     // the height is stored even when the survey file is not here to redraw
+  }
+  function renderHeights(root, tags) {
+    const E = EH();
+    if (!E) return;
+    const n = E.rows(pj.P.cavefiles, tags).filter(r => r.role !== 'utm').length;
+    if (!n && !tags.length) return;
+    const H = F.heights && F.heights.pid === pj.pid ? F.heights : null;
+    const busy = F.heights && F.heights.busy;
+    const title = 'Entrance heights' + (H ? (H.sum.off ? ` (${H.sum.off} off the ground)` : H.sum.unknown ? ` (${H.sum.unknown} unknown)` : ' (all on the ground)') : '');
+    sec(root, title, !!(H && H.sum.off), b => {
+      b.appendChild(el('div', 'pj-note', `Compares the height each cave is placed or pinned at, and any z on its marker, with the terrain loaded now. More than ${E.TOL_M} m apart is flagged. Nothing is changed by the check.`));
+      const row = el('div', 'pj-row');
+      const go = btn(busy ? 'Checking…' : H ? 'Check again' : `Check ${n} entrance height${n === 1 ? '' : 's'}`, () => checkHeights(), 'small' + (H ? '' : ' primary'));
+      go.id = 'pjf-heights-check'; go.disabled = !!busy || !n;
+      row.appendChild(go);
+      b.appendChild(row);
+      if (!n) b.appendChild(el('div', 'pj-sub', 'No cave is placed at an entrance yet.'));
+      if (!H) return;
+      const order = { off: 0, unknown: 1, ok: 2, skipped: 3 };
+      H.judged.slice().sort((x, y) => order[x.verdict] - order[y.verdict] || Math.abs(y.worst || 0) - Math.abs(x.worst || 0)).forEach(j => {
+        const r = el('div', 'pj-item pjf-height pjf-height-' + j.verdict);
+        const mark = { off: '⚠', ok: '✓', unknown: '?', skipped: '–' }[j.verdict];
+        r.appendChild(el('div', 'pj-item-t', `${mark} ${j.cave}${j.station ? ' · station ' + j.station : ''}${j.role === 'pinned' ? ' · 🎯 pin' : j.role === 'marker' ? ' · marker only' : ''}`));
+        r.appendChild(el('div', 'pj-sub', E.line(j)));
+        if (j.lon != null) {
+          const act = el('div', 'pj-row');
+          act.appendChild(btn('Go there', () => highlight({ kind: 'point', coords: [[j.lon, j.lat, 0]], key: 'eh:' + j.file + ':' + j.station }, true), 'small'));
+          if (j.verdict === 'off' && j.dStored != null && Math.abs(j.dStored) > E.TOL_M) act.appendChild(btn('Set to the ground height…', () => setHeightToGround(j), 'small'));
+          r.appendChild(act);
+        }
+        b.appendChild(r);
+      });
+    }, 'heights');
+  }
+  F.checkHeights = checkHeights;                       // tests
+  window.addEventListener('flex-terrain-changed', () => { if (F.heights) { F.heights = null; render(); } });   // the check was against the old terrain
   // ── Fly to and highlight (double-click a row; a click only highlights) ───
   // Heights: imported / CalTopo points are clamped to the ground and stored at
   // 0, so the ground under them is looked up before flying there.
@@ -733,6 +807,8 @@
 
   const st = document.createElement('style');
   st.textContent = `
+    .pjf-height-off .pj-item-t { color: #ffb020; }
+    .pjf-height-unknown .pj-item-t, .pjf-height-skipped .pj-item-t { opacity: .75; }
   .pjf-html-wrap { position: absolute; width: 0; height: 0; pointer-events: none; }
   .pjf-html-wrap .pjf-html { left: 0; top: 0; }
   .pjf-html-wrap .pjf-html::after { display: none; }
