@@ -988,10 +988,28 @@ def _bing_quadkey(tx, ty, z):
 
 def xyz_url(template, tx, ty, z):
     """A slippy-map URL for tile (tx, ty) at zoom z from a template with {z} {x} {y}
-    ({reverseY} or {-y}: rows counted from the south; {s}: a subdomain)."""
+    ({reverseY} or {-y}: rows counted from the south; {s}: a subdomain).
+
+    A link that asks by box (a WMS GetMap, an ArcGIS export: layer-links.js) has the
+    tile's box in it instead: {westProjected} {southProjected} {eastProjected}
+    {northProjected} (Web Mercator metres) or {west} {south} {east} {north} (degrees),
+    and {width} / {height} (256)."""
     flip = str(2 ** z - 1 - ty)
-    return (template.replace('{z}', str(z)).replace('{x}', str(tx)).replace('{reverseY}', flip)
-            .replace('{-y}', flip).replace('{y}', str(ty)).replace('{s}', 'a'))
+    u = (template.replace('{z}', str(z)).replace('{x}', str(tx)).replace('{reverseY}', flip)
+         .replace('{-y}', flip).replace('{y}', str(ty)).replace('{s}', 'a'))
+    if '{west' in u or '{south' in u or '{east' in u or '{north' in u:
+        R = 6378137.0
+        span = 2 * math.pi * R / 2 ** z
+        xw, yn = -math.pi * R + tx * span, math.pi * R - ty * span
+        xe, ys = xw + span, yn - span
+        lon = lambda x: math.degrees(x / R)
+        lat = lambda y: math.degrees(2 * math.atan(math.exp(y / R)) - math.pi / 2)
+        for k, v in (('{westProjected}', xw), ('{southProjected}', ys), ('{eastProjected}', xe), ('{northProjected}', yn)):
+            u = u.replace(k, repr(round(v, 4)))
+        for k, v in (('{west}', lon(xw)), ('{south}', lat(ys)), ('{east}', lon(xe)), ('{north}', lat(yn))):
+            u = u.replace(k, repr(round(v, 9)))
+        u = u.replace('{width}', '256').replace('{height}', '256')
+    return u
 
 
 def warp_lonlat_image(path, bounds, grid, out_w, out_h, fill=(160, 160, 160), step=256):

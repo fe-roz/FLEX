@@ -203,7 +203,7 @@ const dateOf = ms => (typeof ms === 'number' && isFinite(ms) ? new Date(ms).toIS
 
 // ── ArcGIS feature queries ─────────────────────────────────────────────────────
 /** A query on an ArcGIS layer for features in box [w, s, e, n]: GeoJSON in WGS84. */
-export function arcgisQueryUrl(layerUrl, box, { fields = '*', where = '1=1', offset = 0, count = 2000, simplifyDeg = 0 } = {}) {
+export function arcgisQueryUrl(layerUrl, box, { fields = '*', where = '1=1', offset = 0, count = 2000, simplifyDeg = 0, extra = '' } = {}) {
   const q = new URLSearchParams({
     where, geometry: box.map(v => (+v).toFixed(7)).join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326',
     spatialRel: 'esriSpatialRelIntersects', outFields: Array.isArray(fields) ? fields.join(',') : fields,
@@ -211,7 +211,7 @@ export function arcgisQueryUrl(layerUrl, box, { fields = '*', where = '1=1', off
   });
   if (offset) q.set('resultOffset', String(offset));
   if (simplifyDeg > 0) q.set('maxAllowableOffset', simplifyDeg.toPrecision(3));
-  return layerUrl.replace(/\/+$/, '') + '/query?' + q.toString();
+  return layerUrl.replace(/\/+$/, '') + '/query?' + q.toString() + (extra ? '&' + extra : '');
 }
 /** GeoJSON features → [{ kind: 'point'|'line'|'area', props, parts: [[[lon, lat], ...], ...] }] (multi geometries split into parts). */
 export function fromGeoJson(gj) {
@@ -494,12 +494,12 @@ export function roadsFromMvt(tile, z, x, y) {
 // ── FLEX Field: features of the reference layers inside an export area ───────
 /** Items for features.json (viewer_inline.clean_features): one folder per layer under "Map layers".
  *  feats: { <layerKey>: [feature] }; keep(kind, lonlat) → whether it belongs to the area. → { folders, items, positions } */
-export function fieldItems(feats, keep = () => true, { maxItems = 20000, maxPositions = 400000 } = {}) {
+export function fieldItems(feats, keep = () => true, { maxItems = 20000, maxPositions = 400000, layers = LAYERS } = {}) {
   const folders = [], items = []; let positions = 0, cut = 0;
   const root = { id: 'ref:', name: 'Map layers', parent: '' };
-  for (const L of LAYERS) {
+  for (const L of layers) {
     const list = feats[L.key]; if (!list || !list.length) continue;
-    const fid = 'ref:' + L.key; let n = 0;
+    const fid = 'ref:' + L.key.replace(/[^A-Za-z0-9_-]/g, '-'); let n = 0;
     for (const f of list) {
       const look = L.field(f);
       const inf = L.info(f);
@@ -523,4 +523,29 @@ export function fieldItems(feats, keep = () => true, { maxItems = 20000, maxPosi
   }
   if (folders.length) folders.unshift(root);
   return { folders, items, positions, cut };
+}
+
+// ── Your own ArcGIS feature layer (custom-layers.js, kind 'features') ───────────
+/** The name shown for a feature of a layer FLEX knows nothing about: its name-like field, if it has one. */
+export function guessName(props) {
+  const ks = Object.keys(props || {});
+  const k = ks.find(x => /^(name|title|label)$/i.test(x)) || ks.find(x => /(^|_)name$/i.test(x)) || ks.find(x => /name|title/i.test(x) && typeof props[x] === 'string');
+  return k ? clean(props[k]).slice(0, 80) : '';
+}
+/** A layer description like LAYERS' for { id, name, url }: asked straight from its server (direct), all fields. */
+export function customLayer(entry) {
+  const name = clean(entry.name) || 'Layer', colour = C.amber;
+  return {
+    key: 'c:' + entry.id, name, short: name.slice(0, 60), minZoom: 8, dataZoom: 12, custom: true,
+    credit: (() => { try { return new URL(entry.url).hostname; } catch (_) { return ''; } })(),
+    sources: [{ id: 'c:' + entry.id, urls: [entry.url.split('?')[0]], query: entry.url.split('?')[1] || '', fields: '*', simplify: true, direct: true }],
+    style(f) { return f.kind === 'point' ? { glyph: 'dot', colour, size: 8, label: 13 } : f.kind === 'line' ? { stroke: colour, width: 2, casing: true } : { stroke: colour, width: 1.4, fill: 'rgba(255,176,32,0.10)', label: 13 }; },
+    labelOf: f => guessName(f.props),
+    info(f) {
+      const rows = Object.keys(f.props || {}).filter(k => !/^(objectid|fid|shape|shape__(area|length)|globalid)$/i.test(k)).slice(0, 30).map(k => [k, f.props[k]]);
+      rows.push(['Source', name]);
+      return { title: guessName(f.props) || name, rows };
+    },
+    field() { return { colour, symbol: 'dot', width: 2, opacity: 1 }; },
+  };
 }

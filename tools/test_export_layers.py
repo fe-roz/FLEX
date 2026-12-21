@@ -116,6 +116,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check('xyz_url placeholders', et.xyz_url('http://x/{s}/{z}/{x}/{y}.png', 3, 2, 5) == 'http://x/a/5/3/2.png'
           and et.xyz_url('http://x/{z}/{x}/{-y}.png', 3, 2, 5) == 'http://x/5/3/29.png'
           and et.xyz_url('http://x/{z}/{x}/{reverseY}.png', 3, 2, 5) == 'http://x/5/3/29.png')
+    bx = et.xyz_url('http://x/wms?BBOX={westProjected},{southProjected},{eastProjected},{northProjected}&W={width}', 0, 0, 1)
+    check('xyz_url: a link that asks by box (Web Mercator metres)', bx == 'http://x/wms?BBOX=-20037508.3428,0.0,0.0,20037508.3428&W=256', bx)
+    bg = et.xyz_url('http://x/wms?BBOX={west},{south},{east},{north}', 1, 1, 1)
+    check('xyz_url: a link that asks by box (degrees)', bg == 'http://x/wms?BBOX=0.0,-85.05112878,180.0,0.0', bg)
 
     # ── 3. a whole export ────────────────────────────────────────────────────
     def no_points(*a, **k): raise AssertionError('no point cloud may be read')

@@ -355,7 +355,9 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
       return what === 'satellite' ? ['--satellite-source', 'image', '--satellite-image', f, '--satellite-bounds', ...b.map(String)]
                                   : ['--hillshade', 'image', '--hillshade-image', f, '--hillshade-bounds', ...b.map(String)];
     }
-    if (L.kind === 'tiles' && typeof L.url === 'string' && L.url.length < 2000 && /\{z\}/.test(L.url) && /\{x\}/.test(L.url) && /\{(y|-y|reverseY)\}/.test(L.url)) {
+    // by tile number ({z} {x} {y}), or by box (a WMS or ArcGIS export link: {west…} {south…} {east…} {north…}; export_terrain.py xyz_url)
+    const byBox = u => ['west', 'south', 'east', 'north'].every(k => new RegExp('\\{' + k + '(Projected)?\\}').test(u));
+    if (L.kind === 'tiles' && typeof L.url === 'string' && L.url.length < 2000 && ((/\{z\}/.test(L.url) && /\{x\}/.test(L.url) && /\{(y|-y|reverseY)\}/.test(L.url)) || byBox(L.url))) {
       const url = L.url.startsWith('/') ? `http://127.0.0.1:${port}${L.url}` : (/^https?:\/\//i.test(L.url) ? L.url : null);
       if (!url) return null;
       return what === 'satellite' ? ['--satellite-source', 'xyz', '--satellite-url', url, '--satellite-tile-px', '256']

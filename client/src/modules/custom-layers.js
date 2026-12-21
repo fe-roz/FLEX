@@ -29,7 +29,7 @@
 (function () {
   'use strict';
   const PJ = () => window._pj || {}, A = () => window._pjApi, MD = () => window._myData, FL = () => window.FlexLib, V = () => window.cesiumViewer;
-  const KINDS = new Set(['imagery', 'tiles', 'terrain']);
+  const KINDS = new Set(['imagery', 'tiles', 'terrain', 'features']);      // features: an ArcGIS feature layer, drawn by ref-layers.js
   const MAX_SIDE = 4096;                         // the image kept: at most this many pixels a side
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => (A() && A().toast ? A().toast(m) : console.log('[layers]', m));
@@ -101,6 +101,7 @@
             if (l.kind === 'imagery' && (l.blob || l.src) && l.bounds) prov = await Cesium.SingleTileImageryProvider.fromUrl(srcUrl(l), { rectangle: Cesium.Rectangle.fromDegrees(...l.bounds) });
             else if (l.kind === 'tiles' && l.url) prov = new Cesium.UrlTemplateImageryProvider({ url: l.url, maximumLevel: l.maxZoom != null ? l.maxZoom : 20, minimumLevel: l.minZoom || 0,
               rectangle: l.bounds ? Cesium.Rectangle.fromDegrees(...l.bounds) : undefined });     // a project's own tiles: only where and at the levels they exist
+            else if (l.kind === 'features' && l.url && window._refLayers && window._refLayers.customProvider) prov = window._refLayers.customProvider(l);
           } catch (e) { console.warn('[layers] could not show', l.name, e); }
           if (!prov) continue;
           watchTiles(prov, l);
@@ -377,6 +378,69 @@
     try { await addTiles(url.trim()); } catch (e) { toast(e.message); }
   }
 
+  // ── A map service: WMS, WMTS, ArcGIS (layer-links.js reads what the service offers) ──
+  /** Read a link's own description. Nothing is asked before this is called (the dialog's Read button). */
+  async function readService(link) {
+    const LL = window._layerLinks; if (!LL) throw new Error('the map service code is missing');
+    if (!/^https?:\/\//i.test(link)) throw new Error('a link starts with https://');
+    const text = async u => { const r = await fetch(u, { credentials: 'omit' }); if (!r.ok) throw new Error('the server answered ' + r.status); return r.text(); };
+    const kind = LL.guess(link);
+    if (kind === 'xyz') return { service: 'xyz', title: '', layers: [{ name: 'tiles', title: new URL(link.replace(/[{}]/g, '')).hostname, entry: { kind: 'tiles', url: link } }] };
+    if (kind === 'arcgis') {
+      let info = null;
+      try { info = JSON.parse(await text(LL.arcgisInfoUrl(link))); } catch (e) { console.warn('[layers] ArcGIS description not read:', e.message); }
+      return LL.arcgisLayers(link, info);             // (without its description a MapServer is still drawn: pictures on request)
+    }
+    const tries = kind === 'wms' ? ['wms'] : kind === 'wmts' ? ['wmts'] : ['wms', 'wmts'];
+    let last = null;
+    for (const t of tries) {
+      try { const x = await text(LL.capabilitiesUrl(link, t)); return t === 'wms' ? LL.wmsLayers(x) : LL.wmtsLayers(x, link); }
+      catch (e) { last = e; }
+    }
+    const blocked = last && /Failed to fetch|NetworkError|Load failed/i.test(last.message || '');
+    throw new Error(blocked ? 'could not read it: the server did not answer, or does not allow other sites to read it' : (last && last.message) || 'not a map service FLEX reads');
+  }
+  /** Keep the chosen layers of a service that was read. Returns their ids. */
+  async function addService(link, svc, chosen) {
+    const LL = window._layerLinks, ids = [];
+    for (const L of chosen) {
+      const e = L.entry ? Object.assign({}, L.entry) : svc.service === 'wms' ? { kind: 'tiles', url: LL.wmsUrl(link, svc, L), maxZoom: 20 } : { kind: 'tiles', url: L.url, maxZoom: L.maxZoom };
+      if (!L.entry && L.bounds) e.bounds = L.bounds;
+      if (e.kind === 'tiles' && e.maxZoom == null) e.maxZoom = 20;
+      e.layer = (e.kind === 'features' ? 'feat-' : 'tiles-') + Math.random().toString(36).slice(2, 10);
+      e.name = String(L.title || L.name || svc.title || 'Layer').slice(0, 80);
+      ids.push(await record(e));
+    }
+    return ids;
+  }
+  async function askService() {
+    const D = A() && A().dialog; if (!D) return;
+    const r = await D({ title: 'Add a map service', text: 'The link of a WMS, a WMTS or an ArcGIS service (MapServer, ImageServer or FeatureServer). Read asks that address what maps it has; nothing is asked before. The link is kept with the layer: if it has a key in it, the key goes wherever the project goes.',
+      input: { value: 'https://' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Read', value: 'ok', primary: true }] });
+    const link = r && typeof r.value === 'string' ? r.value.trim() : '';
+    if (!link || link === 'https://') return;
+    let svc;
+    try { toast('Reading the map service…'); svc = await readService(link); }
+    catch (e) { toast('Map service: ' + e.message); return; }
+    if (!svc.layers.length) { toast('Map service: it has no layer FLEX can draw (they need Web Mercator or lon/lat)'); return; }
+    let chosen = svc.layers;
+    if (svc.layers.length > 1) {
+      const body = document.createElement('div'); body.className = 'cl-svc-list'; body.style.cssText = 'max-height:300px; overflow:auto; margin:6px 0;';
+      svc.layers.slice(0, 400).forEach((L, i) => {
+        const lab = document.createElement('label'); lab.style.cssText = 'display:block; margin:2px 0; font-size:12px;';
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.i = String(i);
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + (L.title || L.name) + (L.title && L.name && L.title !== L.name && !L.entry ? '  (' + L.name + ')' : '')));
+        body.appendChild(lab);
+      });
+      const p = await D({ title: svc.title || 'Map service', text: `It has ${svc.layers.length} layers. Tick the ones to add:`, body, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'ok', primary: true }] });
+      if (!p) return;
+      chosen = Array.from(p.box.querySelectorAll('input[data-i]')).filter(c => c.checked).map(c => svc.layers[+c.dataset.i]);
+      if (!chosen.length) return;
+    }
+    try { const ids = await addService(link, svc, chosen); toast(ids.length === 1 ? `Map layer “${chosen[0].title || chosen[0].name}” added` : `${ids.length} map layers added`); }
+    catch (e) { toast('Could not add it: ' + e.message); }
+  }
+
   // ── Terrain: its own panel now (⛰ in the icon strip, terrain-panel.js) ──────
   // This file keeps the data and the drawing of terrain patches (entries, sync, addTerrain, record); the panel lists
   // them, generates them and moves them. Map layers (GeoTIFF, tile links) live in the one Layers list above
@@ -392,8 +456,10 @@
   // resolution. A map layer can be the viewer's satellite or hillshade picture: a GeoTIFF layer is the picture FLEX
   // made from it (no internet); a tile link (project tiles, CalTopo layer, any XYZ / TMS link) is downloaded while the
   // export runs (it needs the internet, unless the tiles are on this computer), cut to the area and baked in; if that fails
-  // the export takes Bing imagery (hillshade: shades the terrain) and says so in its log. WMS links are not exported.
-  const exportable = l => l.owner !== 'a' && (l.kind === 'imagery' && l.blob && l.bounds) || (l.kind === 'tiles' && l.url && /\{z\}/.test(l.url) && /\{x\}/.test(l.url) && /\{(y|-y|reverseY)\}/.test(l.url));
+  // the export takes Bing imagery (hillshade: shades the terrain) and says so in its log. A WMS or ArcGIS link (by box) is baked like tiles.
+  // (a link that asks by box, as a WMS or an ArcGIS export does, is baked the same way: layer-links.js bakeable)
+  const bakeable = u => (window._layerLinks ? window._layerLinks.bakeable(u) : /\{z\}/.test(u) && /\{x\}/.test(u) && /\{(y|-y|reverseY)\}/.test(u));
+  const exportable = l => l.owner !== 'a' && (l.kind === 'imagery' && l.blob && l.bounds) || (l.kind === 'tiles' && l.url && bakeable(l.url));
   function fillExport(all) {
     const sat = document.getElementById('export_satellite_source'), hs = document.getElementById('export_hillshade_mode');
     if (!sat || !hs) return;
@@ -403,7 +469,7 @@
     for (const sel of [sat, hs]) {
       const cur = sel.value;
       [...sel.options].filter(o => o.value.startsWith('layer:')).forEach(o => o.remove());
-      for (const l of ls) { const o = document.createElement('option'); o.value = 'layer:' + keyOf(l); o.textContent = '🗺 ' + (l.owner === 'p' ? '📁 ' : l.owner === 'c' ? '' : '👤 ') + (l.name || 'Layer') + (l.kind === 'tiles' ? ' (tile link, needs internet)' : ''); sel.appendChild(o); }
+      for (const l of ls) { const o = document.createElement('option'); o.value = 'layer:' + keyOf(l); o.textContent = '🗺 ' + (l.owner === 'p' ? '📁 ' : l.owner === 'c' ? '' : '👤 ') + (l.name || 'Layer') + (l.kind === 'tiles' ? ' (link, needs internet)' : ''); sel.appendChild(o); }
       if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
     }
     const note = document.getElementById('export_layers_note');
@@ -452,5 +518,5 @@
   const gen = { toggle: on => window._terrainPanel && window._terrainPanel.generate(on), isOpen: () => !!(window._terrainPanel && window._terrainPanel.generateOpen()), busy: () => !!(window._terrainPanel && window._terrainPanel.busy()) };
   // What the Terrain panel needs of the data side (an object, not a function: the hooks list is unchanged).
   const api = { viewOf, setView, flyTo, record, store, keepCopy, projectName: () => (window._pjWs && window._pjWs.projName && window._pjWs.projName()) || (PJ().P && PJ().P.name) || 'the project' };
-  window._customLayers = { exportExtras, fillExport, keyOf, gen, api, sync, render, pickFile, askTiles, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
+  window._customLayers = { exportExtras, fillExport, keyOf, gen, api, sync, render, pickFile, askTiles, askService, readService, addService, removeById, addTerrain, bakeTerrain, addTiff, addTiles, remove, entries, readTiff, toLonLat, hillshade, drawn };
 })();

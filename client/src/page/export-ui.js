@@ -768,9 +768,10 @@
     if (!box || !R) return;
     const shown = new Set(((window._layerVm || {}).layers || []).filter(l => l && l.show).map(l => l.name));
     box.innerHTML = '';
-    for (const L of R.LAYERS) {
+    const drawnNames = new Set(((window._layerVm || {}).layers || []).map(l => l && l.name));
+    for (const L of R.LAYERS.concat(R.customList ? R.customList(drawnNames) : [])) {      // …and your own ArcGIS feature layers on the map
       const lab = document.createElement('label'); lab.style.cssText = 'display:block; margin:1px 0;';
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'export_ref_' + L.key; cb.dataset.ref = L.key; cb.checked = shown.has(L.name);
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'export_ref_' + L.key.replace(/[^A-Za-z0-9_-]/g, '-'); cb.dataset.ref = L.key; cb.checked = shown.has(L.name);
       lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + L.name));
       box.appendChild(lab);
     }
