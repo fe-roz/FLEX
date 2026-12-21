@@ -171,7 +171,7 @@
     const first = ready[0];
     const declTxt = first.decl != null
       ? `${FL.fmtDecl(first.decl)} (from the file)`
-      : `not in the file: the World Magnetic Model at ${tie} is used${/^20(2[5-9]|30)/.test(first.date || '') ? '' : ', <span class="fi-warn">rough for a survey not dated 2025–2030; you can type it in the survey</span>'}`;
+      : `not in the file: the magnetic model for ${first.date ? first.date.slice(0, 4) : 'today'} at ${tie} is used (${/^20(2[5-9]|30)/.test(first.date || '') || !first.date ? 'WMM' : 'IGRF'}); you can type it in the survey`;
     const warns = [].concat(parsed.warnings, ...ready.map(sv => sv.warnings));
     const f5 = el('div', 'fi-form');
     const nm = el('input'); nm.type = 'text'; nm.value = ready.length === 1 ? first.name : first.name.replace(/\s*\d+$/, '') || first.name;
