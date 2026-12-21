@@ -82,6 +82,8 @@
     if (!c.survey && c.imp && window._inventory) row.appendChild(window._inventory.cardButton(c));
     row.appendChild(btn(['doc', 'Add pages'], () => addPages({ tags: [target] })));
     row.appendChild(btn(['tag', 'From inbox'], () => tagFromInbox(target)));
+    const SC = window._scanCompare;                                   // scan-compare.js: only when the survey has a tagged scan page
+    if (SC && c.code && SC.canCompare(c.cid, c.code)) { const cb = btn('Compare with scan', () => SC.open({ cid: c.cid, code: c.code })); cb.dataset.act = 'compare'; row.appendChild(cb); }
     box.appendChild(row);
   }
   // ── Files and History of what is selected (Details / Files / History) ─────

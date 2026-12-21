@@ -252,24 +252,35 @@
   // Scans and how far they are turned into survey data (the Project pane's bar). A scan is a page of a document in
   // Survey notes or Sketches (a TopoDroid export is counted apart: it was digital from the start). A page carries
   // scan: 'digitized' once it has been read into shots (by a person, or an AI pass, which never sets more), and
-  // 'confirmed' once a person has checked it against the shots. Removed documents do not count.
-  // → { scans, digitized, confirmed, topodroid } (digitized counts the confirmed ones too).
-  function scanStatus(docs) {
-    const out = { scans: 0, digitized: 0, confirmed: 0, topodroid: 0 };
+  // 'confirmed' once a person has checked it against the shots. Removed documents do not count. A page marked
+  // scan: 'noshots' (a sketch with no shots on it, set by a person in the compare view) has nothing to digitize: it is
+  // counted apart and not among the scans.
+  // → { scans, digitized, confirmed, topodroid, noshots } (digitized counts the confirmed ones too).
+  const SCAN_STATES = ['', 'digitized', 'confirmed', 'noshots'];
+  // Every scan page: [{ doc, i, status }] with status '' (not looked at), 'digitized', 'confirmed' or 'noshots'.
+  // TopoDroid exports, media and other documents, and removed documents have none.
+  function scanPagesOf(docs) {
+    const out = [];
     (docs || []).forEach(d => {
-      if (!d || d.deleted) return;
-      const td = /^topodroid/.test(String(d.kind || '').toLowerCase());
-      if (td) { out.topodroid++; return; }
-      const pages = d.pages && d.pages.length ? d.pages : [];
-      pages.forEach(pg => {
+      if (!d || d.deleted || /^topodroid/.test(String(d.kind || '').toLowerCase())) return;
+      (d.pages || []).forEach((pg, i) => {
         const g = pageGroup(d, pg);
         if (g !== 'notes' && g !== 'sketches') return;
         if (pg && /^topodroid/.test(String(pg.kind || '').toLowerCase())) return;
-        out.scans++;
         const st = pg && pg.scan;
-        if (st === 'digitized' || st === 'confirmed') out.digitized++;
-        if (st === 'confirmed') out.confirmed++;
+        out.push({ doc: d, i, status: SCAN_STATES.includes(st) ? st : '' });
       });
+    });
+    return out;
+  }
+  function scanStatus(docs) {
+    const out = { scans: 0, digitized: 0, confirmed: 0, topodroid: 0, noshots: 0 };
+    (docs || []).forEach(d => { if (d && !d.deleted && /^topodroid/.test(String(d.kind || '').toLowerCase())) out.topodroid++; });
+    scanPagesOf(docs).forEach(p => {
+      if (p.status === 'noshots') { out.noshots++; return; }
+      out.scans++;
+      if (p.status === 'digitized' || p.status === 'confirmed') out.digitized++;
+      if (p.status === 'confirmed') out.confirmed++;
     });
     return out;
   }
@@ -423,7 +434,7 @@
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -461,6 +472,40 @@
       default: return false;
     }
   }
+  // ── Scan compare: corrections and page marks ─────────────────────────────
+  // scanfix.set { fix, file, survey, n, from, to, field, was, now, page, doc } — one value of one shot of a survey file
+  // as the scanned page has it. `file`: the survey file's path in the project folder; `survey`: its survey name; `n`:
+  // the shot's place in that survey (0 = first; -1 for the survey's own values, field 'declination'); `from` / `to`:
+  // the shot's stations as the file has them (to find it again if shots are added above it); `was`: the file's value;
+  // `now`: the correction. removed: true takes it back. The last entry for a fix wins (replay order).
+  const SCANFIX_FIELDS = ['from', 'to', 'len', 'az', 'inc', 'baz', 'binc', 'l', 'r', 'u', 'd', 'declination'];
+  function applyScanFix(S, e) {
+    if (e.fix == null || e.fix === '') return;
+    const id = String(e.fix);
+    const cur = S.scanfixes[id];
+    if (e.removed) { if (cur) { cur.removed = true; cur.updated = { t: e.t, who: e.who }; cur.history.push(e.id); } return; }
+    if (!SCANFIX_FIELDS.includes(String(e.field || '')) || e.file == null || e.survey == null) return;
+    const f = cur || (S.scanfixes[id] = { id, created: { t: e.t, who: e.who }, history: [] });
+    f.file = String(e.file); f.survey = String(e.survey); f.n = Number.isFinite(+e.n) ? +e.n : -1;
+    f.from = e.from == null ? '' : String(e.from); f.to = e.to == null ? '' : String(e.to);
+    f.field = String(e.field); f.was = e.was == null ? '' : String(e.was); f.now = e.now == null ? '' : String(e.now);
+    f.page = e.page ? String(e.page) : ''; f.doc = e.doc ? String(e.doc) : '';
+    f.removed = false; f.updated = { t: e.t, who: e.who }; f.history.push(e.id);
+  }
+  // scanpin.set { page, key, y } — where on a page (its sha256) a shot (key "<survey file>|<survey>|<n>") is written:
+  // y from 0 (top) to 1 (bottom) of the page as shown. y: null removes the mark.
+  function applyScanPin(S, e) {
+    if (!e.page || e.key == null) return;
+    const k = String(e.page) + '|' + String(e.key);
+    if (e.y == null || !Number.isFinite(+e.y)) { delete S.scanpins[k]; return; }
+    S.scanpins[k] = { page: String(e.page), key: String(e.key), y: Math.max(0, Math.min(1, +e.y)), t: e.t, who: e.who };
+  }
+  // The live corrections of one survey of a file: [fix…] by shot order.
+  function scanFixesOf(S, file, survey) {
+    return Object.values((S && S.scanfixes) || {}).filter(f => !f.removed && f.file === String(file) && f.survey === String(survey))
+      .sort((a, b) => a.n - b.n || (a.field < b.field ? -1 : 1));
+  }
+
   function replayProject(entries, pid) {
     const S = emptyProject(pid);
     const recs = { note: {}, lead: {} };
@@ -653,6 +698,11 @@
         // Marks on ridgewalking features (the section "Ridgewalking marks" at the end). Older readers fall
         // through to `default` and ignore the op.
         case 'rmark.set': applyRmark(S, e); break;
+        // The scan compare view (desktop): corrections to a survey file's shots, read off a scanned page, and where a
+        // shot is written on a page. Kept in the project, never written into the survey file or the Compass project.
+        // Older readers fall through to `default` and ignore both ops.
+        case 'scanfix.set': applyScanFix(S, e); break;
+        case 'scanpin.set': applyScanPin(S, e); break;
         case 'note.set': (recs.note[e.note] || (recs.note[e.note] = { id: e.note, entries: [] })).entries.push(e); break;
         case 'lead.set': case 'lead.del': case 'lead.restore':
           (recs.lead[e.lead] || (recs.lead[e.lead] = { id: e.lead, entries: [] })).entries.push(e); break;
@@ -765,8 +815,9 @@
             if (p.h !== e.h || !e.fields) return;
             ['kind', 'date'].forEach(k => { if (e.fields[k] != null) p[k] = String(e.fields[k]); });
             // A scanned page's progress: '' (not looked at), 'digitized' (read into shots, by a person or the AI
-            // pass) or 'confirmed' (a person checked it). Any other value is ignored.
-            if (e.fields.scan != null && ['', 'digitized', 'confirmed'].includes(String(e.fields.scan))) {
+            // pass), 'confirmed' (a person checked it) or 'noshots' (a sketch with no shots, set by a person). Any
+            // other value is ignored.
+            if (e.fields.scan != null && SCAN_STATES.includes(String(e.fields.scan))) {
               if (e.fields.scan) p.scan = String(e.fields.scan); else delete p.scan;
             }
           }); break;
@@ -2405,7 +2456,7 @@
     T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
-    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
+    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
     segmentsOf, segmentIndex, segmentsAt, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,

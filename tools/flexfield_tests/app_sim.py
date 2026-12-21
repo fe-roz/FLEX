@@ -229,7 +229,14 @@ def host(method, a):
             inf.update(size=dsize(d / 'export'), logCount=len(lg.read_text().splitlines()) if lg.exists() else 0)
             if inf.get('project'): inf['projectName'] = project_name(inf['project'])
             out.append(inf)
+        # As MapStore.listMaps: the map opened last comes first.
+        out.sort(key=lambda m: m.get('lastOpened', m.get('updatedAt', 0)), reverse=True)
         return json.dumps(out)
+    if method == 'openMap':                                  # MapStore.touchOpened
+        inf = info(a[0])
+        if inf:
+            inf['lastOpened'] = int(time.time() * 1000); (MAPS / a[0] / 'map.json').write_text(json.dumps(inf))
+        return True
     if method == 'logRead':
         f = MAPS / a[0] / 'user' / 'log.jsonl'; return f.read_text() if f.exists() else ''
     if method == 'logAppend':

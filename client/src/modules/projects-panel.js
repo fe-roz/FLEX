@@ -215,8 +215,8 @@
    *  confirmed (FlexLib.scanStatus); TopoDroid surveys apart. A click opens Docs. */
   function scanBar() {
     let S = null; try { S = FL.scanStatus(FL.docsOf(pj.D, pj.P)); } catch (_) {}
-    const box = el('button', 'pjx-scans'); box.type = 'button'; box.title = 'Open Docs';
-    box.addEventListener('click', () => go('docs', 'all'));
+    const box = el('button', 'pjx-scans'); box.type = 'button'; box.title = 'Open Docs › Scans (by status)';
+    box.addEventListener('click', () => go('docs', S && (S.scans || S.noshots) ? 'scans' : 'all'));
     if (!S) { box.appendChild(el('span', 'pj-sub', 'scans: counting…')); return box; }
     const t = el('div', 'pjx-scans-t');
     t.append(el('span', 'pjx-scans-h', 'Survey data'), el('span', '', `${S.scans} scan${S.scans === 1 ? '' : 's'} · ${S.digitized} digitized · ${S.confirmed} confirmed`));
@@ -227,6 +227,7 @@
     bar.append(c, d);
     box.append(t, bar);
     if (S.topodroid) box.appendChild(el('div', 'pj-sub', `+ ${S.topodroid} TopoDroid survey${S.topodroid === 1 ? '' : 's'} (digital, nothing to digitize)`));
+    if (S.noshots) box.appendChild(el('div', 'pj-sub', `+ ${S.noshots} page${S.noshots === 1 ? '' : 's'} with no shots (sketches, set in Compare with scan)`));
     return box;
   }
   function top(root, section) {
