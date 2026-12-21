@@ -7,6 +7,8 @@
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const E = require('./load_classic')(path.join(ROOT, 'client', 'src', 'modules', 'entrance-heights.js'));
+const { serveOnce } = require('./load_classic')(path.join(ROOT, 'client', 'src', 'modules', 'section-math.js'));
+const fakeProfileCloud = require('./fake_potree_profile');
 
 let pass = 0, fail = 0;
 const ok = (label, cond, info) => { if (cond) pass++; else { fail++; console.error('FAIL ' + label + (info !== undefined ? '\n  ' + JSON.stringify(info).slice(0, 700) : '')); } };
@@ -125,20 +127,32 @@ function fakeCloud(name, list, { zs = 1, sync = false, never = false, noCls = fa
   const A = fakeCloud('Cloud A', around.concat([[100.5, 0, 700, 7], [101, 1, 701.5, 2]]));
   const B = fakeCloud('Cloud B', [[0.1, 0.1, 639.9, 18]], { zs: 1.5 });
   const seen = [];
-  const got = await E.read([A, B], spots, { proj4, onProgress: (d, n) => seen.push(d + '/' + n) });
+  const got = await E.read([A, B], spots, { proj4, serveOnce, onProgress: (d, n) => seen.push(d + '/' + n) });
   ok('read: one sample per spot, from both clouds, every class', got.length === 2 && got[0].n === 8 && got[1].n === 2 && got[0].clouds.join() === 'Cloud A,Cloud B' && !got[0].partial, got.map(g => g.n));
   ok('read: the request is the 6 m square around the spot', A.asked.length === 2 && Math.abs(A.asked[0].width - 6) < 0.01 && Math.abs(A.asked[0].points[1].x - A.asked[0].points[0].x - 6) < 0.01, A.asked[0]);
   ok('read: heights come back as drawn, the stretch undone, the cloud named', (n => n.cloud === 'Cloud B' && n.cls === 18 && Math.abs(n.z - 639.9) < 0.01)(E.nearest(got[0], 639.9)), E.nearest(got[0], 639.9));
   ok('read: the noise returns of the first spot are all there', got[0].cls.filter(c => c === 7).length === 2 && got[0].cls.filter(c => c === 18).length === 2, got[0].cls);
   ok('read: progress is told', seen.length === 4 && seen[3] === '4/4', seen);
   ok('read: judged end to end', E.judge(Object.assign({}, p1, { stored: 700.2 }), got[1]).verdict === 'ok' && E.judge(p1, got[1]).verdict === 'off');
-  ok('read: requests that answer at once', (await E.read([fakeCloud('Cloud S', around, { sync: true })], [spots[0]], { proj4 }))[0].n === 7);
-  ok('read: no cloud, or none that can be read, is null (not an empty answer)', await E.read([], spots, { proj4 }) === null && await E.read([{ name: 'x' }], spots, { proj4 }) === null && await E.read([A], spots, {}) === null);
+  ok('read: requests that answer at once', (await E.read([fakeCloud('Cloud S', around, { sync: true })], [spots[0]], { proj4, serveOnce }))[0].n === 7);
+  ok('read: no cloud, or none that can be read, is null (not an empty answer)', await E.read([], spots, { proj4, serveOnce }) === null && await E.read([{ name: 'x' }], spots, { proj4, serveOnce }) === null && await E.read([A], spots, { serveOnce }) === null);
   const N = fakeCloud('Cloud N', around, { never: true });
-  const cut = await E.read([N], [spots[0]], { proj4, timeoutMs: 120 });
+  const cut = await E.read([N], [spots[0]], { proj4, serveOnce, timeoutMs: 120 });
   ok('read: a reading that never ends is cut short, says so, and its requests are cancelled', cut.length === 1 && cut[0].partial === true && N.profileRequests.length === 0 && /cut short/.test(E.judge(p1, cut[0]).why), cut[0]);
-  const noc = await E.read([fakeCloud('Cloud U', [[0, 0, 640, 0]], { noCls: true })], [spots[0]], { proj4 });
+  const noc = await E.read([fakeCloud('Cloud U', [[0, 0, 640, 0]], { noCls: true })], [spots[0]], { proj4, serveOnce });
   ok('read: a cloud without a class attribute is read all the same', noc[0].n === 1 && noc[0].noClass === true);
+
+  // Potree hands a node's returns over again and again (a node d levels down 2^(d-1) times). Each node must count once.
+  const lv = [[[0.5, 0, 639.6, 2]], [[1, 1, 640.4, 2], [0.2, -0.3, 634, 7]], [[0, 0.4, 633.2, 7]], [[1.5, -1, 655, 18], [-2, 0.5, 641, 3]], [[2.9, 0, 640, 1]], [[0.1, 0.1, 640, 2], [0.1, 0.1, 640, 2]]];
+  const R = fakeProfileCloud('Cloud R', lv);
+  const raw = await E.read([R], [spots[0]], { proj4, serveOnce: q => q });
+  ok('the stand-in repeats nodes as Potree does when nothing stops it', raw[0].n === 53 && R.served.join() === '1,1,2,4,8,16', [raw[0].n, R.served]);
+  const R2 = fakeProfileCloud('Cloud R', lv);
+  const once = await E.read([R2], [spots[0]], { proj4, serveOnce });
+  ok('read: every node is counted once, however often Potree would repeat it', once[0].n === 9 && R2.served.join() === '1,1,1,1,1,1' && !once[0].partial, [once[0].n, R2.served]);
+  ok('read: two separate returns at the same place and height both stay', once[0].z.filter(z => z === 640).length === 3 && once[0].cls.filter(c => c === 7).length === 2 && once[0].cls.filter(c => c === 18).length === 1, once[0].z);
+  ok('read: the class counts are the true ones', JSON.stringify(E.judge(p1, once[0]).classes) === JSON.stringify([[2, 4], [7, 2], [1, 1], [3, 1], [18, 1]]), E.judge(p1, once[0]).classes);
+  ok('read: without the once-only guard nothing is read at all', await E.read([fakeProfileCloud('Cloud R', lv)], [spots[0]], { proj4 }) === null);
 
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -99,11 +99,15 @@
    *  request loads every node at the spot, as 📊 Section does; what is on screen does not limit it).
    *  clouds: PointCloudOctree objects (the visible ones). spots: [{ lon, lat }].
    *  env: { proj4, frameDef (the scene's projection, else each cloud's own), vec(x, y) → a vector for the profile,
-   *         r, timeoutMs, onProgress(done, total), nameOf(pc, i) }.
+   *         r, timeoutMs, onProgress(done, total), nameOf(pc, i), serveOnce (default: section-math.js's) }.
    *  → null when no cloud can be read; else one sample per spot (sample.partial: the reading was cut short). */
   function read(clouds, spots, env) {
     env = env || {};
     const r = env.r || RADIUS_M, proj4 = env.proj4, vec = env.vec || ((x, y) => ({ x, y, z: 0 }));
+    // Each node's returns once: Potree's request repeats them (section-math.js serveOnce). Without it nothing is read:
+    // a count a thousand times too high is worse than no answer.
+    const once = env.serveOnce || (typeof self !== 'undefined' && self._sectionMath && self._sectionMath.serveOnce);
+    if (typeof once !== 'function') return Promise.resolve(null);
     const usable = (clouds || []).filter(pc => pc && typeof pc.getPointsInProfile === 'function');
     if (!usable.length || !proj4) return Promise.resolve(null);
     const names = usable.map((pc, i) => String((env.nameOf && env.nameOf(pc, i)) || pc.name || 'Point cloud ' + (i + 1)));
@@ -144,7 +148,7 @@
             },
             onFinish: done, onCancel: done,
           };
-          try { reqs.push(pc.getPointsInProfile({ points: [vec(A[0], A[1]), vec(B[0], B[1])], width: 2 * r / k }, null, cb)); }
+          try { reqs.push(once(pc.getPointsInProfile({ points: [vec(A[0], A[1]), vec(B[0], B[1])], width: 2 * r / k }, null, cb))); }
           catch (e) { done(); }
         });
       });

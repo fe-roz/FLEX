@@ -201,6 +201,31 @@
   /** The place on the map `d` metres along the line. */
   function placeAt(a, b, d) { const L = groundDistance(a, b), u = L > 0 ? d / L : 0; return { lon: a.lon + (b.lon - a.lon) * u, lat: a.lat + (b.lat - a.lat) * u }; }
 
+  /** Make a Potree profile request hand each node of the cloud over ONCE.
+   *  Potree's request (PotreeCopied ProfileRequest, unchanged) walks a served node's whole subtree into its queue, and
+   *  does so again from every node of that subtree it serves: a node d levels down is queued, and its returns handed
+   *  over, 2^(d-1) times (seen on a real cloud: 51 returns counted as 88,064, the deepest nodes 2048 times each).
+   *  Here the request's own queue refuses a node it has already taken. A node waiting for its data is put back by
+   *  Potree as the same queue entry, which is let through. Nothing is judged by a return's values: two separate
+   *  returns that happen to look alike both stay, and no return is dropped. Call right after getPointsInProfile.
+   *  → the request (unchanged when it has no such queue). */
+  function serveOnce(req) {
+    const q = req && req.priorityQueue;
+    if (!q || typeof q.push !== 'function' || q._flexOnce) return req;
+    const taken = new Map(), push = q.push;
+    (q.content || []).forEach(e => { if (e && e.node) taken.set(e.node, e); });        // the root, queued when the request was made
+    q.push = function (e) {
+      if (e && e.node) {
+        const had = taken.get(e.node);
+        if (had && had !== e) return;                    // this node is already queued or served
+        taken.set(e.node, e);
+      }
+      return push.call(this, e);
+    };
+    q._flexOnce = true;
+    return req;
+  }
+
   return { FT, groundDistance, frame, project, unproject, widthInUnits, collect, countWithin, heightRange, fit, toX, toY, fromX, fromY, zoomAt, pan, setExag, nearest,
-    groundLine, groundAt, className, classColour, hagColour, ruler, both, rulerText, scaleBar, ticks, endsText, alongOf, placeAt, GROUND_RGB, OTHER_RGB };
+    groundLine, groundAt, className, classColour, hagColour, ruler, both, rulerText, scaleBar, ticks, endsText, alongOf, placeAt, serveOnce, GROUND_RGB, OTHER_RGB };
 });

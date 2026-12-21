@@ -203,7 +203,8 @@
         onFinish: () => done(),
         onCancel: () => done(),
       };
-      try { req = pc.getPointsInProfile(profile, null, cb); S.requests.push(req); } catch (e) { console.warn('[section] profile request failed', e); pending--; }
+      // serveOnce: each node's returns once (Potree's request repeats them, which inflated the count a thousandfold)
+      try { req = m.serveOnce(pc.getPointsInProfile(profile, null, cb)); S.requests.push(req); } catch (e) { console.warn('[section] profile request failed', e); pending--; }
     }
     if (!pending) { S.loading = false; S.status = 'The loaded point cloud cannot be read for a section.'; }
     paintWindow(); draw();

@@ -88,5 +88,22 @@ const al = M.alongOf(a, b, { lon: -100.56715, lat: 45.1234 + 0.00001 });
 ok('a place on the map: how far along the section it is, and to which side', near(al.d, L / 2, 0.05) && al.off > 1 && al.off < 1.3, al);
 ok('…and the place d metres along', (p => near(p.lon, -100.56715, 1e-6) && near(p.lat, 45.1234))(M.placeAt(a, b, L / 2)));
 
+// ── Potree's profile request repeats nodes: serveOnce ──
+{
+  const fakeProfileCloud = require('./fake_potree_profile');
+  const lv = [[[0, 0, 10, 2]], [[1, 0, 11, 7]], [[2, 0, 12, 18], [2, 0, 12, 18]], [[3, 0, 13, 2]], [[4, 0, 14, 1]]];
+  const run = guard => {
+    const pc = fakeProfileCloud('Cloud', lv); let n = 0, fin = 0;
+    const req = pc.getPointsInProfile({ points: [{ x: -1, y: 0 }, { x: 9, y: 0 }], width: 2 }, null, { onProgress: ev => ev.points.segments.forEach(sg => { n += sg.points.numPoints; }), onFinish: () => fin++, onCancel: () => {} });
+    if (guard) M.serveOnce(req);
+    for (let i = 0; i < 500 && pc.profileRequests.length; i++) req.update();
+    return { n, fin, served: pc.served.join() };
+  };
+  const bare = run(false), once = run(true);
+  ok('a profile request left alone hands deep nodes over many times', bare.n === 18 && bare.served === '1,1,2,4,8', bare);
+  ok('serveOnce: every node once, every return kept (also two alike), the request still finishes', once.n === 6 && once.served === '1,1,1,1,1' && once.fin === 1, once);
+  ok('serveOnce: a request without a queue, or guarded twice, is left as it is', M.serveOnce(null) === null && (r => M.serveOnce(M.serveOnce(r)) === r)({ priorityQueue: { content: [], push() {} } }) && (r => M.serveOnce(r) === r)({}));
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
