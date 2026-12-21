@@ -114,6 +114,15 @@ const H = '0'.repeat(63);
   ok('inventory removed: its file goes, the other file stays', !fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf (FLEX).csv')) && fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf.csv')));
   ok('unchanged: nothing written', lib.writeIndex('px1').inventory.written.length === 0);
 
+  // The worker's regular task: a change that only synced in (another computer's log file) reaches the page.
+  ok('indexTask: nothing new says so and writes nothing', (t => t.ok && t.note === 'page unchanged')(lib.indexTask('px1')), lib.indexTask('px1'));
+  const before = fs.statSync(f).mtimeMs;
+  fs.writeFileSync(path.join(pd, '.flex', 'logs', 'project', 'log-otherpc.jsonl'), JSON.stringify({ id: 'otherpc.1', dev: 'otherpc', seq: 1, t: '2026-03-06T08:00:00Z', who: 'A. Friend', op: 'lead.set', lead: 'L9', target: 'station:c2:X2', fields: { status: 'open', desc: 'Synced in from elsewhere' } }) + '\n');
+  const it = lib.indexTask('px1');
+  ok('indexTask: a synced-in change is picked up', it.ok && /page rewritten/.test(it.note) && fs.readFileSync(f, 'utf8').includes('Synced in from elsewhere'), it);
+  ok('indexTask: then quiet again', lib.indexTask('px1').note === 'page unchanged' && fs.statSync(f).mtimeMs >= before);
+  ok('indexTask: a project with no folder here is not an error', (t => t.ok && /No project folder/.test(t.note))(lib.indexTask('nope')));
+
   lib.makeFolder(path.join(dir, 'md'), 'md1', 'My data'); lib.registerPrivate('md1', 'My data', path.join(dir, 'md'));
   ok('My data gets no index', lib.writeIndex('md1') === null && !fs.existsSync(path.join(dir, 'md', 'Project index.html')));
 
