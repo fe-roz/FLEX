@@ -77,6 +77,8 @@
   function targets() {
     const out = [], v = V(), w = ws(), F = window._pjfState;
     if (F && F.src) out.push(F.src);
+    if (F && F.dots) out.push(F.dots);                 // many points: the dots (project-features.js)
+    if (F && F.lineBatches) F.lineBatches.forEach(B => out.push(B.prim));   // many lines: the far lines' batches
     if (w) w.vectorSources().forEach(s => s.ds && out.push(s.ds));
     if (v) v.entities.values.forEach(e => { const p = e.properties; if (p && (p.isUserLabel || p.myFeature)) out.push(e); });
     if (MD() && MD().shapeDs && MD().shapeDs()) MD().shapeDs().entities.values.forEach(e => out.push(e));

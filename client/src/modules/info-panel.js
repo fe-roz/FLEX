@@ -277,7 +277,7 @@
   function entityOf(it) {
     const v = V(); if (!v) return null;
     if (it.ent) return it.ent;
-    if (it.source === 'project') { const src = window._pjfState && window._pjfState.src; return src ? src.entities.values.find(x => prop(x, 'featureId') === it.id) || null : null; }
+    if (it.source === 'project') { if (window._pjf && window._pjf.entityFor) return window._pjf.entityFor(it.id); const src = window._pjfState && window._pjfState.src; return src ? src.entities.values.find(x => prop(x, 'featureId') === it.id) || null : null; }
     if (it.source === 'mydata') {
       const e = v.entities.values.find(x => prop(x, 'myFeature') === it.id);
       if (e) return e;
@@ -1041,7 +1041,7 @@
         setTimeout(() => {
           if (v.selectedEntity || Date.now() - at > 2000 || !(pj.P && pj.P.features[id] && !pj.P.features[id].removed)) return;
           const src = window._pjfState && window._pjfState.src;
-          const e = src && src.entities.values.find(x => x.name != null && prop(x, 'featureId') === id);
+          const e = (window._pjf && window._pjf.entityFor && window._pjf.entityFor(id)) || (src && src.entities.values.find(x => x.name != null && prop(x, 'featureId') === id));
           if (e) v.selectedEntity = e;
         }, 300);
       }
