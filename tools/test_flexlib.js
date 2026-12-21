@@ -1096,6 +1096,8 @@ const pid = 'proj1', cid = 'cave1', cid2 = 'cave2';
     { id: 'f', kind: 'other', pages: [{ h: '9', kind: 'cross-sections' }, { h: '10' }] },
   ];
   const S = L.scanStatus(docs);
+  const sp = L.scanPagesOf(docs);
+  ok('scanPagesOf: a row per scan page with its status; no media, TopoDroid or removed documents', sp.length === 6 && sp.map(x => x.doc.id + x.i + ':' + x.status).join() === 'a0:confirmed,a1:digitized,a2:,b0:,b1:digitized,f0:', sp.map(x => x.doc.id + x.i + ':' + x.status));
   ok('scanStatus counts', S.scans === 6 && S.digitized === 3 && S.confirmed === 1 && S.topodroid === 1, S);
   const E = (seq, x) => Object.assign({ id: 'pc.' + seq, dev: 'pc', seq, t: '2026-01-01T00:00:0' + seq + 'Z', who: 'T', doc: 'q' }, x);
   const D = L.replayDocs([E(1, { op: 'doc.add', kind: 'shot-table', pages: [{ h: 'p1' }, { h: 'p2' }] }),
