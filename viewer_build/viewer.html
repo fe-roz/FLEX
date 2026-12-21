@@ -378,6 +378,9 @@
   .ff-flag.info { color: #9cf3ff; }
   .ff-closure { font-size: 12px; padding: 4px 6px; border-radius: 6px; background: rgba(0,229,255,.1); }
   .ff-closure.bad { background: rgba(255,143,0,.15); color: #ffc266; }
+  .ff-check-h { font-size: 12px; font-weight: 600; margin: 8px 0 2px; opacity: .85; }
+  .ff-check-list { max-height: 55vh; overflow-y: auto; }
+  .ff-check-ok { font-size: 12px; padding: 4px 6px; border-radius: 6px; background: rgba(0,200,120,.14); }
   .ff-logrow { cursor: default; }
   .ff-logrow.undone .fp-t1 { text-decoration: line-through; opacity: .55; }
   #ff-gallery { display: none; position: fixed; inset: 0; z-index: 70; background: #000; flex-direction: column; pointer-events: all; }
@@ -548,6 +551,7 @@
         <summary class="help-section">FIELD SURVEY</summary>
         <div class="help-row"><span class="help-icon">📐</span><span class="help-desc">Shots start at the station you tied the survey to (✎ Edit on its card → Survey from here). The form suggests station names the cave does not have yet; a shot to a name that exists closes a loop onto that station and is drawn over the line already there. <b>🗺 Show on map</b> takes the view to your shots.</span></div>
         <div class="help-row"><span class="help-icon">⤓</span><span class="help-desc">A survey from another app (TopoDroid, SexyTopo, Therion <b>.th</b>, Survex <b>.svx</b>, Compass <b>.dat</b>, a <b>CSV</b> of shots): select the station it starts from, ✎ Edit → 📐 Survey from here → <b>⤓ Import a file</b>. Say which station of the file that is; names the cave already has are ties if you tick them, the others get a prefix. Splays are hidden until <b>Show splays</b> in the survey. One undo in 📝 Change log takes the import back.</span></div>
+        <div class="help-row"><span class="help-icon">✓</span><span class="help-desc"><b>✓ Check</b> in a survey lists what to look at before calling it done: readings that don't read, shots not tied in, loops that close badly, the same shot twice, new stations with no LRUD, names other programs can't take, a missing date or team. Tap a shot to edit it; <b>Mark checked</b> stamps it, and the list says when it has changed since. <b>⇩ Export .dat / CSV</b> writes the survey (or all of them, from the list) for Compass or a spreadsheet; the .dat has no splays, the CSV keeps them.</span></div>
         <div class="help-row"><span class="help-icon">🧭</span><span class="help-desc">Declination is worked out offline (World Magnetic Model, for the survey’s date) at the tie-in: “Declination 10.3° E (WMM 2026 at T6)”. Type your own (12 W) to override it; <b>Use WMM</b> goes back. <b>Backsights</b> shows the back readings; tap again to hide them.</span></div>
         <div class="help-row"><span class="help-icon">📍</span><span class="help-desc"><b>Use my location</b> takes one GPS fix (no network). For a survey tied to no station of the map, the declination is worked out there, and its first station can be placed at the fix (approximate, marked ≈). ＋ New survey with no station selected starts at your location.</span></div>
       </details>
@@ -738,6 +742,7 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/field-where.js"></script>
 <script src="libs/survey-formats.js"></script>
 <script src="libs/field-import.js"></script>
+<script src="libs/field-export.js"></script>
 <script src="libs/route-search.js"></script>
 <script src="libs/viewer-inventory.js"></script>
 <script src="libs/scan-import.js"></script>
@@ -6620,7 +6625,7 @@ function ffRenderSurveyList(body) {
     const sub = `${sv.shots.length} shots · ${U.len(ffSurveyLength(sv))} · from ${sv.tie}${sv.gpsStart ? ' (your GPS fix, approximate)' : ''}${sv.cave ? ' · ' + sv.cave : ''}` +
       (flags ? ` · ⚠ ${flags}` : '') + (info.loose && info.loose.length ? ` · ${info.loose.length} not tied in` : '') +
       (info.closures && info.closures.length ? ` · ↺ ${info.closures.length} close${info.closures.length > 1 ? '' : 's'} onto a station` : '') +
-      (info.tied === false ? ' · tie-in not on this map' : '');
+      (info.tied === false ? ' · tie-in not on this map' : '') + ffCheckedText(sv);
     body.appendChild(fpRow('📐', sv.name, sub, () => { ffPanelSurvey = id; ffEditShot = null; ffRenderPanel(); }));
   });
   const row = el('div', 'fp-row');
@@ -6633,6 +6638,11 @@ function ffRenderSurveyList(body) {
   const xb = el('button', 'fp-btn', '⇪ Export field data');
   xb.addEventListener('click', ffExportData);
   row.appendChild(xb);
+  if (ids.length) {
+    const sx = el('button', 'fp-btn', '⇩ Surveys as .dat / CSV');
+    sx.addEventListener('click', () => ffExportSurveys(ids));
+    row.appendChild(sx);
+  }
   body.appendChild(row);
 }
 function ffRenderSurvey(body, sv) {
@@ -6654,6 +6664,16 @@ function ffRenderSurvey(body, sv) {
   });
   top.appendChild(del);
   body.appendChild(top);
+  const tools = el('div', 'fp-row');
+  const ck = el('button', 'fp-btn' + (sv.checked && sv.checked.fp === FieldExport.fingerprint(sv) ? ' active' : ''), '✓ Check');
+  ck.addEventListener('click', () => ffCheckSurvey(sv));
+  tools.appendChild(ck);
+  const ex = el('button', 'fp-btn', '⇩ Export .dat / CSV');
+  ex.addEventListener('click', () => ffExportSurveys([sv.id]));
+  tools.appendChild(ex);
+  const ct = ffCheckedText(sv);
+  if (ct) tools.appendChild(el('span', 'fp-note', ct.replace(/^ · /, '')));
+  body.appendChild(tools);
 
   // Where it is: declination (the World Magnetic Model, offline, or what was entered, with its source), the
   // phone's location, and what to do when no station of the map ties it in (libs/field-where.js).
@@ -6879,6 +6899,72 @@ function ffExportData() {
     log: ffLog,
   };
   fieldSaveFile(fieldFileName('json').replace('-field-', '-project-'), 'application/json', JSON.stringify(out, null, 1));
+}
+
+// ── Check a survey, and write surveys out for other programs (libs/field-export.js) ──
+// Built only when tapped: nothing runs in the background, nothing is redrawn.
+function ffCheckedText(sv) {
+  if (!sv.checked || !window.FieldExport) return '';
+  const same = sv.checked.fp === FieldExport.fingerprint(sv);
+  return same ? ` · ✓ checked ${String(sv.checked.t || '').slice(0, 10)}${sv.checked.by ? ' by ' + sv.checked.by : ''}` : ' · changed since checked';
+}
+function ffSurveyIssues(sv) {
+  const info = ffBuiltInfo[sv.id] || {};
+  return FieldExport.check(sv, {
+    num: (raw, kind) => ffParseNum(raw, kind), flagsOf: s => ffShotFlags(s, sv),
+    closures: info.closures || [], loose: info.loose || [], metres: v => U.dim(v),
+    known: n => n === String(sv.tie || '').trim() || ffNameWhere(sv, n) === 'map',   // the map's stations have their own LRUDs
+    declSource: info.decl ? info.decl.src : '',
+  });
+}
+async function ffCheckSurvey(sv) {
+  const issues = ffSurveyIssues(sv);
+  const box = el('div', 'ff-check-list');
+  const groups = [['fix', '⚠ To fix'], ['look', '👀 Worth a look'], ['info', 'ℹ Missing facts']];
+  let n = 0;
+  groups.forEach(([lvl, title]) => {
+    const g = issues.filter(i => i.level === lvl);
+    if (!g.length) return;
+    box.appendChild(el('div', 'ff-check-h', `${title} (${g.length})`));
+    g.forEach(i => {
+      n++;
+      const label = i.from ? `${i.from} → ${i.to}` : i.text;
+      const row = fpRow(lvl === 'fix' ? '⚠' : lvl === 'look' ? '·' : 'ℹ', label, i.from ? i.text : '', i.shot ? () => {
+        const m = row.closest('.ff-modal'); if (m) m.remove();
+        ffEditShot = i.shot; ffPanelSurvey = sv.id; ffRenderPanel();
+      } : null);
+      box.appendChild(row);
+    });
+  });
+  const fixes = issues.filter(i => i.level === 'fix').length;
+  if (!n) box.appendChild(el('div', 'ff-check-ok', 'Nothing to look at: every shot reads, ties in and closes within 2%.'));
+  const len = U.len(ffSurveyLength(sv));
+  const r = await ffDialog({ title: `Check “${sv.name}”`, wide: true,
+    text: `${sv.shots.length} shots · ${len}${sv.splays && sv.splays.length ? ' · ' + sv.splays.length + ' splays' : ''}. Tap a shot to edit it.`,
+    body: box,
+    buttons: [{ label: 'Close', value: null }, { label: fixes ? `Mark checked anyway (${fixes} to fix)` : 'Mark checked', value: 'ok', primary: !fixes }] });
+  if (!r) return;
+  const prev = sv.checked ? ffClone(sv.checked) : null;
+  ffRecord('survey.set', { sid: sv.id, patch: { checked: { by: ffWho(), t: ffNowIso(), fp: FieldExport.fingerprint(sv), fix: fixes } }, prev: { checked: prev } });
+  showToast(`“${sv.name}” marked checked`);
+}
+async function ffExportSurveys(ids) {
+  const list = ids.map(id => ffState.surveys[id]).filter(Boolean);
+  if (!list.length) return;
+  const fmt = await ffChoose(list.length > 1 ? `Export ${list.length} surveys` : `Export “${list[0].name}”`,
+    'For Compass, Walls, Survex, Therion or a spreadsheet. Readings go out as typed; declination is the one FLEX Field used.',
+    [{ label: 'Compass .dat (no splays)', value: 'dat' }, { label: 'CSV (shots and splays)', value: 'csv' }]);
+  if (!fmt) return;
+  const out = list.map(sv => {
+    const info = ffBuiltInfo[sv.id] || {};
+    return Object.assign(ffClone(sv), { cave: sv.cave || META.name || '', declUsed: info.decl ? info.decl.v : null });
+  });
+  const opts = { num: (raw, kind) => ffParseNum(raw, kind), cave: META.name || '' };
+  const r = fmt === 'dat' ? FieldExport.toCompass(out, opts) : FieldExport.toCsv(out, opts);
+  const base = list.length === 1 ? list[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  const name = fieldFileName(fmt).replace('-field-', '-survey' + (base ? '-' + base : '') + '-');
+  fieldSaveFile(name, fmt === 'dat' ? 'text/plain' : 'text/csv', r.text);
+  if (r.warnings.length) showToast(r.warnings.join('; '));
 }
 
 // ── Update a cave from a PLT on the phone (approximate) ──────────────────────

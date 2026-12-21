@@ -235,5 +235,15 @@ const near = (a, b, tol = 1e-3) => Math.abs(Number(a) - Number(b)) <= tol;
   ok('rename: reduces from the tie', p2 && near(p2[0], 110) && near(p2[1], 210) && near(p2[2], 50), p2);
 }
 
+// Short data lines: splays without LRUD columns kept; a short shot kept with a warning.
+{
+  const th = ['survey short', 'centreline', 'units length meters', 'data normal from to length compass clino left right up down',
+    '1 2 3 10 0 1 1 1 1', '1 - 1.5 0 0', '2 3 4 20', 'endcentreline', 'endsurvey'].join('\n');
+  const r = SF.parse('short.th', th), sv = r.surveys[0];
+  ok('short: splay without LRUD kept', sv.splays.length === 1, sv.splays);
+  ok('short: shot without clino kept', sv.shots.length === 2 && sv.shots[1].inc === '', sv.shots);
+  ok('short: warned once', [...r.warnings, ...sv.warnings].filter(w => /fewer readings/.test(w)).length === 1, [r.warnings, sv.warnings]);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
