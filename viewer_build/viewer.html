@@ -547,6 +547,7 @@
       <details class="help-sec">
         <summary class="help-section">FIELD SURVEY</summary>
         <div class="help-row"><span class="help-icon">📐</span><span class="help-desc">Shots start at the station you tied the survey to (✎ Edit on its card → Survey from here). The form suggests station names the cave does not have yet; a shot to a name that exists closes a loop onto that station and is drawn over the line already there. <b>🗺 Show on map</b> takes the view to your shots.</span></div>
+        <div class="help-row"><span class="help-icon">⤓</span><span class="help-desc">A survey from another app (TopoDroid, SexyTopo, Therion <b>.th</b>, Survex <b>.svx</b>, Compass <b>.dat</b>, a <b>CSV</b> of shots): select the station it starts from, ✎ Edit → 📐 Survey from here → <b>⤓ Import a file</b>. Say which station of the file that is; names the cave already has are ties if you tick them, the others get a prefix. Splays are hidden until <b>Show splays</b> in the survey. One undo in 📝 Change log takes the import back.</span></div>
         <div class="help-row"><span class="help-icon">🧭</span><span class="help-desc">Declination is worked out offline (World Magnetic Model, for the survey’s date) at the tie-in: “Declination 10.3° E (WMM 2026 at T6)”. Type your own (12 W) to override it; <b>Use WMM</b> goes back. <b>Backsights</b> shows the back readings; tap again to hide them.</span></div>
         <div class="help-row"><span class="help-icon">📍</span><span class="help-desc"><b>Use my location</b> takes one GPS fix (no network). For a survey tied to no station of the map, the declination is worked out there, and its first station can be placed at the fix (approximate, marked ≈). ＋ New survey with no station selected starts at your location.</span></div>
       </details>
@@ -735,6 +736,8 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/from-you.js"></script>
 <script src="libs/utif.js"></script>
 <script src="libs/field-where.js"></script>
+<script src="libs/survey-formats.js"></script>
+<script src="libs/field-import.js"></script>
 <script src="libs/route-search.js"></script>
 <script src="libs/viewer-inventory.js"></script>
 <script src="libs/scan-import.js"></script>
@@ -4989,6 +4992,17 @@ let ffBuilt = [];                        // field surveys as viewer survey objec
 let ffBuiltInfo = {};                    // survey id → { placed, closures[], loose[], stations Map }
 const ffWallGroup = new THREE.Group();
 scene.add(ffWallGroup);
+// Splays of imported surveys: one line batch for all of them (one draw call), hidden until switched on in a
+// survey's panel; the choice is kept on this device. Built only when the field surveys change.
+const ffSplayGroup = new THREE.Group();
+scene.add(ffSplayGroup);
+let ffSplaysOn = (() => { try { return localStorage.getItem('flexfield_splays') === '1'; } catch (_) { return false; } })();
+ffSplayGroup.visible = ffSplaysOn;
+function ffSetSplays(on) {
+  ffSplaysOn = !!on; ffSplayGroup.visible = ffSplaysOn;
+  try { localStorage.setItem('flexfield_splays', ffSplaysOn ? '1' : '0'); } catch (_) {}
+  if (typeof requestRender === 'function') { requestRender(); wakeRender(); }
+}
 
 const ffNowIso = () => new Date().toISOString();
 const ffUid = () => FL.uid(12);
@@ -6347,10 +6361,34 @@ function ffCompute() {
     // LRUD measured in this survey at an exported station (the tie-in) too.
     lr.forEach((v, name) => { if (!res.pos.has(ffKey(cave, name)) && known.has(ffKey(cave, name)) && !(gpsStart && name === tieName))
       out.stations.push({ name, xyz: known.get(ffKey(cave, name)), lrud: v, _tie: true }); });
+    // Splays: from their station's place (this survey's, or one the map or an earlier survey has), with the
+    // survey's declination and grid convergence, as its shots.
+    if (Array.isArray(sv.splays) && sv.splays.length) {
+      const unit = (sv.lenUnit || 'ft') === 'ft' ? FF_FT : 1, D = (res.decl && res.decl.v) || 0, C = res.conv || 0;
+      out.splays = [];
+      sv.splays.forEach(sp => {
+        const k = ffKey(cave, sp.from), p = res.pos.get(k), a = p ? [p.x, p.y, p.z] : known.get(k);
+        const L = ffParseNum(sp.len).v, az = ffParseNum(sp.az).v, inc = ffParseNum(sp.inc).v || 0;
+        if (!a || !(L > 0)) return;
+        const g = ((az == null ? 0 : az) + D - C) * Math.PI / 180, i = inc * Math.PI / 180, hz = L * unit * Math.cos(i);
+        out.splays.push([a, [a[0] + hz * Math.sin(g), a[1] + hz * Math.cos(g), a[2] + L * unit * Math.sin(i)]]);
+      });
+    }
     ffBuilt.push(out);
     ffBuiltInfo[id] = { ...res, lruds: lr };
   });
   ffBuildWalls();
+  ffBuildSplays();
+}
+function ffBuildSplays() {
+  ffSplayGroup.children.slice().forEach(m => { ffSplayGroup.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  const pos = [];
+  ffBuilt.forEach(sv => (sv.splays || []).forEach(([a, b]) => pos.push(...a, ...b)));
+  if (!pos.length) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  ffSplayGroup.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: FF_COLOR, transparent: true, opacity: 0.45, depthWrite: false })));
+  if (ffSplaysOn && typeof requestRender === 'function') { requestRender(); wakeRender(); }
 }
 
 // ── Field survey: walls (blocky: one box per shot, FLEX's Blocky mode) ────────
@@ -6514,10 +6552,11 @@ async function ffNewSurvey(tieSt) {
   const n = ffState.order.length + 1;
   const r = await ffDialog({
     title: 'New field survey',
-    text: `Tied to ${tie}${cave ? ' (' + cave + ')' : ''}. Shots start from there.`,
+    text: `Tied to ${tie}${cave ? ' (' + cave + ')' : ''}. Shots start from there. Or import a survey file (TopoDroid, SexyTopo, Therion, Survex, Compass .dat, CSV) tied here.`,
     input: { value: `Field ${n} ${new Date().toLocaleDateString()}`, placeholder: 'Survey name' },
-    buttons: [{ label: 'Cancel', value: null }, { label: 'Start', value: 'ok', primary: true }],
+    buttons: [{ label: 'Cancel', value: null }, ...(window.FieldImport ? [{ label: '⤓ Import a file', value: 'import' }] : []), { label: 'Start', value: 'ok', primary: true }],
   });
+  if (r && r.button === 'import') { FieldImport.start(st); return; }
   if (!r || !r.value.trim()) return;
   const id = ffUid(), d = new Date();
   // tieAt: where the station was tapped (lat / lon), so a cave that uses the name twice ties to the right one.
@@ -6570,7 +6609,7 @@ function ffRenderPanel() {
 }
 function ffSurveyLength(sv) {
   const unit = (sv.lenUnit || 'ft') === 'ft' ? FF_FT : 1;
-  return sv.shots.reduce((a, s) => { const v = ffParseNum(s.len).v; return a + (v > 0 ? v * unit : 0); }, 0);
+  return sv.shots.reduce((a, s) => { const v = ffParseNum(s.len).v; return a + (v > 0 && s.flags !== 'dup' && s.flags !== 'surface' ? v * unit : 0); }, 0);
 }
 function ffRenderSurveyList(body) {
   const ids = ffState.order.filter(id => ffState.surveys[id]);
@@ -6642,6 +6681,20 @@ function ffRenderSurvey(body, sv) {
   body.appendChild(set);
   const conv = info.conv || 0;
   body.appendChild(el('div', 'fp-note', `${sv.gpsStart ? 'Starts at ' + sv.tie + ' (your GPS fix, approximate)' : 'Tied to ' + sv.tie}${sv.cave ? ' · ' + sv.cave : ''} · ${sv.shots.length} shots · ${U.len(ffSurveyLength(sv))} · grid = az + ${(decl.v).toFixed(2)}° decl ${conv >= 0 ? '−' : '+'} ${Math.abs(conv).toFixed(2)}° conv`));
+
+  // Imported from a file (libs/field-import.js): where from, the team, and its splays (drawn only when switched on).
+  if (sv.source || sv.team || (sv.splays && sv.splays.length)) {
+    const bits = [];
+    if (sv.source) bits.push(`Imported from ${sv.source.file}${sv.source.imported ? ' on ' + String(sv.source.imported).slice(0, 10) : ''}`);
+    if (sv.team) bits.push('team ' + sv.team);
+    if (sv.splays && sv.splays.length) bits.push(`${sv.splays.length} splay${sv.splays.length > 1 ? 's' : ''}`);
+    body.appendChild(el('div', 'fp-note', bits.join(' · ')));
+    if (sv.splays && sv.splays.length) {
+      const sb = el('button', 'fp-btn' + (ffSplaysOn ? ' active' : ''), ffSplaysOn ? 'Splays shown (all surveys)' : 'Show splays (all surveys)');
+      sb.addEventListener('click', () => { ffSetSplays(!ffSplaysOn); ffRenderPanel(); });
+      const row = el('div', 'fp-row'); row.appendChild(sb); body.appendChild(row);
+    }
+  }
 
   // Shot form
   ffRenderShotForm(body, sv);
