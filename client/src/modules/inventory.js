@@ -676,7 +676,7 @@
       const add = btn(['plus', 'Cache off the map…'], () => addOffMap(), 'small');
       add.title = 'Gear kept somewhere with no map position: a storage unit, a truck';
       b.appendChild(add);
-      if (pj.pid) b.appendChild(el('div', 'pj-sub', 'FLEX writes each of the project’s inventories as a readable list in the project folder: Inventory/<name>.csv.'));
+      if (pj.pid) b.appendChild(el('div', 'pj-sub', 'FLEX writes each of the project’s inventories as a readable list in the project folder: Inventory/<name>.csv, with the log’s photos in Inventory/<name> photos/.'));
     });
   }
 

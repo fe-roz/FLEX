@@ -153,7 +153,25 @@ function invWhere(FL, P, target) {
   if (t.kind === 'place') return (t.place || 'somewhere') + ' (off the map)';
   return '';
 }
-function inventoryCsv(FL, P, inv) {
+// Photos of a dated log go beside the lists, in Inventory/<list name> photos/, one file per photo named by its entry's
+// date and the start of its fingerprint ("2026-02-01 1a2b3c4d5e.jpg"): the name says which entry it is from, and FLEX
+// knows its own copies by it (a file is FLEX's only when its content still has that fingerprint).
+const PHOTO_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp']);
+const PHOTO_RE = /^(\d{4}-\d{2}-\d{2}|undated) ([0-9a-f]{10})\.(jpg|jpeg|png|webp)$/;
+const photoDirOf = csvName => String(csvName).replace(/\.csv$/i, '') + ' photos';
+const photoFile = (p, date) => `${/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : 'undated'} ${p.h.slice(0, 10)}.${p.ext}`;
+/** The photos of an inventory's log: [{ h, ext, file }], each photo once (its first entry's date). */
+function inventoryPhotos(inv) {
+  const seen = new Set(), out = [];
+  (inv.mode === 'list' ? [] : inv.log || []).forEach(e => (e.photos || []).forEach(p => {
+    if (!p || !/^[0-9a-f]{64}$/.test(String(p.h || '')) || !PHOTO_EXTS.has(String(p.ext || '').toLowerCase()) || seen.has(p.h)) return;
+    seen.add(p.h);
+    const q = { h: p.h, ext: String(p.ext).toLowerCase() };
+    out.push(Object.assign(q, { file: photoFile(q, e.date) }));
+  }));
+  return out;
+}
+function inventoryCsv(FL, P, inv, photoDir) {
   const L = [csvRow([INV_MARK, 'inv:' + inv.id]), csvRow(['Inventory', inv.name || 'Inventory']), csvRow(['At', invWhere(FL, P, inv.target)])];
   if (inv.desc) L.push(csvRow(['Description', inv.desc]));
   L.push(csvRow(['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log']));
@@ -163,13 +181,15 @@ function inventoryCsv(FL, P, inv) {
   } else {
     L.push(csvRow(['Last checked', inv.checked || 'never']), '', csvRow(['Contents']), csvRow(['Item', 'Quantity', 'First left', 'Last changed', 'Last checked']));
     (inv.contents || []).forEach(c => L.push(csvRow([c.name, c.qty, c.first || '', c.changed || '', c.checked || ''])));
-    L.push('', csvRow(['Log']), csvRow(['Date', 'By', 'What', 'Items', 'Note', 'Photos']));
+    const ph = new Map(inventoryPhotos(inv).map(p => [p.h, p.file]));
+    L.push('', csvRow(['Log']), csvRow(['Date', 'By', 'What', 'Items', 'Note', photoDir ? `Photos (in "${photoDir}")` : 'Photos']));
     (inv.log || []).forEach(e => L.push(csvRow([e.date, e.by || (e.created && e.created.who) || '', e.action + (e.all ? ' (all)' : ''),
-      (e.items || []).map(i => (i.qty !== 1 ? i.qty + ' × ' : '') + i.name).join('; '), e.text || '', (e.photos || []).length || ''])));
+      (e.items || []).map(i => (i.qty !== 1 ? i.qty + ' × ' : '') + i.name).join('; '), e.text || '',
+      photoDir ? (e.photos || []).map(p => ph.get(p.h)).filter(Boolean).join('; ') : ((e.photos || []).length || '')])));
   }
   return L.join('\r\n') + '\r\n';
 }
-/** The files FLEX should have in Inventory/: [{ id, name (file name), text }], names made unique in id order. */
+/** The files FLEX should have in Inventory/: [{ id, name (file name), text, photoDir, photos }], names made unique in id order. */
 function inventoryFiles(FL, P, safeName) {
   const invs = FL.liveInventories(P).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
   const used = new Set(), out = [];
@@ -178,10 +198,11 @@ function inventoryFiles(FL, P, safeName) {
     let n = base + '.csv', k = 2;
     while (used.has(n.toLowerCase())) n = `${base} (${k++}).csv`;
     used.add(n.toLowerCase());
-    out.push({ id: inv.id, name: n, text: inventoryCsv(FL, P, inv) });
+    const photos = inventoryPhotos(inv), photoDir = photos.length ? photoDirOf(n) : null;
+    out.push({ id: inv.id, name: n, text: inventoryCsv(FL, P, inv, photoDir), photoDir, photos });
   });
   return out;
 }
 const invMarkOf = text => { const m = /^Made by FLEX from the project; change it in FLEX,inv:([A-Za-z0-9_-]+)\r?\n/.exec(text || ''); return m ? m[1] : null; };
 
-module.exports = { NAME, model, html, inventoryCsv, inventoryFiles, invMarkOf, INV_MARK };
+module.exports = { NAME, model, html, inventoryCsv, inventoryFiles, inventoryPhotos, invMarkOf, INV_MARK, PHOTO_RE, photoDirOf };
