@@ -288,6 +288,16 @@
     }
     bb.appendChild(btn(['tag', 'Tags'], () => editTags(d.id)));
     if (n) { const tp = btn(['tag', 'Tag this page…'], () => editTags(d.id, { page: G.i })); tp.dataset.act = 'tag-page'; tp.title = 'Say which station or range of stations (T6~T8) this page is about'; bb.appendChild(tp); }
+    const cmpTo = n && window._scanCompare ? window._scanCompare.forPage(d, G.i).filter(x => window._scanCompare.canCompare(x.cid, x.code)) : [];
+    if (cmpTo.length) {                                    // scan-compare.js: this page beside the shots of its survey
+      const cb = btn('Compare with survey', async () => {
+        let to = cmpTo[0];
+        if (cmpTo.length > 1) to = await choose('Compare with which survey?', 'This page is tagged to stations of more than one survey.', cmpTo.map(x => ({ label: `Survey ${x.code}`, sub: caveLabel(x.cid), value: x })));
+        if (to) window._scanCompare.open({ cid: to.cid, code: to.code, h: p.h });
+      });
+      cb.dataset.act = 'compare'; cb.title = 'This page beside the shots of its survey: check them, correct them, set the page’s status';
+      bb.appendChild(cb);
+    }
     bb.appendChild(btn(['pencil', 'Details'], () => editDoc(d.id)));
     bb.appendChild(btn(['plus', 'Pages'], () => addPages({ docId: d.id })));
     bb.appendChild(btn(['note', 'Note'], () => editNote(FL.T.doc(d.id), (FL.notesOn(pj.P, FL.T.doc(d.id))[0] || {}).id)));
@@ -365,6 +375,7 @@
       if (Object.keys(fields).length) await record('doc.page', { doc: docId, h: pg.h, fields }, 'docs');
     }
   }
+  const caveLabel = cid => { const c = pj.P && pj.P.caves && pj.P.caves[cid]; return (c && c.name) || ''; };
   function labelled(label, input) { const r = el('div', 'pj-f'); r.appendChild(el('div', 'pj-f-l', label)); r.appendChild(input); return r; }
   function kindInput(v) {
     const i = el('input', 'pj-input'); i.value = v; i.placeholder = 'sketch-plan, shot-table, trip-report…';
