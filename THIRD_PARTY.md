@@ -93,3 +93,18 @@ drawn for FLEX.
 Map layers (imagery, topographic and geology maps, terrain, LiDAR) are fetched
 from their providers at run time and are not part of FLEX. Each provider's own
 terms of use apply.
+
+### Reference layers (`client/src/modules/ref-data.js`)
+
+Fetched at run time through FLEX's server (`/proxy`), for the box of the map
+shown or of an export's area. Nothing of these is kept in the repo. Exports for
+the phone carry a copy of what lies in their area, with the credit below.
+
+| Layer | Provider and data | Terms | Address |
+|---|---|---|---|
+| Mines (USGS) | U.S. Geological Survey: Mineral Resources Data System (MRDS); USMIN prospect- and mine-related features from the USGS topographic maps | U.S. public domain; credit the USGS | https://energy.usgs.gov/arcgis/rest/services/MRData/Mineral_Resource_Data_System/FeatureServer/3, https://energy.usgs.gov/arcgis/rest/services/Hosted/USMin_Prospect_and_mine_related_map_features/FeatureServer/17 |
+| Mining claims (BLM) | U.S. Bureau of Land Management: Mineral & Land Records System (MLRS), active mining claims | U.S. public domain; credit the BLM | https://nlsdbpubgis.blm.gov/arcgis/rest/services/Mining_Claims/MiningClaims/MapServer/1 |
+| Roads with names (OSM) | OpenStreetMap data in the OpenMapTiles schema, vector tiles served by OpenFreeMap; drawn by FLEX | Data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright); OpenMapTiles schema (credit "© OpenMapTiles"); OpenFreeMap (free public instance, https://openfreemap.org) | https://tiles.openfreemap.org/planet |
+| Motor vehicle use (USFS MVUM) | USDA Forest Service: Motor Vehicle Use Map roads and trails (EDW) | U.S. public domain; the printed MVUM is the legal record | https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer/1 and /2 |
+| Hot springs (NOAA) | NOAA National Centers for Environmental Information: Thermal Springs List for the United States (1980) | CC0 1.0; credit NOAA NCEI | https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services/hot_springs/FeatureServer/0 |
+| Fossil sites (PBDB) | The Paleobiology Database: collections | CC BY 4.0 (https://paleobiodb.org/#/faq/citations); credit the Paleobiology Database | https://paleobiodb.org/data1.2/colls/list.json |

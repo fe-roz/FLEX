@@ -712,6 +712,7 @@ function handleExportTerrain(req, res) {
             update_base       = null,        // an earlier export's id (or 'auto'): also make an update package against it (export_updates.js)
             ridge_marks       = null,        // with ridgewalk: the project's marks on ridgewalking features inside the area ([{ id, kind, note, lon, lat, … }]); checked again by the exporter
             trees             = false,       // Trees and brush: the vegetation step on the LiDAR, one simple solid a tree (export_trees.py)
+            map_layer_notes   = null,        // what the browser left out of the reference map layers (ref-layers.js collect): shown in the log
         } = params;
         const hsMode  = ['lidar', 'dem', 'url', 'none', 'layer'].includes(hillshade_mode) ? hillshade_mode : 'lidar';
         // Map terrain: heights FLEX sampled from its own 3D terrain on a lon/lat
@@ -753,6 +754,8 @@ function handleExportTerrain(req, res) {
                             .replace(/[\s_]+/g, '-').slice(0, 48);
         const filename = slug ? `FLEX-${slug}.zip` : `flex_export_${jobId}.zip`;
         _exportJobs[jobId] = { status: 'running', progress: [], outPath: outZip, error: null, filename, name: mapName || 'Offline map', started: Date.now(), ended: null, cancelled: false, proc: null };
+        if (Array.isArray(map_layer_notes)) for (const m of map_layer_notes.slice(0, 12))
+            _exportJobs[jobId].progress.push('\u26a0 ' + String(m).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200));
         jsonResponse(res, { ok: true, jobId });
 
         // Write caves JSON to a temp file so Python can read it

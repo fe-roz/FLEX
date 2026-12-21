@@ -744,6 +744,39 @@
     return { version: 1, folders, items, total: live.length };
   }
   window._exportFeatures = _collectFeatures;          // tests
+
+  // ── Reference map layers for the phone (ref-layers.js): one tick box a layer ──
+  // Ticked to start: the ones on the map and shown now (looked at again each time the Export panel opens).
+  // Points inside the area; lines and areas that touch it go whole (the same test as the surface features).
+  function _areaTest(w, s, e, n, poly) {
+    const ring = poly && poly.length >= 3 ? poly : [[w, s], [e, s], [e, n], [w, n]];
+    const inside = c => c[0] >= w && c[0] <= e && c[1] >= s && c[1] <= n && (!poly || _pointInPoly(c[0], c[1], poly));
+    return (kind, cs) => {
+      if (kind === 'point') return inside(cs[0]);
+      if (cs.some(inside)) return true;
+      const closed = kind === 'area', m = cs.length - (closed ? 0 : 1);
+      for (let i = 0; i < m; i++) {
+        const a = cs[i], b = cs[(i + 1) % cs.length];
+        for (let j = 0; j < ring.length; j++) if (_segsCross(a, b, ring[j], ring[(j + 1) % ring.length])) return true;
+      }
+      return closed && cs.length >= 3 && _pointInPoly(ring[0][0], ring[0][1], cs);
+    };
+  }
+  window._exportAreaTest = _areaTest;                 // tests
+  function _refTicks() {
+    const box = document.getElementById('export_ref_list'), R = window._refLayers;
+    if (!box || !R) return;
+    const shown = new Set(((window._layerVm || {}).layers || []).filter(l => l && l.show).map(l => l.name));
+    box.innerHTML = '';
+    for (const L of R.LAYERS) {
+      const lab = document.createElement('label'); lab.style.cssText = 'display:block; margin:1px 0;';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'export_ref_' + L.key; cb.dataset.ref = L.key; cb.checked = shown.has(L.name);
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + L.name));
+      box.appendChild(lab);
+    }
+  }
+  window._exportRefTicks = _refTicks;
+  const _refChosen = () => Array.from(document.querySelectorAll('#export_ref_list input[data-ref]')).filter(c => c.checked).map(c => c.dataset.ref);
   // The section shows when the open project has surface items; the line under the tick box says how many fall inside.
   let _featKey = '';
   function _refreshFeaturesInfo() {
@@ -777,7 +810,13 @@
     cb.checked = v === '1';                              // off unless it was ticked on this computer
     cb.addEventListener('change', () => { try { localStorage.setItem('flex.export.export_features_on', cb.checked ? '1' : '0'); } catch (_) {} });
     // While the Export panel is open: the project, its items and the drawn area can all change under it.
-    setInterval(() => { if (_exportCollapsible && _exportCollapsible.classList.contains('show')) { _refreshFeaturesInfo(); _exportEstimate(); } }, 1200);
+    let _wasOpen = false;
+    setInterval(() => {
+      const open = !!(_exportCollapsible && _exportCollapsible.classList.contains('show'));
+      if (open && !_wasOpen) _refTicks();                 // each time the panel opens: what is on the map now
+      _wasOpen = open;
+      if (open) { _refreshFeaturesInfo(); _exportEstimate(); }
+    }, 1200);
   })();
 
   // ── Documents: how many the export would carry ───────────────────────────
@@ -1138,8 +1177,26 @@
     document.getElementById('export_download_wrap').style.display = 'none';
     _setProgress(0, mapTerrain ? 'Reading the map terrain…' : 'Submitting…');
 
+    // Reference map layers (ref-layers.js): fetched here for the area, added to the surface features under "Map layers"
+    const refKeys = _refChosen();
+    const withRef = b => {
+      if (!refKeys.length || !window._refLayers) return b;
+      _setProgress(1, 'Map layers: asking their providers…');
+      const room = 20000 - ((b.features && b.features.items.length) || 0);
+      return window._refLayers.collect(refKeys, [w, s, e, n], _areaTest(w, s, e, n, poly), m => _setProgress(1, m),
+                                       { maxItems: Math.max(0, room), maxPositions: 300000 })
+        .then(r => {
+          if (r.items.length) {
+            const f = b.features || { version: 1, folders: [], items: [] };
+            b.features = { version: 1, folders: f.folders.concat(r.folders), items: f.items.concat(r.items) };
+          }
+          if (r.notes.length) b.map_layer_notes = r.notes;
+          return b;
+        });
+    };
+
     // Map terrain: read the heights here first, then send them with the job.
-    const ready0 = !mapTerrain ? Promise.resolve(body)
+    const ready0 = !mapTerrain ? Promise.resolve(body).then(withRef)
       : _sampleMapTerrain(w, s, e, n, mapCell, (f, cell, count) =>
           _setProgress(Math.round(f * 10), `Reading the map terrain: ${Math.round(f * 100)}% of ${count.toLocaleString()} heights (${cell} m)…`))
         .then(async g => {
@@ -1148,7 +1205,7 @@
           body.resolution = g.cell;
           _setProgress(10, 'Submitting…');
           return body;
-        });
+        }).then(withRef);
 
     // The project's terrain patches over the box, and a map layer chosen as satellite / hillshade (custom-layers.js)
     const ready = ready0.then(b => window._customLayers && window._customLayers.exportExtras
