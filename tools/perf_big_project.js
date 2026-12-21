@@ -1,7 +1,7 @@
 // How FLEX copes with a very large set of surface features (a whole GPS-app account): made-up data only
 // (tools/make_big_features.js), in headless Chromium.
 //   NODE_PATH=~/flex-tests/node_modules node tools/perf_big_project.js [options]
-//   --points 40000 --tracks 6000 --areas 300 --folders 400   the size of the set (the generator's options)
+//   --points 40000 --tracks 6000 --areas 300 --folders 400   the size of the set (the generator's options), or --shape account
 //   --gpu             use the GPU (Vulkan), as on the test machine. Without it Chromium draws in software: the
 //                     frame rates are then only good for comparing one run with another, not as real numbers.
 //   --import kml|geojson   bring the set in through 📍 Surface › Import (a file) instead of opening it ready-made; times the import
@@ -32,7 +32,7 @@ cp.execSync(`sed -i "s/port: 8081/port: ${PORT}/" "${APP}/settings.js"`);
 // The made-up project, written as one device's log (what a sync file or an import leaves on disk).
 const OUT = {}, say = (k, v) => { OUT[k] = v; console.log(k, JSON.stringify(v)); };
 let t0 = Date.now();
-const data = G.generate({ points: num('points'), tracks: num('tracks'), areas: num('areas'), folders: num('folders'), seed: num('seed') });
+const data = G.generate({ shape: arg('shape', undefined), points: num('points'), tracks: num('tracks'), areas: num('areas'), folders: num('folders'), seed: num('seed') });
 const LIB = path.join(APP, 'user_files', 'library'), LOGDIR = path.join(LIB, 'p-big');
 fs.mkdirSync(LOGDIR, { recursive: true });
 const IMPORT = arg('import', '');
@@ -43,6 +43,7 @@ const home = data.groups[0];                                   // the fullest fo
 say('data', { folders: data.groups.length, points: data.features.filter(f => f.kind === 'point').length, tracks: data.features.filter(f => f.kind === 'line').length, areas: data.features.filter(f => f.kind === 'area').length,
   vertices: data.verts, logMB: +(logText.length / 1e6).toFixed(1), logGzipMB: SKIP.has('sync') ? null : +(zlib.gzipSync(logText, { level: 6 }).length / 1e6).toFixed(1), genMs: Date.now() - t0 });
 const homeLL = [G.LON0 + home.x / (111320 * Math.cos(G.LAT0 * Math.PI / 180)), G.LAT0 + home.y / 110540];
+data.features0 = data.features.filter(f => f.coords.length).length * 0.9;
 const somePoint = data.features.find(f => f.kind === 'point' && f.group === home.id && f.name);
 data.features.length = 0;
 
@@ -133,7 +134,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
       out.entities = window._pjfState.src ? window._pjfState.src.entities.values.length : 0; out.dots = window._pjfState.dots ? window._pjfState.dots.length : 0; out.farLines = window._pjfState.farLines ? window._pjfState.farLines.size : 0;
       FlexLib.replayProject = rp;
       return out;
-    }, data.groups.length ? num('points') ?? 40000 : 0);
+    }, data.features0);
     await p.waitForTimeout(3000);
     r.heapMB = await heapMB();
     return r;
