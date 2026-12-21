@@ -6,8 +6,9 @@
 //                     frame rates are then only good for comparing one run with another, not as real numbers.
 //   --import kml|geojson   bring the set in through 📍 Surface › Import (a file) instead of opening it ready-made; times the import
 //   --view 1400x860   the window's size; a small one (480x300) makes software drawing bearable when there is no GPU
+//   --shot file.png   a picture of the page with the table open (the table step)
 //   --secs 6          seconds measured per camera view
-//   --skip open,fps,list,search,edit,pick,hover,sync    leave steps out
+//   --skip open,fps,list,search,edit,pick,hover,table,sync    leave steps out
 //   --profile import|open|fps|search|edit   a CPU profile of that step (top self-time functions)
 //   --kit ~/flex-tests --port 8393 --repo <checkout>
 // Prints one line per step, then one JSON line with everything.
@@ -225,6 +226,36 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     await p.waitForTimeout(2500);
     return p.evaluate(a => { const e = window._pjf.entityFor(a.id), F = window._pjfState; return { light: true, becameEntity: F.promoted.has(a.id), isEntity: !!(e && e.properties && e.properties.featureId.getValue() === a.id), promoted: F.promoted.size, dots: F.dots.length }; }, at);
   }, 120000);
+
+  // ▦ Table (feature-table.js): open, filter, sort, select everything listed, move it to a new folder in one save.
+  await step('table', async () => {
+    const r = await p.evaluate(async () => {
+      const T = window._featTable; if (!T) return { missing: true };
+      const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+      let t = performance.now(); T.open(); out.openMs = Math.round(performance.now() - t);
+      const S = T.state, root = document.getElementById('feat-table');
+      out.rows = S.rows.length; out.rowsBuilt = root.querySelectorAll('.ft-r').length;
+      const q = root.querySelector('[data-q]'); q.value = 'pit 1'; t = performance.now(); q.dispatchEvent(new Event('input')); await wait(200);
+      out.filterMs = Math.round(performance.now() - t - 200); out.listed = S.view.length;
+      t = performance.now(); root.querySelector('[data-sort="lat"]').click(); out.sortMs = Math.round(performance.now() - t);
+      root.querySelector('[data-act="all"]').click(); out.selected = S.sel.size;
+      const before = Object.keys(window._pj.P.groups).length;
+      t = performance.now(); root.querySelector('[data-act="move"]').click(); await wait(150);
+      const box = document.querySelector('.pj-modal'), sel = box.querySelector('select'); sel.value = '+'; sel.dispatchEvent(new Event('change'));
+      box.querySelector('input.pj-input').value = 'Sorted pits';
+      [...box.querySelectorAll('button')].find(b => /Move/.test(b.textContent)).click();
+      for (let i = 0; i < 600 && Object.keys(window._pj.P.groups).length === before; i++) await wait(50);
+      await wait(300);
+      out.moveMs = Math.round(performance.now() - t - 450);
+      const g = Object.values(window._pj.P.groups).find(x => x.name === 'Sorted pits');
+      out.moved = g ? Object.values(window._pj.P.features).filter(f => f.group === g.id && !f.removed).length : 0;
+      out.stillSelected = S.sel.size;
+      return out;
+    });
+    if (arg('shot', '') && !r.missing) { await p.waitForTimeout(1500); await p.screenshot({ path: String(arg('shot')) }); }
+    await p.evaluate(() => window._featTable && window._featTable.close());
+    return r;
+  }, 300000);
 
   // A sync file: choosing what goes in it (the zip is about the size of the gzipped log, in "data" above).
   await step('sync', () => p.evaluate(() => {
