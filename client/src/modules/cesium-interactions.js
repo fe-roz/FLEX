@@ -8,6 +8,8 @@
 //   isLatchedFlag(name)        -> true if key-up does NOT clear the flag (toggles)
 //   clampFlyMult(m), FLY_MULT_MIN, FLY_MULT_MAX   (wheel speed multiplier, 0.1..64)
 //   flySpeedMps(hag)           -> fly speed in m/s from height above ground
+//   flyGroundKeepM(hag), flyGroundRefreshDue(ageMs, distM)   (the background ground fetch for fly speed)
+//   smoothFlySpeed(prev, target, dt[, tau]), FLY_SPEED_TAU_S  (eased fly speed)
 //   downloadBlob(filename, blob)   (browser helper; uses document only when called)
 // Setup (Cesium passed in, never imported):
 //   setupCesiumInteractions({ Cesium, cesiumViewer, scene, canvas, flags, viewModel, potreeViewer,
@@ -104,6 +106,22 @@ export const clampFlyMult = m => (Number.isFinite(m) ? Math.min(FLY_MULT_MAX, Ma
 // Fly speed (m/s) from the height above ground (m): 10 m/s at the ground, +0.125 m/s per metre above it
 // (a quarter of the earlier climb), floor 2, cap 20000.
 export const flySpeedMps = hag => Math.min(20000, Math.max(2, 10 + 0.125 * hag));
+
+// The terrain's detailed ground height under the camera (fetched in the background while flying) stays in use
+// up to this far from where it was taken: 200 m near the ground, the height above it higher up (an error in
+// the ground then changes the speed by only a small part). Past it the coarse drawn tile stands in, which can
+// be 100 m and more off; it used to be 200 m at any height, so fast flights kept dropping onto the coarse
+// height between two fetches and the speed jumped (a hitch) about once a second.
+export const flyGroundKeepM = hag => Math.max(200, Number.isFinite(hag) ? hag : 0);
+// A new fetch once the camera has moved 30 m and a second has passed, or at once after 100 m (fast flight).
+export const flyGroundRefreshDue = (ageMs, distM) => distM >= 30 && (ageMs >= 1000 || distM >= 100);
+// Speed changes from the ground height ease in over about a quarter second (frame-rate independent),
+// so a new ground fetch or a cliff below is a smooth change, not a step. The wheel multiplier is not eased.
+export const FLY_SPEED_TAU_S = 0.25;
+export function smoothFlySpeed(prev, target, dt, tau = FLY_SPEED_TAU_S) {
+  if (!(prev > 0) || !(dt > 0) || !(tau > 0)) return target;
+  return prev + (target - prev) * (1 - Math.exp(-dt / tau));
+}
 
 export function downloadBlob(filename, blob) {
 if (window.navigator.msSaveOrOpenBlob) {
@@ -265,11 +283,12 @@ let _flyGround = null;   // { lon, lat, h }
 // (at most once a second, and only after moving 30 m) and used while it is
 // fresh and close; getHeight is the stand-in until it arrives. It works with
 // the globe hidden too (H), since it asks the terrain, not the drawn tiles.
+let _flyMps = null;      // the eased fly speed (m/s, before the wheel multiplier)
 let _flyGroundFine = null, _flyGroundBusy = false;   // { lon, lat, h, t }
 const _flyGroundDist = (a, carto) => Math.hypot(a.lat - carto.latitude, (a.lon - carto.longitude) * Math.cos(carto.latitude)) * 6371000;
 function _flyRefineGround(carto) {
   const f = _flyGroundFine, now = performance.now();
-  if (_flyGroundBusy || (f && (now - f.t < 1000 || _flyGroundDist(f, carto) < 30))) return;
+  if (_flyGroundBusy || (f && !flyGroundRefreshDue(now - f.t, _flyGroundDist(f, carto)))) return;
   const tp = scene.terrainProvider;
   if (!tp) return;
   _flyGroundBusy = true;
@@ -282,7 +301,7 @@ function _flyRefineGround(carto) {
 function _flyHeightAboveGround(carto) {
   _flyRefineGround(carto);
   const f = _flyGroundFine;
-  if (f && _flyGroundDist(f, carto) < 200) {
+  if (f && _flyGroundDist(f, carto) < flyGroundKeepM(carto.height - f.h)) {
     _flyGround = { lon: f.lon, lat: f.lat, h: f.h };
     return carto.height - f.h;
   }
@@ -746,7 +765,8 @@ if (flags.Fly) {
     // above sea level, which made even the slowest setting fast over high
     // ground.
     const hag = Math.max(0, _flyHeightAboveGround(camera.positionCartographic));
-    const mps = flySpeedMps(hag);
+    _flyMps = smoothFlySpeed(_flyMps, flySpeedMps(hag), _flyDt);
+    const mps = _flyMps;
     moverRateMultiplyer = _clampFlyMult(moverRateMultiplyer);
     moveRate = mps * moverRateMultiplyer * _flyDt;
 
@@ -772,6 +792,7 @@ if (flags.Fly) {
     camera.moveRight(moveRate*0.75);
   }
 }else{
+  _flyMps = null;
   _setCameraButtons(true);
   scene.screenSpaceCameraController.enableZoom = true;
   scene.screenSpaceCameraController.enableRotate = true;
