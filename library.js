@@ -744,7 +744,7 @@ function writeInventoryFiles(pd, P) {
   const res = { written: [], removed: [] };
   let have = [];
   try { have = fs.readdirSync(dir).filter(n => /\.csv$/i.test(n)); } catch (_) {}
-  if (!want.length && !have.length) return res;
+  if (!want.length && !have.length && !fs.existsSync(dir)) return res;
   const mine = new Map();                                 // file name → inventory id, for FLEX's own files
   have.forEach(n => { try { const fd = fs.openSync(path.join(dir, n), 'r'), b = Buffer.alloc(200); const k = fs.readSync(fd, b, 0, 200, 0); fs.closeSync(fd); const id = PIX.invMarkOf(b.slice(0, k).toString('utf8')); if (id) mine.set(n, id); } catch (_) {} });
   const keep = new Set();
@@ -761,7 +761,45 @@ function writeInventoryFiles(pd, P) {
     res.written.push('Inventory/' + n);
   }
   mine.forEach((id, n) => { if (!keep.has(n)) { try { fs.unlinkSync(path.join(dir, n)); res.removed.push('Inventory/' + n); } catch (_) {} } });
+  writeInventoryPhotos(dir, want, res);
   return res;
+}
+/**
+ * The dated logs' photos as plain files beside the lists: Inventory/<list> photos/<date> <fingerprint start>.<ext>, copied
+ * from the project's pictures (.flex/renders). A photo already there is not copied again. FLEX takes away only its own
+ * copies that no list names any more (a photo taken out of an entry, an inventory renamed or removed): a file with its
+ * name pattern whose content still has that fingerprint. A folder left empty by that goes too; anything else is never touched.
+ */
+function writeInventoryPhotos(dir, want, res) {
+  res.photos = { copied: [], removed: [], missing: 0 };
+  const wanted = new Map();                                     // folder → Set of file names
+  for (const w of want) {
+    if (!w.photoDir || !w.photos || !w.photos.length) continue;
+    const pdir = path.join(dir, w.photoDir), names = wanted.get(w.photoDir) || new Set();
+    wanted.set(w.photoDir, names);
+    for (const p of w.photos) {
+      names.add(p.file);
+      const f = path.join(pdir, p.file);
+      if (fs.existsSync(f)) continue;
+      const src = blobPath(p.h + '.' + p.ext);
+      if (!src) { res.photos.missing++; continue; }
+      try { fs.mkdirSync(pdir, { recursive: true }); fs.copyFileSync(src, f + '.part'); fs.renameSync(f + '.part', f); res.photos.copied.push('Inventory/' + w.photoDir + '/' + p.file); }
+      catch (e) { try { fs.unlinkSync(f + '.part'); } catch (_) {} console.warn('[inventory photos]', e.message); }
+    }
+  }
+  let dirs = [];
+  try { dirs = fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory() && / photos$/.test(d.name)).map(d => d.name); } catch (_) {}
+  for (const d of dirs) {
+    const keep = wanted.get(d) || new Set(), pdir = path.join(dir, d);
+    let files = [], took = 0;
+    try { files = fs.readdirSync(pdir); } catch (_) { continue; }
+    for (const n of files) {
+      const m = PIX.PHOTO_RE.exec(n);
+      if (!m || keep.has(n)) continue;
+      try { if (!sha256(fs.readFileSync(path.join(pdir, n))).startsWith(m[2])) continue; fs.unlinkSync(path.join(pdir, n)); took++; res.photos.removed.push('Inventory/' + d + '/' + n); } catch (_) {}
+    }
+    if (took) { try { if (!fs.readdirSync(pdir).length) fs.rmdirSync(pdir); } catch (_) {} }
+  }
 }
 function scheduleIndex(pid) {
   if (process.env.FLEX_PROJECT_INDEX === '0') return;

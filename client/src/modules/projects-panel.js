@@ -227,6 +227,7 @@
     bar.append(c, d);
     box.append(t, bar);
     if (S.topodroid) box.appendChild(el('div', 'pj-sub', `+ ${S.topodroid} TopoDroid survey${S.topodroid === 1 ? '' : 's'} (digital, nothing to digitize)`));
+    if (S.noshots) box.appendChild(el('div', 'pj-sub', `+ ${S.noshots} page${S.noshots === 1 ? '' : 's'} with no shots (sketches, set in Compare with scan)`));
     return box;
   }
   function top(root, section) {

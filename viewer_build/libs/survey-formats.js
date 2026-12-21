@@ -172,14 +172,16 @@
   // One data line in normal style → { shot } | { splay } | null, by S.order.
   function readNormal(S, toks, comment, line, warn) {
     const v = {};
-    let i = 0;
+    let i = 0, short = false;
     for (const role of S.order) {
       if (role === 'rest') break;
       const t = toks[i++];
-      if (t == null) return null;
+      if (t == null) { short = true; break; }          // fewer readings than the data line names
       if (role !== 'skip') v[role] = t;
     }
     if (v.from == null || v.to == null || v.len == null) return null;
+    if (short && !isSplayName(v.to) && !isSplayName(v.from) && !S.flags.splay)
+      warn(`line ${line}: fewer readings than the data line names; the missing ones are left empty`);
     const len = parseFloat(v.len);
     if (!isFinite(len)) { warn(`line ${line}: length "${v.len}" is not a number, shot left out`); return null; }
     const L = len * S.len.k;
@@ -393,7 +395,7 @@
   function parseCsv(text, base) {
     const fileWarn = [];
     const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
-    const meta = { date: '', team: '', decl: null, unit: null };
+    const meta = { date: '', team: '', decl: null, unit: null, lrudAt: 'from' };
     let header = null, sep = ',', headerLine = -1;
     const pickSep = l => [',', ';', '\t'].map(s => [s, l.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
     const unitIn = s => { const m = /[([]\s*(m|ft|feet|meters|metres|meter|metre)\s*[)\]]/i.exec(s); return m ? (/^f/i.test(m[1]) ? 'ft' : 'm') : null; };
@@ -411,6 +413,7 @@
           const k = m[1].toLowerCase(), v = m[2].trim();
           if (k === 'date') meta.date = isoDate(v);
           else if (k === 'team') meta.team = v;
+          else if (k === 'lrud') meta.lrudAt = /\bto\b/i.test(v) ? 'to' : 'from';
           else if (k === 'declination') { const d = parseFloat(v); meta.decl = isFinite(d) ? d : null; }
           else if (k === 'units' || k === 'unit') { const u = /\b(m|meters?|metres?)\b/i.test(v) ? 'm' : /\b(ft|feet)\b/i.test(v) ? 'ft' : null; if (u) meta.unit = u; }
           else if (k === 'from' && !header) {               // "# from to tape compass clino" as the header
@@ -437,7 +440,7 @@
     const bySurvey = new Map();
     const svOf = name => {
       const k = name || base;
-      if (!bySurvey.has(k)) bySurvey.set(k, { name: k, date: meta.date, team: meta.team, decl: meta.decl, lenUnit: unit, lrudAt: 'from', shots: [], splays: [], warnings: [] });
+      if (!bySurvey.has(k)) bySurvey.set(k, { name: k, date: meta.date, team: meta.team, decl: meta.decl, lenUnit: unit, lrudAt: meta.lrudAt, shots: [], splays: [], warnings: [] });
       return bySurvey.get(k);
     };
     for (let n = headerLine + 1; n < lines.length; n++) {

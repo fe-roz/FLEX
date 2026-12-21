@@ -528,7 +528,7 @@
         <button type="button" data-target="#mapLayersCollapsible" id="rail-map" title="Map: layers and terrain"><svg class="ico"><use href="#i-map"/></svg><small>Map</small></button>
         <button type="button" data-target="#terrainCollapsible" data-rail-member hidden title="Terrain: precise ground from a DEM or from the LiDAR"><svg class="ico"><use href="#i-mountain"/></svg><small>Terrain</small></button>
         <button type="button" data-target="#offlineCollapsible" data-rail-member hidden title="Offline maps: save maps and point clouds as you browse"><svg class="ico"><use href="#i-mountain"/></svg><small>Offline</small></button>
-        <button type="button" data-target="#lidarCollapsible" title="LiDAR: point clouds, scene, ground and height, incidence"><svg class="ico"><use href="#i-cloud"/></svg><small>LiDAR</small></button>
+        <button type="button" data-target="#lidarCollapsible" title="LiDAR: point clouds, sources, scene, ground and height, incidence"><svg class="ico"><use href="#i-cloud"/></svg><small>LiDAR</small></button>
         <div class="rail-sep"></div>
         <button type="button" data-target="#featuresCollapsible" title="Surface: points, CalTopo, data files"><svg class="ico"><use href="#i-pin"/></svg><small>Surface</small></button>
         <button type="button" data-target="#caveCollapsible" title="Caves"><svg class="ico"><use href="#i-cave"/></svg><small>Caves</small></button>
@@ -606,6 +606,8 @@
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">The common actions around the spot, More… in the middle for the full menu. Off: the full menu at once.</div>
                   <label style="display:block; margin-top:8px;"><input type="checkbox" id="mm-bar-on" onchange="window._minimapBar ? window._minimapBar.setBar(this.checked) : (function (v) { try { localStorage.setItem('flex.mm.bar', v ? '1' : '0'); } catch (e) {} })(this.checked)"> Minimap top bar</label>
                   <div style="margin-top:2px; color:rgba(255,255,255,0.4);">Base map name, Layers, zoom − / +. Off: the minimap as before (its own select row, heading up).</div>
+                  <label style="display:block; margin-top:8px;"><input type="checkbox" id="lidar-sources-on" onchange="window._lidarSources ? window._lidarSources.set(this.checked) : (function (v) { try { localStorage.setItem('flex.lidar.sources', v ? '1' : '0'); } catch (e) {} })(this.checked)"> LiDAR Sources cards</label>
+                  <div style="margin-top:2px; color:rgba(255,255,255,0.4);">LiDAR › Sources: one card for USGS, OpenTopography, Local LiDAR, your own scans and a LAN server. Off: their switches and buttons go back under Scene and Local LiDAR.</div>
                   <div style="margin-top:8px;">On screen (the pill at the top of the map):
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="folded" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> folded</label>
                     <label style="margin-left:6px;"><input type="radio" name="on-screen-mode" value="open" onchange="window._onScreen &amp;&amp; window._onScreen.setMode(this.value)"> always open</label>
@@ -626,6 +628,7 @@
               try { document.getElementById('anchor-card-on').checked = localStorage.getItem('flex.ins.anchor') !== '0'; } catch (e) {}
               try { document.getElementById('ring-on').checked = localStorage.getItem('flex.ring') !== '0'; } catch (e) {}
               try { document.getElementById('mm-bar-on').checked = localStorage.getItem('flex.mm.bar') !== '0'; } catch (e) {}
+              try { document.getElementById('lidar-sources-on').checked = localStorage.getItem('flex.lidar.sources') !== '0'; } catch (e) {}
               try { var osm = localStorage.getItem('flex.onScreen') || 'folded'; document.querySelectorAll('input[name="on-screen-mode"]').forEach(function (r) { r.checked = r.value === osm || (osm !== 'open' && osm !== 'hidden' && r.value === 'folded'); }); } catch (e) {}
             </script>
 
@@ -1848,6 +1851,8 @@
 <!-- Same trip, and the Trip… action (no panel) -->
 <script src="client/src/modules/trips.js"></script>
 <script src="client/src/modules/sketches.js"></script>  <!-- sketches (scans) on a cave, survey or station; the Files view (window._sketches) -->
+<script src="client/src/modules/scan-compare-core.js"></script>  <!-- the rules of Compare with scan: pages of a survey, its .dat, splays, corrections, page marks (window._scanCore) -->
+<script src="client/src/modules/scan-compare.js"></script>  <!-- Compare with scan: a survey's shots beside its scanned pages, page status, corrections kept in FLEX (window._scanCompare) -->
 <!-- What a click on a cave selects (cave › survey › segment › station) -->
 <script src="client/src/modules/selection.js"></script>
 <script src="client/src/modules/ground-height.js"></script>  <!-- ground heights sampled once and kept (window._groundH) instead of per-frame clamping -->
@@ -1913,6 +1918,7 @@
 <script src="client/src/modules/veg-draw.js"></script>  <!-- vegetation shapes on the globe: crowns / shell, see-through, lit rims, follows the terrain shown (window._vegDraw) -->
 <script src="client/src/modules/veg-panel.js"></script>  <!-- 🔬 Analyze → Trees and brush: the look / sliders / switches for the area trees shown with window._vegDraw (window._vegPanel) -->
 <script src="client/src/modules/lidar-local.js"></script>  <!-- 📊 LiDAR → Local LiDAR: USGS LiDAR for an area found, downloaded, checked, built with Entwine and loaded from this computer (window._lidarLocal; server: lidar_local_api.js) -->
+<script src="client/src/modules/lidar-sources.js"></script>  <!-- 📊 LiDAR › Sources: a card for each place point clouds come from (USGS, OpenTopography, Local LiDAR, your own scans, LAN server); Settings › Look switch (window._lidarSources) -->
 <script src="client/src/modules/weather-panel.js"></script>  <!-- Weather card for an area: Open-Meteo models + NWS, charts, kept offline (window._weather) -->
 <script src="client/src/modules/run-on.js"></script>  <!-- Run on: this computer / server beside run buttons, the worker's jobs and status in the Jobs panel (window._runOn) -->
 <script src="client/src/modules/analyze-area.js"></script>  <!-- 🔬 Analyze by area: one area + LiDAR, tools ticked, Run ticked (/api/areas/*), processed areas and their switches, also in Layers and Terrain (window._areas) -->
