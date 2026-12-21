@@ -222,8 +222,8 @@ export function setupCaveDisplay({
     inp.disabled = true;
     inp.style.color = '#aaa';
     try {
-      const year = new Date().getFullYear();
-      const r = await fetch('/api/declination?lat=' + g.lat + '&lon=' + g.lon + '&year=' + year);
+      const when = window._declYear ? window._declYear.declYearFor(imp.parsed, g.station, g.survey) : { year: new Date().getFullYear() };
+      const r = await fetch('/api/declination?lat=' + g.lat + '&lon=' + g.lon + '&year=' + when.year);
       const data = await r.json();
       if (data.declination != null) {
         g.declination = data.declination;
