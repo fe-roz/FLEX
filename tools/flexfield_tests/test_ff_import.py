@@ -38,7 +38,8 @@ survey practice
   endcentreline
 endsurvey
 """
-CSV = """from,to,tape,compass,clino
+CSV = """# date 1995.06.01
+from,to,tape,compass,clino
 0,1,3,10,0
 1,2,2,20,0
 """
@@ -152,6 +153,8 @@ async def main():
         if 'Check the tie-in' in t: await click_modal(page, 'OK')
         sv2 = await page.evaluate('(() => { const s = Object.values(ffState.surveys).find(x => x.source && x.source.format === "csv"); return s && { unit: s.lenUnit, n: s.shots.length, first: s.shots[0].from }; })()')
         ok('csv imported in feet from A5', sv2 and sv2['unit'] == 'ft' and sv2['n'] == 2 and sv2['first'] == 'A5', sv2)
+        src = await page.evaluate('(() => { const s = Object.values(ffState.surveys).find(x => x.source && x.source.format === "csv"); return (ffBuiltInfo[s.id].decl || {}).src; })()')
+        ok('a 1995 survey uses IGRF, not the 2025 WMM', src == 'IGRF 1995', src)
 
         bad = [e for e in errs if 'Failed to load resource' not in e]
         ok('no page errors', not bad, bad[:5])

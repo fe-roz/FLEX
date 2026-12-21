@@ -730,6 +730,7 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/GLTFLoader.js"></script>
 <script src="libs/jszip.min.js"></script>
 <script src="libs/flexlib.js"></script>
+<script src="libs/igrf.js"></script>
 <script src="libs/wall-fx.js"></script>
 <script src="libs/terrain-under.js"></script>
 <script src="libs/disp-store.js"></script>
@@ -6225,7 +6226,7 @@ function ffYear(dateStr) {
   return y + (d.getTime() - y0) / (y1 - y0);
 }
 // Declination, offline: the survey's own if it was entered, else the World Magnetic Model for the survey's
-// date at the tie-in; with no tie-in on the map, at the survey's GPS fix (⌖ Use my location), else at the
+// date at the tie-in (IGRF, libs/igrf.js, for a date the WMM's 2025-2030 does not cover, back to 1900); with no tie-in on the map, at the survey's GPS fix (⌖ Use my location), else at the
 // map's centre. { v: degrees east, src: 'entered' | 'WMM 2026' | …, wmm: what the model gives, where, at }.
 function ffDeclination(sv, at) {
   const yr = ffYear(sv.date), year = Math.floor(yr);
@@ -6234,12 +6235,15 @@ function ffDeclination(sv, at) {
   if (at) { ll = sceneToLatLon(at.x ?? at[0], at.y ?? at[1]); where = sv.gpsStart && sv.gps ? 'gps-start' : 'tie'; }
   else if (sv.gps && Number.isFinite(sv.gps.lat) && Number.isFinite(sv.gps.lon)) { ll = { lat: sv.gps.lat, lon: sv.gps.lon }; where = 'gps'; }
   else { ll = { lat: META.center_lat, lon: META.center_lon }; where = 'centre'; }
-  const wmm = ll && ll.lat != null && isFinite(ll.lat) && isFinite(ll.lon) ? wmmDeclination(ll.lat, ll.lon, 0, yr) : null;
+  // `wmm` is the model's value (the name is older than IGRF here); `model` says which model it is.
+  const useIgrf = !!(window.IGRF && (yr < 2025 || yr > 2030) && yr >= IGRF.FIRST && yr <= IGRF.LAST);
+  const model = useIgrf ? 'IGRF' : 'WMM';
+  const wmm = ll && ll.lat != null && isFinite(ll.lat) && isFinite(ll.lon) ? (useIgrf ? IGRF.declination(ll.lat, ll.lon, 0, yr) : wmmDeclination(ll.lat, ll.lon, 0, yr)) : null;
   const acc = sv.gps && sv.gps.acc != null && isFinite(sv.gps.acc) ? ' (±' + Math.max(1, Math.round(sv.gps.acc)) + ' m)' : '';
   const at_ = where === 'tie' ? name : where === 'gps-start' ? 'your GPS start ' + name + acc : where === 'gps' ? 'your location' + acc : 'the map centre';
-  if (o != null && isFinite(o)) return { v: o, src: 'entered', wmm, where, at: at_, year };
-  if (wmm == null) return { v: 0, src: 'unknown — enter it', wmm, where, at: at_, year };
-  return { v: wmm, src: 'WMM ' + year, wmm, where, at: at_, year };
+  if (o != null && isFinite(o)) return { v: o, src: 'entered', wmm, model, where, at: at_, year };
+  if (wmm == null) return { v: 0, src: 'unknown — enter it', wmm, model, where, at: at_, year };
+  return { v: wmm, src: model + ' ' + year, wmm, model, where, at: at_, year };
 }
 // Grid convergence at a point (grid bearing = true bearing − γ).
 function ffConvergence(at) {

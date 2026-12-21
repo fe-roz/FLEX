@@ -69,8 +69,8 @@
 
   // "WMM 2026 at T6" / "entered; WMM would give 10.3° E at T6" — where the number on the line comes from.
   function sourceText(d) {
-    if (d.src === 'entered') return ' (entered' + (d.wmm != null ? '; WMM would give ' + FL.fmtDecl(d.wmm) + ' at ' + d.at : '') + ')';
-    if (/^WMM/.test(d.src)) return ' (' + d.src + ' at ' + d.at + ')';
+    if (d.src === 'entered') return ' (entered' + (d.wmm != null ? '; ' + (d.model || 'WMM') + ' would give ' + FL.fmtDecl(d.wmm) + ' at ' + d.at : '') + ')';
+    if (/^(WMM|IGRF)/.test(d.src)) return ' (' + d.src + ' at ' + d.at + ')';
     return ' (' + d.src + ')';
   }
 
@@ -100,7 +100,7 @@
     });
     row.appendChild(inp);
     if (entered) {
-      const rb = el('button', 'fp-btn', 'Use WMM'); rb.id = 'ff-decl-reset'; rb.title = 'Go back to the World Magnetic Model’s value';
+      const rb = el('button', 'fp-btn', 'Use ' + (d.model || 'WMM')); rb.id = 'ff-decl-reset'; rb.title = 'Go back to the magnetic model’s value (WMM 2025–2030, IGRF before)';
       rb.addEventListener('click', () => ffRecord('survey.set', { sid: sv.id, patch: { decl: null }, prev: { decl: sv.decl } }));
       row.appendChild(rb);
     } else row.appendChild(el('span', 'fp-note', 'east +, west − (10.3, 12 W)'));
