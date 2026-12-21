@@ -82,9 +82,33 @@ const H = '0'.repeat(63);
   ok('inventory csv: no formula in a cell', rope.includes('"used, ""=1+1"" not a formula"') && !/,=/.test(rope));
   ok('inventory csv: someone\'s own file is left; FLEX\'s gets (FLEX)', fs.readFileSync(path.join(pd, 'Inventory', 'Garage shelf.csv'), 'utf8') === 'my own list' &&
     fs.readFileSync(path.join(pd, 'Inventory', 'Garage shelf (FLEX).csv'), 'utf8').includes('Storage unit (off the map)') && r2.inventory.written.length === 2, r2.inventory);
+  // Photos of the log: copied beside the list, named by date and fingerprint, listed in the CSV's log
+  const img1 = Buffer.from('fake jpeg one'), img2 = Buffer.from('fake png two');
+  const b1 = lib.putBlob(img1, 'jpg', null, 'px1'), b2 = lib.putBlob(img2, 'png', null, 'px1'), gone = { h: 'f'.repeat(64), ext: 'jpg' };
+  add('inv.log', { inv: 'i1', log: 'g3', date: '2026-02-10', by: 'Tester', action: 'note', text: 'pictures', photos: [b1, b2, gone] });
+  add('inv.log', { inv: 'i1', log: 'g4', date: '2026-02-11', by: 'Tester', action: 'checked', photos: [b1] });
+  const r3 = lib.writeIndex('px1'), pdir = path.join(pd, 'Inventory', 'Rope cache photos');
+  const n1 = '2026-02-10 ' + b1.h.slice(0, 10) + '.jpg', n2 = '2026-02-10 ' + b2.h.slice(0, 10) + '.png';
+  ok('photos: copied into Inventory/<list> photos/, each once, named by date + fingerprint', fs.existsSync(path.join(pdir, n1)) && fs.readFileSync(path.join(pdir, n2)).equals(img2) &&
+    fs.readdirSync(pdir).length === 2 && r3.inventory.photos.copied.length === 2, [fs.readdirSync(pdir), r3.inventory.photos]);
+  ok('photos: one not on this computer is counted, not made up', r3.inventory.photos.missing === 1);
+  const rope2 = fs.readFileSync(path.join(pd, 'Inventory', 'Rope cache.csv'), 'utf8');
+  ok('photos: the CSV log names the files and their folder', rope2.includes('Photos (in ""Rope cache photos"")') && rope2.includes(n1 + '; ' + n2) && rope2.includes('checked,,,' + n1), rope2);
+  ok('photos: unchanged → not copied again', lib.writeIndex('px1').inventory.photos.copied.length === 0);
+  fs.writeFileSync(path.join(pdir, 'my own picture.jpg'), 'mine');
+  fs.writeFileSync(path.join(pdir, '2026-01-01 0123456789.jpg'), 'looks like FLEX but is not');
   add('inv.set', { inv: 'i1', fields: { name: 'Rope dump' }, prev: { name: 'Rope cache' } });
   lib.writeIndex('px1');
   ok('inventory renamed: new file, FLEX\'s old one taken away', fs.existsSync(path.join(pd, 'Inventory', 'Rope dump.csv')) && !fs.existsSync(path.join(pd, 'Inventory', 'Rope cache.csv')));
+  ok('inventory renamed: photos copied to the new folder; FLEX\'s copies leave the old one, other files stay', fs.existsSync(path.join(pd, 'Inventory', 'Rope dump photos', n1)) &&
+    !fs.existsSync(path.join(pdir, n1)) && !fs.existsSync(path.join(pdir, n2)) && fs.existsSync(path.join(pdir, 'my own picture.jpg')) && fs.existsSync(path.join(pdir, '2026-01-01 0123456789.jpg')), fs.readdirSync(pdir));
+  add('inv.log', { inv: 'i1', log: 'g4', date: '2026-02-11', by: 'Tester', action: 'checked', photos: [] });
+  add('inv.log', { inv: 'i1', log: 'g3', date: '2026-02-10', by: 'Tester', action: 'note', text: 'pictures', photos: [b2] });
+  lib.writeIndex('px1');
+  ok('a photo taken out of its entries: FLEX\'s copy goes; an emptied folder goes', fs.readdirSync(path.join(pd, 'Inventory', 'Rope dump photos')).join() === n2);
+  add('inv.log', { inv: 'i1', log: 'g3', date: '2026-02-10', by: 'Tester', action: 'note', text: 'pictures', photos: [] });
+  lib.writeIndex('px1');
+  ok('no photos left: the folder goes', !fs.existsSync(path.join(pd, 'Inventory', 'Rope dump photos')));
   add('inv.del', { inv: 'i2' });
   lib.writeIndex('px1');
   ok('inventory removed: its file goes, the other file stays', !fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf (FLEX).csv')) && fs.existsSync(path.join(pd, 'Inventory', 'Garage shelf.csv')));
