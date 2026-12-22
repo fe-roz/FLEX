@@ -2,8 +2,9 @@
  * CSV of shots) as a field survey, tied to the station you selected.
  *
  * The way in is the same as a typed survey: select a station, ✎ Edit → 📐 Survey from here → ⤓ Import a
- * file. There is no other Import button. Steps, one dialog each, all offline:
- *   1. pick the file; it is read by libs/survey-formats.js (SurveyFormats);
+ * file. There is no other Import button. A file shared to FLEX Field from another app (TopoDroid's Share)
+ * waits in the app until then and is offered first. Steps, one dialog each, all offline:
+ *   1. the shared file, or pick one; it is read by libs/survey-formats.js (SurveyFormats);
  *   2. which survey of the file (when it holds several, or all of them);
  *   3. which station of the file is the one you selected (the file's first station is suggested), and the
  *      length unit when the file does not say;
@@ -68,6 +69,17 @@
     });
   }
 
+  // A survey file shared to FLEX Field from another app (TopoDroid's Share, Files' Open with): the app keeps it
+  // in the library's kv as { name, text, t } until a station's Import uses it (MainActivity.takeZipIntent).
+  function sharedFile() {
+    try {
+      if (!(window.AndroidHost && typeof AndroidHost.libKvGet === 'function')) return null;
+      const o = JSON.parse(AndroidHost.libKvGet('incoming_survey') || 'null');
+      return o && typeof o.text === 'string' && o.text ? o : null;
+    } catch (_) { return null; }
+  }
+  function clearShared() { try { AndroidHost.libKvSet('incoming_survey', ''); } catch (_) {} }
+
   const lenTxt = (v, unit) => U.len(v * (unit === 'ft' ? FF_FT : 1));
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -76,7 +88,18 @@
   async function start(st) {
     if (!SF) { showToast('Survey import is not in this map’s viewer'); return; }
     const tie = String(st.name || '').trim(), cave = st.cave || '';
-    const file = await pickFile();
+    const shared = sharedFile();
+    let file = null;
+    if (shared) {
+      const when = shared.t ? new Date(shared.t).toLocaleString() : '';
+      const pick = await ffChoose('Import which file?', 'A survey file was shared to FLEX Field.', [
+        { label: shared.name, sub: 'shared from another app' + (when ? ', ' + when : ''), value: 'shared', primary: true },
+        { label: 'Pick another file…', value: 'pick' },
+      ]);
+      if (pick == null) return;
+      if (pick === 'shared') file = { name: shared.name, text: shared.text, shared: true };
+    }
+    if (!file) file = await pickFile();
     if (!file) return;
     const parsed = SF.parse(file.name, file.text);
     if (!parsed.surveys.length) {
@@ -217,6 +240,7 @@
     });
     const done = ffRecordMany(list);
     if (!done.length) return;
+    if (file.shared) clearShared();                // used: the next Import asks for a file again
     const sid = done[0].survey.id;
     ffOpenPanel(sid);
     // A closure that is far off points at a wrong tie or declination: say it now, while undo is one tap away.

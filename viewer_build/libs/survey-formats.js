@@ -6,7 +6,7 @@
  * phone: survey.add + shot.add in the project log.
  *
  *   SurveyFormats.parse(fileName, text) → {
- *     format: 'therion' | 'survex' | 'csv' | 'compass',
+ *     format: 'therion' | 'survex' | 'csv' | 'compass' | 'pockettopo',
  *     surveys: [{ name, date: 'YYYY-MM-DD' | '', team, decl: number | null,
  *                 lenUnit: 'ft' | 'm' | null, lrudAt: 'from' | 'to',
  *                 shots:  [{ from, to, len, az, inc, baz, binc, l, r, u, d, note, line, flags }],
@@ -26,7 +26,8 @@
  * (*begin/*end, *data normal and passage, *units, *date, *team,
  * *declination, *flags, splays as "-", "." or ".."), CSV / TSV of shots
  * (header names, "#" metadata lines), Compass .dat (FORMAT units and orders,
- * backsights, flags, corrections, LRUD at from or to).
+ * backsights, flags, corrections, LRUD at from or to), PocketTopo text export
+ * (TRIP / DATE / DECLINATION / DATA; four values on a line = a splay).
  * Not applied: equates between surveys, *calibrate / calibrate, diving and
  * cartesian data. Each is reported in warnings, never guessed.
  *
@@ -229,7 +230,7 @@
   }
   function finish(surveys, fileWarn) {
     const out = surveys.filter(sv => sv.shots.length || sv.splays.length).map(sv => {
-      placeDims(sv, sv._dims, null);
+      placeDims(sv, sv._dims || [], null);
       delete sv._dims; delete sv._unitSaid;
       return sv;
     });
@@ -617,23 +618,62 @@
     return { surveys, warnings: fileWarn };
   }
 
+  // ── PocketTopo text export (.txt) ───────────────────────────────────────────
+  // TRIP / DATE / DECLINATION headers, then DATA lines: from to azimuth inclination distance [< or >];
+  // a line with no "to" (four values) is a splay. Metres and degrees. PLAN / ELEVATION drawings are skipped.
+  function parsePocketTopo(text, base) {
+    const fileWarn = [], surveys = [];
+    let sv = null, inData = false, trip = 0, pendingDate = '', pendingDecl = null;
+    const lines = String(text).split(/\r?\n/);
+    const open = () => {
+      if (!sv) { trip++; sv = { name: '', date: pendingDate, team: '', decl: pendingDecl, lenUnit: 'm', lrudAt: 'from', shots: [], splays: [], warnings: [] }; surveys.push(sv); }
+      return sv;
+    };
+    for (let n = 0; n < lines.length; n++) {
+      const l = lines[n].trim();
+      if (!l) continue;
+      const up = l.toUpperCase();
+      if (up === 'TRIP') { sv = null; inData = false; pendingDate = ''; pendingDecl = null; continue; }
+      let m;
+      if ((m = /^DATE\s+(.*)$/i.exec(l))) { pendingDate = isoDate(m[1]); if (sv && !sv.date) sv.date = pendingDate; continue; }
+      if ((m = /^DECLINATION\s+(-?[\d.]+)/i.exec(l))) { pendingDecl = parseFloat(m[1]); if (sv && sv.decl == null) sv.decl = pendingDecl; continue; }
+      if (up === 'DATA') { inData = true; open(); continue; }
+      if (/^(PLAN|ELEVATION|FIX|REFERENCE|MAP)\b/i.test(l)) { inData = false; continue; }
+      if (!inData) continue;
+      const toks = l.split(/\s+/).filter(t => t !== '<' && t !== '>' && t !== '|');
+      const num = t => { const v = parseFloat(t); return isFinite(v) ? v : null; };
+      const s1 = open();
+      if (toks.length >= 5 && num(toks[toks.length - 1]) != null && num(toks[toks.length - 2]) != null && num(toks[toks.length - 3]) != null) {
+        const [from, to, az, inc, len] = toks;
+        s1.shots.push({ from, to, len: fmt(num(len)), az: fmt(num(az)), inc: fmt(num(inc)), baz: '', binc: '', l: '', r: '', u: '', d: '', note: '', line: n + 1 });
+      } else if (toks.length === 4 && num(toks[3]) != null) {
+        const [from, az, inc, len] = toks;
+        s1.splays.push({ from, len: fmt(num(len)), az: fmt(num(az)), inc: fmt(num(inc)), note: '', line: n + 1 });
+      } else s1.warnings.push(`line ${n + 1} not read`);
+    }
+    surveys.forEach((x, i) => { x.name = surveys.length > 1 ? `${base} trip ${i + 1}` : base; });
+    return finish(surveys, fileWarn);
+  }
+
   // ── The format of a file ────────────────────────────────────────────────────
   function detect(fileName, text) {
     const ext = String(fileName || '').toLowerCase().replace(/^.*\./, '');
     const head = String(text || '').slice(0, 6000);
     if (/SURVEY NAME\s*:/i.test(head) && /DECLINATION\s*:/i.test(head)) return 'compass';
+    if (/^\s*TRIP\s*$/im.test(head) && /^\s*DATA\s*$/im.test(head)) return 'pockettopo';
     if (ext === 'svx' || /^\s*\*(begin|data|units|date|team|declination|fix|title)\b/im.test(head)) return 'survex';
     if (ext === 'th' || /^\s*(centreline|centerline|survey\s+\S+)/im.test(head) && /^\s*end(centreline|centerline|survey)\b/im.test(String(text || ''))) return 'therion';
     if (ext === 'csv' || ext === 'tsv' || ext === 'txt' || /[,;\t]/.test(head)) return 'csv';
     return null;
   }
-  const FORMAT_LABEL = { therion: 'Therion', survex: 'Survex', csv: 'CSV of shots', compass: 'Compass .dat' };
+  const FORMAT_LABEL = { therion: 'Therion', survex: 'Survex', csv: 'CSV of shots', compass: 'Compass .dat', pockettopo: 'PocketTopo text' };
 
   function parse(fileName, text) {
     const fmtName = detect(fileName, text);
     const base = String(fileName || 'Imported survey').replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '') || 'Imported survey';
-    if (!fmtName) return { format: null, surveys: [], warnings: ['not a survey file FLEX Field can read (Therion .th, Survex .svx, CSV, Compass .dat)'] };
-    const r = fmtName === 'therion' ? parseTherion(text, base) : fmtName === 'survex' ? parseSurvex(text, base) : fmtName === 'csv' ? parseCsv(text, base) : parseCompass(text);
+    if (!fmtName) return { format: null, surveys: [], warnings: ['not a survey file FLEX Field can read (Therion .th, Survex .svx, CSV, Compass .dat, PocketTopo .txt)'] };
+    const r = fmtName === 'therion' ? parseTherion(text, base) : fmtName === 'survex' ? parseSurvex(text, base) : fmtName === 'csv' ? parseCsv(text, base)
+      : fmtName === 'pockettopo' ? parsePocketTopo(text, base) : parseCompass(text);
     r.surveys.forEach((sv, i) => { if (!sv.name) sv.name = r.surveys.length > 1 ? `${base} ${i + 1}` : base; });
     return Object.assign({ format: fmtName }, r);
   }
@@ -660,5 +700,5 @@
   }
 
   return { parse, detect, stationsOf, renameStations, legLength, isoDate, FORMAT_LABEL,
-           _parseTherion: parseTherion, _parseSurvex: parseSurvex, _parseCsv: parseCsv, _parseCompass: parseCompass };
+           _parseTherion: parseTherion, _parsePocketTopo: parsePocketTopo, _parseSurvex: parseSurvex, _parseCsv: parseCsv, _parseCompass: parseCompass };
 });

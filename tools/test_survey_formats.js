@@ -216,6 +216,35 @@ const near = (a, b, tol = 1e-3) => Math.abs(Number(a) - Number(b)) <= tol;
   ok('dat: metres format', b.lenUnit === 'm' && b.decl === -2.5 && b.shots[0].r === '0.5' && b.shots[0].u === '1', b);
 }
 
+// 8b) PocketTopo text export: two trips, legs and splays (four values), extend markers.
+{
+  const txt = [
+    'TRIP',
+    'DATE 2026-05-02',
+    'DECLINATION     3.50',
+    'DATA',
+    '1.0\t1.1\t137.48\t-12.27\t4.700\t>',
+    '1.1\t\t153.66\t-2.40\t1.405',
+    '1.1\t1.2\t200.00\t5.00\t3.000\t<',
+    'TRIP',
+    'DATE 2026-05-03',
+    'DECLINATION     3.60',
+    'DATA',
+    '1.2 2.0 10.0 0.0 2.0',
+    'PLAN',
+    'POLYLINE BLUE',
+    '0.1 0.2',
+  ].join('\n');
+  const r = SF.parse('pocket.txt', txt);
+  ok('pockettopo: format', r.format === 'pockettopo', r.format);
+  ok('pockettopo: two trips', r.surveys.length === 2 && r.surveys[0].name === 'pocket trip 1', r.surveys.map(s => s.name));
+  const a = r.surveys[0];
+  ok('pockettopo: header', a.date === '2026-05-02' && a.decl === 3.5 && a.lenUnit === 'm', a);
+  ok('pockettopo: legs and a splay', a.shots.length === 2 && a.splays.length === 1 && a.splays[0].from === '1.1' && a.splays[0].len === '1.405', a);
+  ok('pockettopo: leg values', a.shots[0].from === '1.0' && a.shots[0].to === '1.1' && a.shots[0].az === '137.48' && a.shots[0].inc === '-12.27' && a.shots[0].len === '4.7', a.shots[0]);
+  ok('pockettopo: drawing not read as shots', r.surveys[1].shots.length === 1 && !r.surveys[1].warnings.length, r.surveys[1]);
+}
+
 // 9) What is not a survey file.
 {
   const r = SF.parse('photo.jpg', '\u0000\u0001binary');

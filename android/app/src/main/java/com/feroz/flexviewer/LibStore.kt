@@ -235,6 +235,29 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
     fun tmpDone(token: String) { tmpFile(token)?.delete() }
     fun clearTmp() { tmp.listFiles()?.forEach { it.delete() } }
 
+    // ── A survey file shared from another app (TopoDroid, SexyTopo…) ────────
+    // Kept in kv "incoming_survey" ({ name, text, t }) until a map's station imports it (libs/field-import.js
+    // offers it first under Survey from here → Import a file). One at a time: a newer share replaces it.
+    private val surveyExt = Regex("\\.(th|svx|dat|csv|tsv|txt)$", RegexOption.IGNORE_CASE)
+    fun isSurveyFile(uri: Uri, type: String): Boolean {
+        val n = displayName(uri) ?: ""
+        if (n.lowercase().endsWith(".zip") || type.contains("zip")) return false
+        return surveyExt.containsMatchIn(n) || type.startsWith("text/")
+    }
+    /** Read a shared survey file into kv; null when kept, else why not. */
+    fun takeSurveyFile(uri: Uri): String? = try {
+        val name = displayName(uri) ?: "survey.txt"
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+            val out = ByteArrayOutputStream(); val buf = ByteArray(16384); var total = 0
+            while (true) { val n = inp.read(buf); if (n < 0) break; total += n; if (total > 190_000) throw IllegalStateException("too big"); out.write(buf, 0, n) }
+            out.toByteArray()
+        } ?: throw IllegalStateException("unreadable")
+        val o = JSONObject().put("name", name).put("text", String(bytes, Charsets.UTF_8)).put("t", System.currentTimeMillis())
+        if (kvSet("incoming_survey", o.toString())) null else "That survey file is too big to keep (over about 190 KB)."
+    } catch (e: IllegalStateException) {
+        if (e.message == "too big") "That survey file is too big to keep (over about 190 KB)." else "Could not read that file."
+    } catch (_: Exception) { "Could not read that file." }
+
     private fun displayName(uri: Uri): String? {
         val q = try {
             ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
