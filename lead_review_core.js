@@ -3,9 +3,10 @@
  * A lead file is a list of places to look at in the LiDAR, made outside FLEX: GeoJSON, KML (or the KML inside a KMZ),
  * or a CSV sheet. A person goes through it and says for each lead what it is, how sure they are and a comment.
  *
- *   lead     { key, id, name, group, lon, lat, ground, feature, datum, elevFrom, rank, score, was, why, detector, guess, guessSure, setting, slope, cliff,
+ *   lead     { key, id, name, group, lon, lat, ground, feature, depth, datum, elevFrom, rank, score, was, why, detector, guess, guessSure, setting, slope, cliff,
  *              props (every property of the file, untouched), src (its place in the file) }
  *            ground / feature: heights in metres above sea level as the LiDAR delivers them (NAVD88 in the USA), or null
+ *            depth: metres the feature is under the ground right there, where that is not ground - feature (a slope), or null
  *   review   { kind, setting, sure, comment, by, at }   kind: a key of KINDS or one the person added; setting: a key of SETTINGS; sure: 1 (a guess) to 5 (certain)
  *            no `at` = NOT LOOKED AT. That is never the same as "nothing there", and never written as if it were.
  *
@@ -117,9 +118,9 @@
   const SURE = { low: 'low', medium: 'medium', med: 'medium', high: 'high' };
   const guessKey = g => { const k = str(g, 60).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); return k; };
   function lead(p, o) {
-    const feature = num(p.feature_elev_m), ground = num(p.ground_elev_m);
+    const feature = num(p.feature_elev_m), ground = num(p.ground_elev_m), depth = num(p.below_ground_m);
     return { key: '', id: str(o.id != null && o.id !== '' ? o.id : p.id, 300), name: str(o.name || p.name || p.title, 200), group: str(p.group || o.group, 200),
-      lon: o.lon, lat: o.lat, ground, feature, alt: o.alt != null ? o.alt : null,
+      lon: o.lon, lat: o.lat, ground, feature, depth, alt: o.alt != null ? o.alt : null,
       rank: num(p.rank), score: num(p.score), was: str(p.was, 80), why: str(p.why || o.why), detector: str(p.detector || p.kind, 80),
       guess: guessKey(p.guess), setting: SETTINGS.some(x => x.key === p.setting_guess) ? p.setting_guess : '', slope: num(p.slope_deg), cliff: num(p.cliff_height_m), guessSure: SURE[str(p.guess_sure, 20).trim().toLowerCase()] || '', props: p, src: o.src };
   }
@@ -295,7 +296,7 @@
     const features = leads.map(l => {
       const p = Object.assign({}, l.props), set = (k, v) => { if (v != null && v !== '' && (p[k] == null || p[k] === '')) p[k] = v; };
       set('id', l.id); set('name', l.name); set('group', l.group); set('rank', l.rank); set('score', l.score); set('was', l.was); set('why', l.why); set('guess', l.guess); set('guess_sure', l.guessSure); set('setting_guess', l.setting);
-      set('ground_elev_m', l.ground); set('feature_elev_m', l.feature); set('elev_from', l.elevFrom);
+      set('ground_elev_m', l.ground); set('feature_elev_m', l.feature); set('below_ground_m', l.depth); set('elev_from', l.elevFrom);
       return { type: 'Feature', id: l.key, geometry: { type: 'Point', coordinates: [l.lon, l.lat] }, properties: toProps(p, reviews[l.key]) };
     });
     return JSON.stringify({ type: 'FeatureCollection', flex_leads: Object.assign({ version: 1 }, meta), features }, null, 1) + '\n';
@@ -347,7 +348,8 @@
    * sample: z, cls, dx, dy), with the slope of the ground there taken out. ground = the middle of the ground returns
    * (class 2), or of all of them when there are none;
    * feature = the middle of what lies more than BELOW_M under that, every class counted, noise first among them.
-   * rough = the ground there is no even slope, or has too few returns to tell: the heights are uncertain.
+   * depth = how far they are under the ground right above them: uphill of the lead a return can be under the ground and
+   * still higher than the lead's own ground. rough = the ground there is no even slope, or has too few returns to tell: the heights are uncertain.
    */
   function fromReturns(sample) {
     if (!sample || !sample.n) return null;
@@ -357,8 +359,8 @@
     const rough = g.length < 6 || g.filter(i => Math.abs(up(i) - ground) > BELOW_M).length > g.length * ROUGH;
     // On uneven ground low noise under the level middle counts too: at a cliff one plane can pass under it. On an even
     // slope it does not: the low noise there that lies at the surface, downhill, is not under the ground.
-    const low = all.filter(i => up(i) < ground - BELOW_M || (rough && sample.cls[i] === 7 && sample.z[i] < level - BELOW_M)).map(i => sample.z[i]);
-    return { ground: +ground.toFixed(2), feature: low.length ? +mid(low).toFixed(2) : null, below: low.length, n: sample.n, groundReturns: g.length, rough };
+    const under = i => Math.max(ground - up(i), rough && sample.cls[i] === 7 ? level - sample.z[i] : -Infinity), low = all.filter(i => under(i) > BELOW_M);
+    return { ground: +ground.toFixed(2), feature: low.length ? +mid(low.map(i => sample.z[i])).toFixed(2) : null, depth: low.length ? +mid(low.map(under)).toFixed(2) : null, below: low.length, n: sample.n, groundReturns: g.length, rough };
   }
   /** The slope of the ground at the spot (metres up per metre along x and y), so that the downhill side does not pass
    *  for something under the ground. A plane through the ground returns; those over BELOW_M off it (a hole, a ledge)

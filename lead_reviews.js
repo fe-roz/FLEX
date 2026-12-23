@@ -13,7 +13,7 @@
 //   POST start?name=              body: { file, format, name, datum, leads, reviews } → the same as open
 //   POST source?id=&ext=          body: the file's bytes          GET source?id= → them
 //   POST review?id=               { lead, change: { kind?, setting?, sure?, comment? }, by } → { review }
-//   POST height?id=               { lead, ground, feature, from }
+//   POST height?id=               { lead, ground, feature, depth, from }
 //   GET / POST kinds              { kinds }
 // Nothing here goes online.
 'use strict';
@@ -82,7 +82,7 @@ module.exports = function leadReviews({ root }) {
       });
       // A newer edition of the same leads (guesses or heights added since): its fields, and a height read here where it has none.
       const was = old.keys;
-      o.leads.forEach(l => { const w = was.get(l.key); if (w && w.elevFrom && l.feature == null && l.ground == null) { l.feature = w.feature; l.ground = w.ground; l.elevFrom = w.elevFrom; } });
+      o.leads.forEach(l => { const w = was.get(l.key); if (w && w.elevFrom && l.feature == null && l.ground == null) { l.feature = w.feature; l.ground = w.ground; l.depth = w.depth; l.elevFrom = w.elevFrom; } });
       old.meta = Object.assign({}, old.meta, { leads: o.leads, name: o.name || old.meta.name, datum: o.datum || old.meta.datum, format: o.format, file });
       old.keys = new Map(o.leads.map(l => [l.key, l]));
       write(path.join(dir(id), 'leads.json'), JSON.stringify(old.meta));
@@ -142,7 +142,7 @@ module.exports = function leadReviews({ root }) {
       if (rest === 'height') {
         const n = v => (typeof v === 'number' && isFinite(v) ? v : null);
         if ((l.feature != null || l.ground != null) && !l.elevFrom) throw new Error('the file has its own height for this lead');
-        l.ground = n(o.ground); l.feature = n(o.feature); l.elevFrom = String(o.from || 'the loaded LiDAR').slice(0, 240);
+        l.ground = n(o.ground); l.feature = n(o.feature); l.depth = n(o.depth); l.elevFrom = String(o.from || 'the loaded LiDAR').slice(0, 240);
         write(path.join(dir(q.id), 'leads.json'), JSON.stringify(R.meta)); soon(q.id);
         return json(res, { ok: true });
       }
