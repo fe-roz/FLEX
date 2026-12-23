@@ -95,6 +95,20 @@ ok('best first goes by score', C.sorted(L, 'best').map(l => l.name).join() === '
 const fr = C.fromReturns({ n: 7, z: [100, 100.4, 100.2, 130, 95, 94, 60], cls: [2, 2, 2, 5, 7, 7, 7] });
 ok('heights from the cloud: ground from class 2, the feature from every return under it, noise included', fr.ground === 100.2 && fr.feature === 94 && fr.below === 3 && fr.n === 7, fr);
 ok('…nothing below: no feature height; no returns: no answer', C.fromReturns({ n: 1, z: [5], cls: [1] }).feature === null && C.fromReturns({ n: 0, z: [], cls: [] }) === null);
+{ // on a slope (45 degrees): the downhill side is ground, not something under it
+  const mk = hole => { const s = { n: 0, z: [], cls: [], dx: [], dy: [] }, add = (x, y, z, c) => { s.dx.push(x); s.dy.push(y); s.z.push(z); s.cls.push(c); s.n++; };
+    for (let x = -3; x <= 3; x += 0.5) for (let y = -3; y <= 3; y += 0.5) if (Math.hypot(x, y) <= 3) add(x, y, 200 + x + (hole && Math.hypot(x - 1, y) < 0.8 ? -4 : 0), 2);
+    return { s, add }; };
+  const a = mk(false), fa = C.fromReturns(a.s); ok('a plain slope: nothing below the ground', fa.ground === 200 && fa.below === 0 && fa.feature === null, fa);
+  a.add(-2, 0, 193, 7); a.add(2, 0, 199.5, 7); const fb = C.fromReturns(a.s); ok('…noise under it is found, on the uphill side too', fb.below === 2 && fb.ground === 200, fb);
+  const c = mk(true), fc = C.fromReturns(c.s); ok('a hole in the slope, itself classed as ground, is found', fc.ground === 200 && fc.below > 3 && fc.below < 12 && Math.abs(fc.feature - 197) < 0.3, fc);
+  const e = mk(false); e.add(-2.5, 0, 197.5, 7); const fe = C.fromReturns(e.s); ok('low noise at the surface downhill is not under the ground', fe.below === 0 && !fe.rough, fe);
+  const h = mk(false); h.add(2.5, 0, 200.5, 7); const fh = C.fromReturns(h.s); ok('under the slope uphill, yet higher than the lead: a depth below the ground', fh.feature === 200.5 && fh.ground === 200 && fh.depth === 2, fh);
+  ok('an even slope is not called uncertain; too few ground returns are', !fa.rough && !fb.rough && fr.rough === true);
+  const d = { n: 0, z: [], cls: [], dx: [], dy: [] }, put = (x, y, z, k) => { d.dx.push(x); d.dy.push(y); d.z.push(z); d.cls.push(k); d.n++; };
+  for (let x = -3; x <= 3; x += 0.5) for (let y = -3; y <= 3; y += 0.5) if (Math.hypot(x, y) <= 3) put(x, y, x < -0.5 ? 100 : x > 0.5 ? 112 : 106 + 12 * x, 2);
+  put(-2.5, 0, 90, 7); const fd = C.fromReturns(d); ok('a cliff: said to be uncertain, and low noise under it still counted', fd.rough === true && fd.below >= 1, fd);
+}
 
 // ── The server ──
 (async () => {
@@ -130,14 +144,14 @@ ok('…nothing below: no feature height; no returns: no answer', C.fromReturns({
   again.reviews = { 'tile-b1': { kind: 'sink', sure: 2, comment: 'later', by: 'Other', at: '2999-01-01T00:00:00Z' } };
   x = await call('POST', 'start', {}, again); ok('a later answer in the file comes in', x.j.reviews['tile-b1'].kind === 'sink');
   S = mk(); ok('…and stays after a restart', (await call('GET', 'open', { id })).j.reviews['tile-b1'].comment === 'later');
-  x = await call('POST', 'height', { id }, { lead: 'tile-b2', ground: 500, feature: 490.5, from: 'the loaded LiDAR' });
+  x = await call('POST', 'height', { id }, { lead: 'tile-b2', ground: 500, feature: 490.5, depth: 8.25, from: 'the loaded LiDAR' });
   const x2 = await call('POST', 'height', { id }, { lead: 'tile-b1', ground: 1, feature: 1 });
   ok('a height read from the LiDAR is kept; the file\'s own is never replaced', x.status === 200 && x2.status === 400);
   again.reviews = {}; x = await call('POST', 'start', {}, again); ok('…and it stays when the file is opened again', x.j.leads[1].feature === 490.5 && x.j.leads[0].feature === 506.25);
   await call('POST', 'kinds', {}, { kinds: C.KINDS.map(q => (q.key === 'noise' ? Object.assign({}, q, { label: 'Junk' }) : q)).concat([{ label: 'Old road', side: 'not' }]) });
   S.flush(); S.writeOut(id);
   const rg = JSON.parse(fs.readFileSync(path.join(root, id, 'review.geojson'), 'utf8'));
-  ok('review.geojson: answers, heights and the words used', rg.features.length === 3 && rg.features[0].properties.review_kind === 'sink' && rg.features[1].properties.feature_elev_m === 490.5 && rg.flex_leads.kinds.some(q => q.key === 'old_road') && rg.flex_leads.vertical_datum === 'NAVD88 (EPSG:5703)' && !('review_at' in rg.features[2].properties), rg.features[1]);
+  ok('review.geojson: answers, heights and the words used', rg.features.length === 3 && rg.features[0].properties.review_kind === 'sink' && rg.features[1].properties.feature_elev_m === 490.5 && rg.features[1].properties.below_ground_m === 8.25 && rg.flex_leads.kinds.some(q => q.key === 'old_road') && rg.flex_leads.vertical_datum === 'NAVD88 (EPSG:5703)' && !('review_at' in rg.features[2].properties), rg.features[1]);
   ok('…and it opens as a lead file', C.parse(JSON.stringify(rg), 'r.geojson').reviews['tile-b1'].comment === 'later');
   ok('no way out of the folder', (await Promise.all([call('GET', 'open', { id: '../x' }), call('GET', 'source', { id: '..' }), call('POST', 'source', { id, ext: '../js' }, Buffer.from('x')), call('POST', 'review', { id }, { lead: 'nope', change: {} })])).every(y => y.status === 400));
   fs.rmSync(path.dirname(root), { recursive: true, force: true });

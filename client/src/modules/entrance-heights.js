@@ -74,8 +74,8 @@
 
   // ── The returns around a spot ────────────────────────────────────────────
   /** An empty sample: the clouds asked (by name), and for each return kept its distance on the map from the spot
-   *  (dh, metres), its height (z), its class and the cloud it came from (src, an index into clouds). */
-  function newSample(clouds) { return { clouds: (clouds || []).slice(), dh: [], z: [], cls: [], src: [], n: 0, partial: false }; }
+   *  (dh, metres; dx and dy, its two parts along the cloud's own axes), its height (z), its class and the cloud it came from (src, an index into clouds). */
+  function newSample(clouds) { return { clouds: (clouds || []).slice(), dh: [], dx: [], dy: [], z: [], cls: [], src: [], n: 0, partial: false }; }
   /** Returns from one cloud into a sample. xyz: triples in the cloud's frame less `add` (as Potree's profile request
    *  hands them); centre [x, y] of the spot in that frame; k = metres per unit of the frame there; zScale = the
    *  stretch the cloud is drawn with (heights are divided by it); cls = the class of each (none: all counted as 0,
@@ -86,9 +86,9 @@
     if (!cls) sample.noClass = true;
     let took = 0;
     for (let i = 0; i < count; i++) {
-      const d = Math.hypot(xyz[i * 3] + ox - centre[0], xyz[i * 3 + 1] + oy - centre[1]) * k;
+      const dx = (xyz[i * 3] + ox - centre[0]) * k, dy = (xyz[i * 3 + 1] + oy - centre[1]) * k, d = Math.hypot(dx, dy);
       if (!(d <= r)) continue;
-      sample.dh.push(d); sample.z.push((xyz[i * 3 + 2] + oz) / zs); sample.cls.push(cls ? Math.round(cls[i]) : 0); sample.src.push(src);
+      sample.dh.push(d); sample.dx.push(dx); sample.dy.push(dy); sample.z.push((xyz[i * 3 + 2] + oz) / zs); sample.cls.push(cls ? Math.round(cls[i]) : 0); sample.src.push(src);
       took++;
     }
     sample.n += took;

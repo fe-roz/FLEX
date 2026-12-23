@@ -224,9 +224,9 @@
       const got = await E.read([pc], [{ lon: l.lon, lat: l.lat }], { proj4: window.proj4, frameDef: window._pcFrame.def(), nameOf: p => p.name, vec: (x, y) => (T && T.Vector3 ? new T.Vector3(x, y, 0) : { x, y, z: 0 }) });
       const smp = got && got[0], f = smp && !smp.partial && C.fromReturns(smp);      // a reading cut short is no answer: it is tried again
       if (f) {
-        l.ground = +(f.ground - s.dz).toFixed(2); l.feature = f.feature == null ? null : +(f.feature - s.dz).toFixed(2);
-        l.elevFrom = `the loaded LiDAR (${f.n} returns within ${E.RADIUS_M} m, ${f.below} of them below the ground)`;
-        await call('height?id=' + R.id, { lead: l.key, ground: l.ground, feature: l.feature, from: l.elevFrom });
+        l.ground = +(f.ground - s.dz).toFixed(2); l.feature = f.feature == null ? null : +(f.feature - s.dz).toFixed(2); l.depth = f.depth;
+        l.elevFrom = `the loaded LiDAR (${f.n} returns within ${E.RADIUS_M} m, ${f.below} of them below the ground)` + (f.rough ? '; cliff, broken ground or few ground returns, so uncertain' : '');
+        await call('height?id=' + R.id, { lead: l.key, ground: l.ground, feature: l.feature, depth: l.depth, from: l.elevFrom });
         if (S === R) { R.posKey = ''; if (R.cur === l.key) fly(l); }
       }
     } catch (e) { console.warn('[leads review] height', e); }
@@ -342,7 +342,7 @@
     if (reading === l.key) return 'Reading its height from the LiDAR…';
     if (!h) return 'No height in the file, so it sits on the terrain. Load the LiDAR here and it moves to the returns.';
     const from = l.elevFrom ? ' · from ' + l.elevFrom : h.what === 'file' ? ' · the point’s own altitude in the file' : '';
-    if (h.what === 'feature' && l.ground != null) { const x = l.ground - l.feature; return `${m1(l.feature)}, ${m1(Math.abs(x))} ${x >= 0 ? 'below' : 'above'} the ground${d ? ' · ' + d : ''}${from}`; }
+    if (h.what === 'feature' && l.ground != null) { const x = l.depth != null ? l.depth : l.ground - l.feature; return `${m1(l.feature)}, ${m1(Math.abs(x))} ${x >= 0 ? 'below' : 'above'} the ground${d ? ' · ' + d : ''}${from}`; }
     return `${m1(h.h)}${h.what === 'ground' ? ', at the ground' : ''}${d && h.what !== 'file' ? ' · ' + d : ''}${from}`;
   }
   const kindOf = k => S.kinds.find(x => x.key === k);
