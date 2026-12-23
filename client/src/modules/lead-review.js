@@ -225,7 +225,7 @@
       const smp = got && got[0], f = smp && !smp.partial && C.fromReturns(smp);      // a reading cut short is no answer: it is tried again
       if (f) {
         l.ground = +(f.ground - s.dz).toFixed(2); l.feature = f.feature == null ? null : +(f.feature - s.dz).toFixed(2);
-        l.elevFrom = `the loaded LiDAR (${f.n} returns within ${E.RADIUS_M} m, ${f.below} of them below the ground)`;
+        l.elevFrom = `the loaded LiDAR (${f.n} returns within ${E.RADIUS_M} m, ${f.below} of them below the ground)` + (f.rough ? '; cliff, broken ground or few ground returns, so uncertain' : '');
         await call('height?id=' + R.id, { lead: l.key, ground: l.ground, feature: l.feature, from: l.elevFrom });
         if (S === R) { R.posKey = ''; if (R.cur === l.key) fly(l); }
       }

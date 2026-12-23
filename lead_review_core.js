@@ -341,19 +341,23 @@
     return null;
   }
   const mid = a => { a = a.slice().sort((x, y) => x - y); const n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : null; };
-  const BELOW_M = 1;
+  const BELOW_M = 1, ROUGH = 0.2;       // rough: more than this share of the ground returns lies over BELOW_M off the slope (a cliff, a ledge)
   /**
    * The heights at a lead with none in its file, from the returns of the loaded cloud around it (entrance-heights.js
    * sample: z, cls, dx, dy), with the slope of the ground there taken out. ground = the middle of the ground returns
    * (class 2), or of all of them when there are none;
    * feature = the middle of what lies more than BELOW_M under that, every class counted, noise first among them.
+   * rough = the ground there is no even slope, or has too few returns to tell: the heights are uncertain.
    */
   function fromReturns(sample) {
     if (!sample || !sample.n) return null;
     const g = []; for (let i = 0; i < sample.n; i++) if (sample.cls[i] === 2) g.push(i);
     const [a, b] = slopeOf(sample, g), up = i => (a || b ? sample.z[i] - a * sample.dx[i] - b * sample.dy[i] : sample.z[i]);   // its height with the slope taken out
-    const all = Array.from({ length: sample.n }, (_, i) => i), ground = mid((g.length ? g : all).map(up)), low = all.filter(i => up(i) < ground - BELOW_M).map(i => sample.z[i]);
-    return { ground: +ground.toFixed(2), feature: low.length ? +mid(low).toFixed(2) : null, below: low.length, n: sample.n, groundReturns: g.length };
+    const all = Array.from({ length: sample.n }, (_, i) => i), base = g.length ? g : all, ground = mid(base.map(up)), level = mid(base.map(i => sample.z[i]));
+    // Low noise under the level middle counts too, whatever the slope says: at a cliff one plane can pass under it.
+    const low = all.filter(i => up(i) < ground - BELOW_M || (sample.cls[i] === 7 && sample.z[i] < level - BELOW_M)).map(i => sample.z[i]);
+    const rough = g.length < 6 || g.filter(i => Math.abs(up(i) - ground) > BELOW_M).length > g.length * ROUGH;
+    return { ground: +ground.toFixed(2), feature: low.length ? +mid(low).toFixed(2) : null, below: low.length, n: sample.n, groundReturns: g.length, rough };
   }
   /** The slope of the ground at the spot (metres up per metre along x and y), so that the downhill side does not pass
    *  for something under the ground. A plane through the ground returns; those over BELOW_M off it (a hole, a ledge)

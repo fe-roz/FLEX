@@ -142,7 +142,7 @@ module.exports = function leadReviews({ root }) {
       if (rest === 'height') {
         const n = v => (typeof v === 'number' && isFinite(v) ? v : null);
         if ((l.feature != null || l.ground != null) && !l.elevFrom) throw new Error('the file has its own height for this lead');
-        l.ground = n(o.ground); l.feature = n(o.feature); l.elevFrom = String(o.from || 'the loaded LiDAR').slice(0, 120);
+        l.ground = n(o.ground); l.feature = n(o.feature); l.elevFrom = String(o.from || 'the loaded LiDAR').slice(0, 240);
         write(path.join(dir(q.id), 'leads.json'), JSON.stringify(R.meta)); soon(q.id);
         return json(res, { ok: true });
       }
