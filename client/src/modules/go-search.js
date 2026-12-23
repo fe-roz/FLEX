@@ -36,7 +36,7 @@ export const PANELS = [
   { sel: '#featuresCollapsible', name: 'Surface', words: 'points lines areas caltopo kml gpx geojson data files' },
   { sel: '#caveCollapsible', name: 'Caves', words: 'survey plt dat compass import stations' },
   { sel: '#docsCollapsible', name: 'Docs', tab: 'Project', pj: true, words: 'documents files folder scans sketches photos inbox' },
-  { sel: '#leadsCollapsible', name: 'Leads', words: 'leads inventory' },
+  { sel: '#leadsCollapsible', name: 'Leads', words: 'leads inventory review lead file classify' },
   { sel: '#reviewCollapsible', name: 'Review', tab: 'Project', pj: true, words: 'suggestions segments approve' },
   { sel: '#processCollapsible', name: 'Process', words: 'area ground brush trees ridgewalking prospects phone map jobs' },
   { sel: '#perfCollapsible', name: 'Speed', dock: 'perf', words: 'performance frame rate slow fps' },

@@ -224,7 +224,24 @@ export function createPcFrame({ proj4, viewModel, meanSeaLevel, getClouds, onFra
     };
   }
 
-  return { def: () => def, merc, added, removed, apply, applyAll, tick, fixOf, setFix, describe };
+  /** How far the cloud drawn at a spot is shifted from the heights in its file, in metres: { dz, e, n, cloud }. A height
+   *  taken from the LiDAR (above sea level) plus dz is where the map draws it. With no cloud there: what one would get. */
+  function heightShift(lon, lat) {
+    for (const pc of clouds()) {
+      if (pc.visible === false || !pc.boundingBox) continue;
+      const conv = nativeConv(pc); if (!conv) continue;
+      let q; try { q = conv.inverse([lon, lat]); } catch (_) { continue; }
+      const b = pc.boundingBox;
+      if (!(q[0] >= b.min.x && q[0] <= b.max.x && q[1] >= b.min.y && q[1] <= b.max.y)) continue;
+      const f = fixOf(pc);
+      return { dz: fixDz(resolveFix(f.h, pc._usgsKind, viewModel), pc._pcLat || lat, pc._pcLon || lon, meanSeaLevel) + (+f.u || 0), e: +f.e || 0, n: +f.n || 0, cloud: pc };
+    }
+    return { dz: fixDz(resolveFix('auto', null, viewModel), lat, lon, meanSeaLevel), e: 0, n: 0, cloud: null };
+  }
+  /** Changes whenever heightShift could answer differently: clouds, their fixes, the switches. */
+  const heightKey = () => resolveFix('auto', null, viewModel) + '|' + clouds().map(pc => { const f = fixOf(pc); return [keyOf(pc), pc.visible !== false, resolveFix(f.h, pc._usgsKind, viewModel), f.e, f.n, f.u].join(); }).join('|');
+
+  return { def: () => def, merc, added, removed, apply, applyAll, tick, fixOf, setFix, describe, heightShift, heightKey };
 }
 
 /** A proj4 definition for a UTM projection proj4 doesn't know by code (e.g. NAD83(HARN) / UTM, EPSG:3744),
