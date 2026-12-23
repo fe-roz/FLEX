@@ -131,6 +131,9 @@ const server = http.createServer((req, res) => {
     // ── MBTiles map files as layers (mbtiles_api.js) ─────────────────────────
     } else if (sanitizedPath.startsWith('/api/mbtiles/')) {
         mbtilesApi.handle(req, res, sanitizedPath.slice('/api/mbtiles/'.length), parsedUrl.query);
+    // ── Review leads: lead files, the answers, the words (lead_reviews.js) ──
+    } else if (sanitizedPath.startsWith('/api/leads/')) {
+        leadReviews.handle(req, res, sanitizedPath.slice('/api/leads/'.length), parsedUrl.query);
     // ── Processed areas (areas_api.js) ───────────────────────────────────────
     } else if (sanitizedPath === '/api/areas' || sanitizedPath.startsWith('/api/areas/')) {
         areaGen.handle(req, res, sanitizedPath.slice('/api/areas'.length).replace(/^\//, ''), parsedUrl.query);
@@ -665,6 +668,8 @@ const EXPORT_OUT_DIR = path.join(__dirname, 'user_files', 'exports');
 // The same pipeline run for a project: its DEM as a terrain patch, its hillshade as map tiles.
 const AREAS_ROOT = process.env.FLEX_AREAS_DIR || path.join(__dirname, 'user_files', 'areas');
 const terrainGen = require('./terrain_generate')({ python: CONDA_PYTHON, script: EXPORT_SCRIPT, library, areasRoot: AREAS_ROOT });
+// Review leads: lead files opened for review, with the answers (lead_reviews.js)
+const leadReviews = require('./lead_reviews')({ root: process.env.FLEX_LEADS_DIR || path.join(__dirname, 'user_files', 'lead-reviews') });
 // MBTiles map files added as layers: kept in the project folder, tiles read from the file (mbtiles_api.js)
 const mbtilesApi = require('./mbtiles_api')({ library, mineDir: mine.MINE_DIR, python: CONDA_PYTHON });
 // Surface routes (route_api.js → route_cost.py); FLEX_ROUTE_SCRIPT / FLEX_ROUTE_PYTHON point at another script / interpreter (the tests' stub)

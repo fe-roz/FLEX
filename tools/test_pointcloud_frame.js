@@ -131,6 +131,20 @@ global.window = {};
   ok('fix remembered by link', mk().fixOf(a).u === 3);
 }
 
+{ // heightShift: where a height of the LiDAR is drawn at a spot, as the cloud there is
+  const vm = { usgsRef: true, usgsRefAuto: true, egm96: false }, scene = [];
+  const fr = F.createPcFrame({ proj4, viewModel: vm, meanSeaLevel: () => -27, getClouds: () => scene, storage: memStore() });
+  ok('no cloud: the shift one would get', fr.heightShift(LON, LAT).dz === -32 && fr.heightShift(LON, LAT).cloud === null);
+  const [ux, uy] = proj4('WGS84', UTM14).forward([LON, LAT]), c = cloud('c', UTM14, ux, uy); c._usgsKind = 'off'; c.visible = true;
+  const k0 = fr.heightKey(); scene.push(c); fr.added(c);
+  const s = fr.heightShift(LON, LAT);
+  ok('the cloud there: as it is drawn', s.cloud === c && near(world(c, ux, uy, 100)[2], 100 + s.dz, 1e-9), s);
+  ok('away from it: not its shift', fr.heightShift(LON + 1, LAT).cloud === null);
+  const k1 = fr.heightKey(); fr.setFix(c, { h: 'egm96', u: 2, e: 3 });
+  ok('its own fix and shift by hand', fr.heightShift(LON, LAT).dz === -25 && fr.heightShift(LON, LAT).e === 3 && k0 !== k1 && fr.heightKey() !== k1);
+  c.visible = false; ok('hidden: not used', fr.heightShift(LON, LAT).cloud === null);
+}
+
 { // a UTM code proj4 doesn't know: defined from the ept.json WKT
   const WKT = 'COMPD_CS["NAD83(HARN) / UTM zone 14N + NAVD88 height",PROJCS["NAD83(HARN) / UTM zone 14N",GEOGCS["NAD83(HARN)",DATUM["NAD83_High_Accuracy_Reference_Network",SPHEROID["GRS 1980",6378137,298.257222101]],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],UNIT["metre",1],AUTHORITY["EPSG","3744"]],VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005],UNIT["metre",1]]]';
   ok('utm def from WKT', F.utmDefFromWkt(WKT) === '+proj=utm +zone=14 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs', F.utmDefFromWkt(WKT));
