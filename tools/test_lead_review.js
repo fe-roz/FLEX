@@ -95,6 +95,14 @@ ok('best first goes by score', C.sorted(L, 'best').map(l => l.name).join() === '
 const fr = C.fromReturns({ n: 7, z: [100, 100.4, 100.2, 130, 95, 94, 60], cls: [2, 2, 2, 5, 7, 7, 7] });
 ok('heights from the cloud: ground from class 2, the feature from every return under it, noise included', fr.ground === 100.2 && fr.feature === 94 && fr.below === 3 && fr.n === 7, fr);
 ok('…nothing below: no feature height; no returns: no answer', C.fromReturns({ n: 1, z: [5], cls: [1] }).feature === null && C.fromReturns({ n: 0, z: [], cls: [] }) === null);
+{ // on a slope (45 degrees): the downhill side is ground, not something under it
+  const mk = hole => { const s = { n: 0, z: [], cls: [], dx: [], dy: [] }, add = (x, y, z, c) => { s.dx.push(x); s.dy.push(y); s.z.push(z); s.cls.push(c); s.n++; };
+    for (let x = -3; x <= 3; x += 0.5) for (let y = -3; y <= 3; y += 0.5) if (Math.hypot(x, y) <= 3) add(x, y, 200 + x + (hole && Math.hypot(x - 1, y) < 0.8 ? -4 : 0), 2);
+    return { s, add }; };
+  const a = mk(false), fa = C.fromReturns(a.s); ok('a plain slope: nothing below the ground', fa.ground === 200 && fa.below === 0 && fa.feature === null, fa);
+  a.add(-2, 0, 193, 7); a.add(2, 0, 199.5, 7); const fb = C.fromReturns(a.s); ok('…noise under it is found, on the uphill side too', fb.below === 2 && fb.ground === 200, fb);
+  const c = mk(true), fc = C.fromReturns(c.s); ok('a hole in the slope, itself classed as ground, is found', fc.ground === 200 && fc.below > 3 && fc.below < 12 && Math.abs(fc.feature - 197) < 0.3, fc);
+}
 
 // ── The server ──
 (async () => {

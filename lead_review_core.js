@@ -344,14 +344,35 @@
   const BELOW_M = 1;
   /**
    * The heights at a lead with none in its file, from the returns of the loaded cloud around it (entrance-heights.js
-   * sample: z, cls). ground = the middle of the ground returns (class 2), or of all of them when there are none;
+   * sample: z, cls, dx, dy), with the slope of the ground there taken out. ground = the middle of the ground returns
+   * (class 2), or of all of them when there are none;
    * feature = the middle of what lies more than BELOW_M under that, every class counted, noise first among them.
    */
   function fromReturns(sample) {
     if (!sample || !sample.n) return null;
-    const g = []; for (let i = 0; i < sample.n; i++) if (sample.cls[i] === 2) g.push(sample.z[i]);
-    const ground = mid(g.length ? g : sample.z), low = sample.z.filter(z => z < ground - BELOW_M);
+    const g = []; for (let i = 0; i < sample.n; i++) if (sample.cls[i] === 2) g.push(i);
+    const [a, b] = slopeOf(sample, g), up = i => (a || b ? sample.z[i] - a * sample.dx[i] - b * sample.dy[i] : sample.z[i]);   // its height with the slope taken out
+    const all = Array.from({ length: sample.n }, (_, i) => i), ground = mid((g.length ? g : all).map(up)), low = all.filter(i => up(i) < ground - BELOW_M).map(i => sample.z[i]);
     return { ground: +ground.toFixed(2), feature: low.length ? +mid(low).toFixed(2) : null, below: low.length, n: sample.n, groundReturns: g.length };
+  }
+  /** The slope of the ground at the spot (metres up per metre along x and y), so that the downhill side does not pass
+   *  for something under the ground. A plane through the ground returns; those over BELOW_M off it (a hole, a ledge)
+   *  are left out of the next fit, of the fit only. Too few, or all in a line: [0, 0], level. */
+  function slopeOf(s, g) {
+    let use = g, r = [0, 0];
+    if (!s.dx || !s.dy) return r;
+    for (let k = 0; k < 4; k++) {
+      const n = use.length; if (n < 6) return r;
+      let mx = 0, my = 0, mz = 0; use.forEach(i => { mx += s.dx[i] / n; my += s.dy[i] / n; mz += s.z[i] / n; });
+      let xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+      use.forEach(i => { const x = s.dx[i] - mx, y = s.dy[i] - my, z = s.z[i] - mz; xx += x * x; xy += x * y; yy += y * y; xz += x * z; yz += y * z; });
+      const det = xx * yy - xy * xy; if (!(det > 0.02 * (xx + yy) * (xx + yy))) return r;
+      r = [(xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det];
+      const off = i => s.z[i] - r[0] * s.dx[i] - r[1] * s.dy[i], m = mid(g.map(off)), next = g.filter(i => Math.abs(off(i) - m) <= BELOW_M);
+      if (next.length === use.length) break;
+      use = next;
+    }
+    return r;
   }
 
   return { KINDS, SIDES, SIDE_NAMES, SETTINGS, REVIEW_PROPS, cleanKinds, newKey, kindsWith, looked, cleanReview, mergeReview, replay, parse, patch, toGeoJSON, inWords, sorted, matches, nextKey, counts, heightOf, fromReturns, km };
