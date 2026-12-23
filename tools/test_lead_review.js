@@ -102,6 +102,7 @@ ok('…nothing below: no feature height; no returns: no answer', C.fromReturns({
   const a = mk(false), fa = C.fromReturns(a.s); ok('a plain slope: nothing below the ground', fa.ground === 200 && fa.below === 0 && fa.feature === null, fa);
   a.add(-2, 0, 193, 7); a.add(2, 0, 199.5, 7); const fb = C.fromReturns(a.s); ok('…noise under it is found, on the uphill side too', fb.below === 2 && fb.ground === 200, fb);
   const c = mk(true), fc = C.fromReturns(c.s); ok('a hole in the slope, itself classed as ground, is found', fc.ground === 200 && fc.below > 3 && fc.below < 12 && Math.abs(fc.feature - 197) < 0.3, fc);
+  const e = mk(false); e.add(-2.5, 0, 197.5, 7); const fe = C.fromReturns(e.s); ok('low noise at the surface downhill is not under the ground', fe.below === 0 && !fe.rough, fe);
   ok('an even slope is not called uncertain; too few ground returns are', !fa.rough && !fb.rough && fr.rough === true);
   const d = { n: 0, z: [], cls: [], dx: [], dy: [] }, put = (x, y, z, k) => { d.dx.push(x); d.dy.push(y); d.z.push(z); d.cls.push(k); d.n++; };
   for (let x = -3; x <= 3; x += 0.5) for (let y = -3; y <= 3; y += 0.5) if (Math.hypot(x, y) <= 3) put(x, y, x < -0.5 ? 100 : x > 0.5 ? 112 : 106 + 12 * x, 2);
