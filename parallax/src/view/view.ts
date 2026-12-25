@@ -224,7 +224,8 @@ export class View {
     const near = this.cam.near, far = this.cam.far, pts = this.src && this.lidar > 0;
     R.setRenderTarget(this.rt); R.setClearColor(0, 0); R.clear(); if (pts) { R.render(this.scene, this.cam); if (this.pinsOn) R.render(this.pins, this.cam); }
     const h = Math.max(1, Math.abs(this.hag)), up = Math.max(h, this.cam.position.z + 500), lens = (a: number, b: number) => { this.cam.near = a; this.cam.far = b; this.cam.updateProjectionMatrix(); }, horizon = Math.sqrt(2 * 6.4e6 * up + up * up) + 4e5, land = this.globe.on && !this.flat;
-    R.setRenderTarget(this.mapRt); R.clear(); if (land) { lens(Math.min(2e5, Math.max(0.5, h * 0.08)), horizon); R.render(this.globe.root, this.cam); lens(near, far); }      // the globe has its own near and far, from a metre away to the horizon and beyond
+    R.setRenderTarget(this.mapRt); R.clear(); if (land) { const cut = Math.min(2e5, Math.max(0.5, h * 0.08)); lens(cut, horizon); R.render(this.globe.root, this.cam);      // the globe has its own near and far, from a metre away to the horizon and beyond
+      if (Math.abs(this.hag) < 12) { R.clearDepth(); lens(.01, cut * 1.02); R.render(this.globe.root, this.cam); } lens(near, far); }      // close to the ground, what is nearer than that is drawn on its own: one range from a centimetre to the horizon would flicker far away
     R.setRenderTarget(null); R.clear(); R.render(this.bg, this.quadCam);
     if (land) { const u = this.map.uniforms; u.under.value = this.globe.under; this.quad.material = this.map; R.render(this.quad, this.quadCam); this.quad.material = this.edl; }     // always there, a little see-through near you
     if (pts) { this.edl.uniforms.fade.value = this.lidar; R.render(this.quad, this.quadCam); }
