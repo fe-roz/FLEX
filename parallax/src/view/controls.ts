@@ -6,7 +6,7 @@ import { typing } from '../core/commands';
 
 export class Controls {
   keys = new Set<string>(); fly = false; mult = 1; speed = 0; hag = 100; moved = 0; onClick: (x: number, y: number) => void = () => {}; onChange = () => {};
-  yaw = 0; pitch = -0.8; private last = 0; private drag: null | { b: number; x: number; y: number; far: number; at: THREE.Vector3 | null; mode: string } = null; private anim: any = null; private zoomAt: THREE.Vector3 | null = null; private zoomT = 0; private zoomPx = [0, 0]; private zoomLeft = 0; onMenu: (x: number, y: number) => void = () => {}; onDrag: (e: PointerEvent, phase: 0 | 1 | 2) => boolean = () => false; private held = false;
+  yaw = 0; pitch = -0.8; private last = 0; private drag: null | { b: number; x: number; y: number; far: number; at: THREE.Vector3 | null; mode: string } = null; private anim: any = null; private zoomAt: THREE.Vector3 | null = null; private zoomT = 0; private zoomPx = [0, 0]; private zoomLeft = 0; private zoomV = 0; onMenu: (x: number, y: number) => void = () => {}; onDrag: (e: PointerEvent, phase: 0 | 1 | 2) => boolean = () => false; private held = false;
   constructor(private v: View, private el: HTMLElement) {
     el.addEventListener('contextmenu', e => e.preventDefault());
     el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); this.zoomLeft = 0; if (e.button === 0 && this.onDrag(e, 0)) { this.held = true; return; } (document.activeElement as HTMLElement)?.blur?.(); this.anim = this.journey = null;
@@ -28,8 +28,9 @@ export class Controls {
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase())); window.addEventListener('blur', () => this.keys.clear());
   }
   /** The wheel only says how far to go; the camera glides there, the same share of what is left in the same time, however fast the frames come. */
+  /** Moves like a soft spring: the speed itself changes gradually, so a wheel click neither starts nor stops with a jerk. */
   private zoom(dt: number) {
-    if (!this.zoomLeft || !this.zoomAt) return false; let z = this.zoomLeft * (1 - Math.exp(-dt / .085)); if (Math.abs(this.zoomLeft) < .002) z = this.zoomLeft; this.zoomLeft -= z;
+    if (!this.zoomLeft || !this.zoomAt) { this.zoomV = 0; return false; } const W = 20, r0 = this.zoomLeft, v0 = this.zoomV * r0 < 0 ? 0 : this.zoomV, q = W * r0 - v0, e = Math.exp(-W * dt); let z = r0 - (r0 + q * dt) * e; this.zoomV = (v0 + W * dt * q) * e; if (Math.abs(r0) < .002 && Math.abs(this.zoomV) < .02) { z = r0; this.zoomV = 0; } this.zoomLeft = r0 - z;
     const c = this.v.cam.position, to = this.zoomAt.clone().sub(c), L = to.length(); if (z > 0 && this.v.frameW.geo(c)[2] > 2.2e7) { this.zoomLeft = 0; return false; }
     const k = 1 - Math.exp(z); c.addScaledVector(to, k > 0 ? Math.min(k, Math.max(0, (L - .6) / L)) : k); this.touch(); this.settle(this.zoomPx[0], this.zoomPx[1], this.zoomAt); return true;
   }
