@@ -17,7 +17,7 @@ const times = new Map<number, number>(); let order: number[] = [];              
 function one(): boolean {
   // 1. what is on screen and has no color yet
   const plain = () => { for (const id of order) { const o = b.nodes.get(id); if (o && o.onGpu && !o.full) return o; } if (!squares.length) for (const o of b.nodes.values()) if (o.onGpu && !o.full) return o; };
-  const o = plain(); if (o) { b.measure(o); b.judge(o, true); lastScored.set(o.id, performance.now()); send(o); return true; }
+  const o = plain(); if (o) { b.measure(o); b.judge(o, true); lastScored.set(o.id, performance.now()); send(o); if (swept.has(o.id)) emitKeep(o.id); return true; }
   // 2. the squares read in full
   const q = squares[0];
   if (q) {
@@ -57,11 +57,15 @@ const shown = (f: Filter) => (o: any, i: number) => {
     o.onGpu = true; post({ t: 'data', run, id: o.id, d: copy(o) }); if (o.full) send(o); kick();
   }
   else if (m.t === 'order') { order = m.ids; kick(); }
-  else if (m.t === 'ungpu') { const o = b.nodes.get(m.id); if (o) { o.onGpu = false; if (!m.hold) { b.drop(m.id); lastScored.delete(m.id); } } }
+  // off the screen; a square still waiting to be judged keeps its points until then
+  else if (m.t === 'ungpu') { const o = b.nodes.get(m.id); if (o) { o.onGpu = false; if (!m.hold) { const q = squares.find(q => q.ids.includes(m.id)); if (q) q.release.push(m.id); else { b.drop(m.id); lastScored.delete(m.id); } } } }
   else if (m.t === 'swept') { squares.push({ tile: m.tile, ids: m.ids, release: m.release, i: 0, judging: false }); kick(); }
   else if (m.t === 'pick') { const f = shown(m.filter); post({ t: 'picked', q: m.q, hit: b.pick(m.x, m.y, m.z, m.r, f) }); }
   else if (m.t === 'ground') { const s: any = {}; const ok = b.ground.sample(m.x, m.y, s); post({ t: 'groundAt', q: m.q, z: ok ? s.z : null, level: s.level, dense: b.fine.get(b.col(m.x, m.y)) ?? null }); }
   else if (m.t === 'heights') { const n = m.xy.length / 2, z = new Float32Array(n), s: any = {}; for (let i = 0; i < n; i++) z[i] = b.ground.sample(m.xy[2 * i], m.xy[2 * i + 1], s) && s.level <= 2 ? s.z : NaN; post({ t: 'heightsAt', q: m.q, z }, [z.buffer]); }
+  else if (m.t === 'grid') {                        // the ground on n x n cells whose corners are given every n/m cells
+    const z = new Float32Array(m.n * m.n), s: any = {}, k = m.n / m.m, w = m.m + 1; for (let y = 0; y < m.n; y++) { const j = Math.floor(y / k), v = y / k - j; for (let x = 0; x < m.n; x++) { const i = Math.floor(x / k), u = x / k - i, a = (j * w + i) * 2, c = a + w * 2, f = (q: number) => (m.xy[a + q] * (1 - u) + m.xy[a + 2 + q] * u) * (1 - v) + (m.xy[c + q] * (1 - u) + m.xy[c + 2 + q] * u) * v; z[y * m.n + x] = b.ground.sample(f(0), f(1), s) && s.level <= 1 ? s.z : NaN; } }
+    post({ t: 'gridAt', q: m.q, z }, [z.buffer]); }
   else if (m.t === 'slice') {                       // every point read so far within w of the line a-b: along, height, across, class, likeness
     const dx = m.b[0] - m.a[0], dy = m.b[1] - m.a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, out: number[] = [], pad = m.w; let all = 0;
     for (const o of b.nodes.values()) { if (o.ox > Math.max(m.a[0], m.b[0]) + pad || o.oy > Math.max(m.a[1], m.b[1]) + pad || o.ox + o.size[0] < Math.min(m.a[0], m.b[0]) - pad || o.oy + o.size[1] < Math.min(m.a[1], m.b[1]) - pad) continue;

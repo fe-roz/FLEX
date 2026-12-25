@@ -13,7 +13,7 @@ export type NodeData = {
   id: number; ox: number; oy: number; oz: number; n: number; spacing: number; leaf: boolean;
   pos: Float32Array; cls: Uint8Array; ret: Uint8Array; inten: Uint16Array; psid: Uint16Array; gps: Float64Array; flags: Uint8Array;
 };
-type Held = NodeData & { h: Int16Array; s: Uint8Array; st: Uint8Array; b: Float32Array | null; at: Int32Array | null; dirty: boolean; onGpu: boolean; full: boolean; size: [number, number, number]; tally: Tally | null; reg: number[]; surf: boolean; found: number[] };
+type Held = NodeData & { h: Int16Array; s: Uint8Array; st: Uint8Array; b: Float32Array | null; at: Int32Array | null; dirty: boolean; onGpu: boolean; full: boolean; size: [number, number, number]; tally: Tally | null; reg: number[]; found: number[] };
 
 const VOX = 1.6, AIR = 4, LINK = 12;      // LINK: longest gap (m) between two returns of one feature
 const SURF = 1, CAND = 2, JOIN = 4, PLANT = 16, FLAT = 32;   // PLANT, FLAT: plainly vegetation or ground, no need to weigh every cue; what a point is counted as: ground surface, behind the ground, joined to the face later
@@ -23,6 +23,8 @@ export class Brain {
   ground = new Ground(1); faces = new Faces(); passes = new Passes(); sheet = new Sheets(); hollows = new Hollows(this.ground); private onSheet: Uint8Array = new Uint8Array(0); sheetPoints = 0;
   nodes = new Map<number, Held>();
   seen = new Set<number>();                       // nodes whose ground returns are already in the model
+  // what a node that was let go has already told the model, so that reading it again goes on from there and tells nothing twice
+  private rest = new Map<number, { st: Uint8Array; tally: Tally | null; reg: number[] }>();
   // candidates: returns behind the ground
   cx: number[] = []; cy: number[] = []; cz: number[] = []; ct: number[] = []; cl: number[] = []; private cn: number[] = []; private ci: number[] = []; private next: number[] = [];
   private cb: number[] = [];                      // metres behind the face, as far as known
@@ -37,9 +39,9 @@ export class Brain {
   add(d: NodeData, size: [number, number, number], onGpu: boolean) {
     const old = this.nodes.get(d.id);
     if (old) { old.onGpu ||= onGpu; return old; }
-    const first = !this.seen.has(d.id);
-    const node: Held = { ...d, h: new Int16Array(d.n).fill(NOGROUND), s: new Uint8Array(d.n * 4), st: new Uint8Array(d.n), b: null, at: null, dirty: true, onGpu, full: false, size, tally: null, reg: [], surf: first, found: [] };
-    this.nodes.set(d.id, node);
+    const first = !this.seen.has(d.id), was = this.rest.get(d.id);
+    const node: Held = { ...d, h: new Int16Array(d.n).fill(NOGROUND), s: new Uint8Array(d.n * 4), st: was?.st ?? new Uint8Array(d.n), b: null, at: null, dirty: true, onGpu, full: false, size, tally: was?.tally ?? null, reg: was?.reg ?? [], found: [] };
+    this.nodes.set(d.id, node); if (was) { this.rest.delete(d.id); for (const c of was.reg) this.cn[c] = d.id; }
     if (first) {
       this.seen.add(d.id);
       const { pos, cls, flags } = d; let g = 0, last = -1;
@@ -57,7 +59,7 @@ export class Brain {
   }
 
   /** Lets go of a node. What it said about the surface, and its returns behind the ground, go on counting for its neighbours. */
-  drop(id: number) { const o = this.nodes.get(id); if (!o) return; for (const c of o.reg) this.cn[c] = o.st[this.ci[c]] & CAND ? -1 : -2; this.nodes.delete(id); }
+  drop(id: number) { const o = this.nodes.get(id); if (!o) return; for (const c of o.reg) this.cn[c] = o.st[this.ci[c]] & CAND ? -1 : -2; this.rest.set(id, { st: o.st, tally: o.tally, reg: o.reg }); this.nodes.delete(id); }
   private live(c: number) { const id = this.cn[c]; if (id === -1) return true; const o = id < 0 ? undefined : this.nodes.get(id); return !!o && (o.st[this.ci[c]] & CAND) > 0; }
 
   /** Heights, and what each point counts as. Every point of the node, every class. */
@@ -70,14 +72,14 @@ export class Brain {
         if (cls[i] === 2) { if (p > -.2 && p < .2 && sp.level === 0) is |= FLAT; } else if (p > 2 && (cls[i] === 1 || cls[i] > 2 && cls[i] < 6) && sp.level < 2 && sp.gx * sp.gx + sp.gy * sp.gy < 1 && this.airAt(x, y, z) > 6) is |= PLANT; }
       else h[i] = NOGROUND;
       const was = st[i];
-      if (o.surf) { if (was & JOIN) this.faces.add(x, y, z, false, -1); if ((was ^ is) & SURF) this.faces.add(x, y, z, true, is & SURF ? 1 : -1); }
+      { if (was & JOIN) this.faces.add(x, y, z, false, -1); if ((was ^ is) & SURF) this.faces.add(x, y, z, true, is & SURF ? 1 : -1); }
       if (is & CAND && !(was & 8)) {                              // registered once; whether it still counts is asked when it is read
         const c = this.cx.length, v = this.vox.add(this.key(x, y, z, VOX)); this.cx.push(x); this.cy.push(y); this.cz.push(z); this.ct.push(o.gps[i]); this.cl.push(psid[i]); this.cn.push(o.id); this.ci.push(i); this.cb.push(-p);
         this.next.push(v === this.head.length ? -1 : this.head[v]); this.head[v] = c; o.reg.push(c); is |= 8; }
       st[i] = is | was & 8;
       if (h[i] !== NOGROUND) Passes.count(t, x, y, psid[i], p < -3);
     }
-    if (o.surf) { if (o.tally) this.passes.merge(o.tally, -1); o.tally = t; this.passes.merge(t, 1); }
+    if (o.tally) this.passes.merge(o.tally, -1); o.tally = t; this.passes.merge(t, 1);
     o.at = Int32Array.from(own); o.dirty = false;
   }
 
@@ -103,7 +105,7 @@ export class Brain {
         const m = Math.sqrt(1 + sp.gx * sp.gx + sp.gy * sp.gy), p = (z - sp.z) / m, f = !this.near(x, y) ? NaN : this.faces.behind(x, y, z, -sp.gx / m, -sp.gy / m, 1 / m, p < -5);
         b[q] = f === f ? f : -p; if (f === f && f < .35 && (ret[i] & 15) === ret[i] >> 4) add.push(i);
       }
-      if (o.surf) for (const i of add) { const j = i * 3; st[i] |= JOIN; this.faces.add(o.ox + pos[j], o.oy + pos[j + 1], o.oz + pos[j + 2], false); joined++; }
+      for (const i of add) { const j = i * 3; st[i] |= JOIN; this.faces.add(o.ox + pos[j], o.oy + pos[j + 1], o.oz + pos[j + 2], false); joined++; }
       if (!joined) break;
     }
     o.b = b;

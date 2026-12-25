@@ -24,7 +24,7 @@ This makes `dist/Parallax.html`, one file with everything in it. Open it in Chro
 | `src/lidar` | Reading USGS and local LiDAR, ground, and the four scores: terrain, lead, vegetation, noise. Runs in workers. |
 | `src/io` | Files in and out, FLEX projects, surveys, the walking route. |
 | `src/ui` | Search, side view, overview map, document reader, styles. |
-| `test` | `smooth.cjs`: frame times on a real graphics card. `save.ts` saves the points of an area to a file, `lit.ts` scores them without a browser, `area.ts` prints how an area is scored. |
+| `test` | `smooth.cjs`: frame times on a real graphics card. `save.ts` saves the points of an area to a file, `lit.ts` scores them without a browser, `area.ts` prints how an area is scored, `again.ts` and `pass-by.ts` check that leaving a place and coming back changes no color. |
 
 A new kind of thing needs an entry in `KINDS` and a drawer in `features.ts`. Lists, saving, undo, search and selecting then work for it.
 

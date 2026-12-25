@@ -1,6 +1,7 @@
 // The whole Earth, drawn behind the points: terrain and photos in squares that get finer as you come closer.
 // It is drawn first and the points are laid over it, so terrain can never cover a LiDAR point.
 import * as THREE from 'three';
+import { Layer } from './lay';
 import { A, Frame, ecef, geodetic, RAD } from './earth';
 
 const DEM = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, DEMZ = 15;
@@ -32,11 +33,12 @@ export type Sheet = { id: string; alpha: number; max: number; url?: Url; img?: I
 /** {z} {x} {y}, or {bbox} for a WMS or ArcGIS link. */
 export function template(t: string): Url { return (z, x, y) => { const s = 2 ** z, W = 20037508.342789244, a = 2 * W / s; return t.replace(/\{z\}/g, '' + z).replace(/\{x\}/g, '' + x).replace(/\{-y\}/g, '' + (s - 1 - y)).replace(/\{y\}/g, '' + y).replace(/\{bbox\}/g, [x * a - W, W - (y + 1) * a, (x + 1) * a - W, W - y * a].join(',')); }; }
 const G = 48, V = G + 3;                                              // squares per side of a tile; one more ring hangs down to hide seams
-type Tile = { k: string; z: number; x: number; y: number; mesh?: THREE.Mesh; state: 0 | 1 | 2 | 3; used: number; c: THREE.Vector3; r: number; size: number; lo: number; hi: number; hs?: Float32Array; fine?: Float32Array; age?: number; tex?: THREE.Texture; layer?: string; cover: number; tries: number; px: number };
+type Tile = { k: string; z: number; x: number; y: number; mesh?: THREE.Mesh; state: 0 | 1 | 2 | 3; used: number; c: THREE.Vector3; r: number; size: number; lo: number; hi: number; hs?: Float32Array; open?: boolean; tex?: THREE.Texture; layer?: string; tries: number; px: number };
 const ring = (i: number) => Math.min(1, Math.max(0, (i - 1) / G));
 type Dem = { h: Float32Array | null; used: number; p: Promise<Float32Array | null> };
 
-const VS = `in float e; out vec2 u; out vec3 n; out float d, H; out vec3 up; uniform vec3 mid; void main() { u = uv; H = e; up = normalize(position + mid); n = normal; vec4 m = modelViewMatrix * vec4(position, 1.); d = length(m.xyz); gl_Position = projectionMatrix * m; }`;
+const VS = `precision highp sampler2D; in float e; out vec2 u; out vec3 n; out float d, H; out vec3 up; uniform vec3 mid; uniform sampler2D lay, layOld; uniform vec4 layAt; uniform float layBy, layMix; void main() { u = uv; up = normalize(position + mid); n = normal;
+  float l = mix(textureLod(layOld, layAt.zw + uv * layBy, 0.).r, textureLod(lay, layAt.xy + uv * layBy, 0.).r, layMix); H = e + l; vec4 m = modelViewMatrix * vec4(position + up * l, 1.); d = length(m.xyz); gl_Position = projectionMatrix * m; }`;
 const FS = `precision highp float; in vec2 u; in vec3 n; in float d, H; in vec3 up; uniform sampler2D t; uniform bool photo; uniform vec3 sun; uniform float steep, slope, lines; out vec4 o;
 void main() {
   vec3 N = normalize(n), U = normalize(up), c; float flat_ = dot(N, U);
@@ -49,7 +51,7 @@ void main() {
 }`;
 
 export class Globe {
-  root = new THREE.Scene(); on = true; stack: Sheet[] = []; sig = ''; under = 0; slope = { value: 0 }; lines = { value: 0 }; fine: null | ((at: Float64Array) => Promise<Float32Array | null>) = null; fineAge = 0; onReady = () => {}; error = 0; errors = new Set<string>(); drawn = 0; pending = 0; lost = 0; lastLoss = '';
+  root = new THREE.Scene(); on = true; stack: Sheet[] = []; sig = ''; under = 0; slope = { value: 0 }; lines = { value: 0 }; fine: null | ((ix: number, iy: number) => Promise<Float32Array | null>) = null; fineAge = 0; lay = new Layer(); onReady = () => {}; error = 0; errors = new Set<string>(); drawn = 0; pending = 0; lost = 0; lastLoss = '';
   private tiles = new Map<string, Tile>(); private dems = new Map<string, Dem>(); private frame = 0; private busy = 0; private queue: Tile[] = []; private list: Tile[] = [];
   private index: number[] = []; private sphere: THREE.Mesh; private cv = new OffscreenCanvas(256, 256).getContext('2d', { willReadFrequently: true })!;
   private sun = new THREE.Vector3(); private steep = { value: 0 };
@@ -74,13 +76,9 @@ export class Globe {
     }).then(h => (d!.h = h)).catch(() => { this.dems.delete(k); return null; }); return d;
   }
   private bil(h: Float32Array, u: number, v: number) { const x = Math.min(254.999, Math.max(0, u * 256 - .5)), y = Math.min(254.999, Math.max(0, v * 256 - .5)), i = x | 0, j = y | 0, a = x - i, b = y - j, k = j * 256 + i; return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + 256] * (1 - a) + h[k + 257] * a) * b; }
-  private laid(lon: number, lat: number): number | null {
-    const [mx, my] = merc(lon, lat); for (let z = 19; z >= 15; z--) { const s = 2 ** z, x = Math.floor(mx * s), y = Math.floor(my * s), t = this.tiles.get(z + '/' + x + '/' + y); if (t?.fine) { const a = (mx * s - x) * G, b = (my * s - y) * G, i = Math.min(G - 1, a | 0), j = Math.min(G - 1, b | 0), f = t.fine, k = (j + 1) * V + i + 1, u = a - i, v = b - j; return (f[k] * (1 - u) + f[k + 1] * u) * (1 - v) + (f[k + V] * (1 - u) + f[k + V + 1] * u) * v; } } return null;
-  }
   /** Terrain height at a place, from the finest square loaded there; null when none is. */
-  height(lon: number, lat: number): number | null {   // the LiDAR's own ground first, where a square has it
-    const l = this.laid(lon, lat); if (l !== null) return l;
-    const [mx, my] = merc(lon, lat); for (let z = DEMZ; z >= 0; z--) { const s = 2 ** z, x = Math.floor(mx * s), y = Math.floor(my * s), d = this.dems.get(z + '/' + x + '/' + y); if (d?.h) return this.bil(d.h, mx * s - x, my * s - y); } return null;
+  height(lon: number, lat: number): number | null {   // as it is drawn: laid on the LiDAR's ground where that is known
+    const [mx, my] = merc(lon, lat); for (let z = DEMZ; z >= 0; z--) { const s = 2 ** z, x = Math.floor(mx * s), y = Math.floor(my * s), d = this.dems.get(z + '/' + x + '/' + y); if (d?.h) return this.bil(d.h, mx * s - x, my * s - y) + this.lay.lift(mx, my); } return null;
   }
   async fetchHeight(lon: number, lat: number, z = 13) { const [mx, my] = merc(lon, lat), s = 2 ** z, x = Math.floor(mx * s), y = Math.floor(my * s), h = await this.dem(z, x, y).p; return h ? this.bil(h, mx * s - x, my * s - y) : null; }
 
@@ -89,13 +87,13 @@ export class Globe {
   private tile(z: number, x: number, y: number): Tile {
     const k = z + '/' + x + '/' + y; let t = this.tiles.get(k); if (t) return t; const s = 2 ** z;
     const a = lonlat((x + .5) / s, (y + .5) / s), h0 = z > 5 ? this.height(a[0], a[1]) : null, c = ecef(a[0], a[1], h0 ?? 0); let r = 0; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, 0], [.5, 1]]) { const p = lonlat((x + i) / s, (y + j) / s); r = Math.max(r, ecef(p[0], p[1], h0 ?? 0).distanceTo(c)); }
-    t = { k, z, x, y, state: 0, used: 0, c, r: r + (h0 === null ? 9000 : 3000 / (1 + Math.max(0, z - 10))), size: 2 * Math.PI * A / s * Math.cos(a[1] * RAD), lo: 0, hi: 0, cover: 0, tries: 0, px: 0 }; this.tiles.set(k, t); return t;
+    t = { k, z, x, y, state: 0, used: 0, c, r: r + (h0 === null ? 9000 : 3000 / (1 + Math.max(0, z - 10))), size: 2 * Math.PI * A / s * Math.cos(a[1] * RAD), lo: 0, hi: 0, tries: 0, px: 0 }; this.tiles.set(k, t); return t;
   }
   private async load(t: Tile) {
     t.state = 1; this.busy++; let lost = false; const sig = this.sig;
     try {
       const dz = Math.max(0, t.z - DEMZ), D = this.dem(t.z - dz, t.x >> dz, t.y >> dz), img = this.stack.length ? this.paint(t, () => lost = true) : null; const h = await D.p; if (!h) throw new Error('terrain'); const tex = img && await img;
-      if (!t.mesh) { const s = 2 ** dz, u0 = (t.x & (s - 1)) / s, v0 = (t.y & (s - 1)) / s, hs = new Float32Array(V * V); for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) hs[j * V + i] = this.bil(h, u0 + ring(i) / s, v0 + ring(j) / s); t.hs = hs; let start = hs; if (t.z > 14 && this.fine) { start = hs.slice(); const S = 2 ** t.z; for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { const p = lonlat((t.x + ring(i)) / S, (t.y + ring(j)) / S), z = this.laid(p[0], p[1]); if (z !== null) start[j * V + i] = z; } } this.build(t, start); }
+      if (!t.mesh) { const s = 2 ** dz, u0 = (t.x & (s - 1)) / s, v0 = (t.y & (s - 1)) / s, hs = new Float32Array(V * V); for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) hs[j * V + i] = this.bil(h, u0 + ring(i) / s, v0 + ring(j) / s); t.hs = hs; this.build(t, hs); }
       if (tex || !lost) { if (t.tex) t.tex.dispose(); t.tex = tex || undefined; } t.layer = sig; t.state = 2;
       if (lost) { this.lost++; if (++t.tries <= 3) setTimeout(() => { t.layer = undefined; this.onReady(); }, 1500 * t.tries); } else { t.tries = 0; if (tex) this.lost = 0; } if (this.lost > 7) this.errors.add('photos'); else this.errors.delete('photos');
     } catch (e: any) { t.state = ++t.tries > 3 ? 3 : 0; this.errors.add(e.message); setTimeout(() => this.onReady(), 1500); } finally { this.busy--; this.pump(); this.onReady(); }
@@ -121,21 +119,14 @@ export class Globe {
     for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { const a = cl(i), b = cl(j); e1.subVectors(P[b * V + cl(a + 1)], P[b * V + cl(a - 1)]); e2.subVectors(P[cl(b - 1) * V + a], P[cl(b + 1) * V + a]); e1.cross(e2).normalize(); nor.set([e1.x, e1.y, e1.z], (j * V + i) * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('e', new THREE.BufferAttribute(hs, 1)); g.setIndex(this.index);
     if (t.mesh) { t.mesh.geometry.dispose(); t.mesh.geometry = g; } else {
-      t.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide, blending: THREE.NoBlending, uniforms: { t: { value: null }, photo: { value: false }, sun: { value: this.sun }, mid: { value: t.c }, steep: this.steep, slope: this.slope, lines: this.lines } }));
+      t.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide, blending: THREE.NoBlending, uniforms: { t: { value: null }, photo: { value: false }, sun: { value: this.sun }, mid: { value: t.c }, steep: this.steep, slope: this.slope, lines: this.lines, ...this.lay.u, layAt: { value: new THREE.Vector4(9, 9, 9, 9) }, layBy: { value: 0 } } }));
       t.mesh.frustumCulled = false; t.mesh.visible = false; this.root.add(t.mesh); }
     t.mesh.position.copy(t.c); t.r = r;
   }
-  /** Close to the camera the map is laid on the ground the LiDAR measured, so photo and points agree. One square at a time. */
-  private fining = false;
-  private async settle(t: Tile) {
-    this.fining = true; const age = this.fineAge; try { const s = 2 ** t.z, at = new Float64Array(V * V * 2); for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { const p = lonlat((t.x + ring(i)) / s, (t.y + ring(j)) / s); at[(j * V + i) * 2] = p[0]; at[(j * V + i) * 2 + 1] = p[1]; }
-      const z = await this.fine!(at); t.age = age; if (!z || !t.mesh) return; let n = 0, off = 0; for (let i = 0; i < z.length; i++) if (z[i] === z[i] && Math.abs(z[i] - t.hs![i]) < 60) { off += z[i] - t.hs![i]; n++; } else z[i] = NaN; if (n < z.length * .25) return; off /= n;
-      for (let i = 0; i < z.length; i++) if (z[i] !== z[i]) z[i] = t.hs![i] + off; this.build(t, z); t.fine = z; this.onReady(); } finally { this.fining = false; }
-  }
   private pump() { while (this.busy < 14 && this.queue.length) this.load(this.queue.shift()!); }
 
-  /** Chooses the squares for this camera (position given on the Earth). cover: does LiDAR lie here? */
-  update(cam: THREE.PerspectiveCamera, eye: THREE.Vector3, tall: number, cover: (lon: number, lat: number) => boolean, under = false) {
+  /** Chooses the squares for this camera (position given on the Earth). */
+  update(cam: THREE.PerspectiveCamera, eye: THREE.Vector3, tall: number, under = false) {
     this.frame++; const f = tall / 2 / Math.tan(cam.fov * RAD / 2), max = Math.max(15, ...this.stack.filter(l => l.url).map(l => l.max), this.stack.some(l => !l.url) ? 19 : 0), want: Tile[] = [], pv = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.root.matrix), fr = new THREE.Frustum().setFromProjectionMatrix(pv), sp = new THREE.Sphere(), E = eye.length(), hor = Math.sqrt(Math.max(0, E * E - (A - 22000) ** 2));
     { const n = eye.clone().normalize(), east = new THREE.Vector3(0, 0, 1).cross(n).normalize(), north = n.clone().cross(east); this.sun.copy(n).multiplyScalar(.75).addScaledVector(east, -.47).addScaledVector(north, .47).normalize(); this.steep.value = Math.min(14, Math.max(0, Math.log2(Math.max(1, (E - A + 22000) / 30000)) * 1.8)); }
     for (const t of this.list) t.mesh!.visible = false; this.list = [];
@@ -144,7 +135,7 @@ export class Globe {
     const ask = (t: Tile) => { t.used = this.frame; if (t.state === 0 || t.state === 2 && t.layer !== this.sig) want.push(t); };
     const walk = (t: Tile): boolean => {
       if (!seen(t)) return true; t.used = this.frame; const d = Math.max(eye.distanceTo(t.c) - t.r * .75, t.size * .02, 1); t.px = f * t.size / d;
-      const split = t.z < max && (t.z < 2 || t.px > 420);
+      const split = t.open = t.z < max && (t.z < 2 || t.px > (t.open ? 340 : 420));      // once split it stays so a little longer: no flicker between two sizes
       if (split) { const kids: Tile[] = []; for (let i = 0; i < 4; i++) kids.push(this.tile(t.z + 1, t.x * 2 + (i & 1), t.y * 2 + (i >> 1)));
         const vis = kids.filter(seen); if (vis.every(c => !!c.mesh) || !t.mesh) { let ok = true; const mark = this.list.length; for (const c of vis) if (!walk(c)) ok = false; if (!ok && t.mesh) this.list.length = mark; if (ok || !t.mesh) { if (!t.mesh && t.z > 1) ask(t); return ok; } }
         else for (const c of vis) { c.px = t.px / 2; ask(c); } }
@@ -152,9 +143,8 @@ export class Globe {
     };
     const n0 = this.tile(0, 0, 0); walk(n0);
     this.queue = want.sort((a, b) => (a.mesh ? 1 : 0) - (b.mesh ? 1 : 0) || a.z - b.z || b.px - a.px).slice(0, 200); this.pending = this.queue.length + this.busy; this.pump();
-    for (const t of this.list) { const u = (t.mesh!.material as THREE.ShaderMaterial).uniforms; t.mesh!.visible = true; t.mesh!.geometry.setDrawRange(0, under ? G * G * 6 : Infinity); u.t.value = t.tex || null; u.photo.value = !!t.tex;
-      if (t.size < 5000 && this.frame % 8 === t.x % 8) { let c = 0; const s = 2 ** t.z; for (const [i, j] of [[.5, .5], [.15, .15], [.85, .15], [.15, .85], [.85, .85]]) { const p = lonlat((t.x + i) / s, (t.y + j) / s); if (cover(p[0], p[1])) c++; } t.cover = c >= 3 ? 1 : 0; } }
-    if (this.fine && !this.fining) { let best: Tile | null = null, bd = 2500; for (const t of this.list) if (t.cover && t.size < 1400 && t.age !== this.fineAge) { const d = eye.distanceTo(t.c) - t.r; if (d < bd) { bd = d; best = t; } } if (best) this.settle(best); }
+    for (const t of this.list) { const u = (t.mesh!.material as THREE.ShaderMaterial).uniforms; t.mesh!.visible = true; t.mesh!.geometry.setDrawRange(0, under ? G * G * 6 : Infinity); u.t.value = t.tex || null; u.photo.value = !!t.tex; this.lay.at(t.z, t.x, t.y, u.layAt as any, u.layBy as any); }
+    if (this.fine && E < A + 9000) { const g = geodetic(eye), m = merc(g[0], g[1]); this.lay.renew(m[0], m[1], this.fineAge, (x, y) => this.dem(DEMZ, x, y).h, this.fine); }
     this.sphere.visible = !under;
     this.drawn = this.list.length;
     if (this.tiles.size > 900) { const old = [...this.tiles.values()].filter(t => t.mesh && t.used < this.frame - 30 && t.z > 3).sort((a, b) => a.used - b.used); for (const t of old.slice(0, Math.max(0, this.tiles.size - 700))) { this.root.remove(t.mesh!); t.mesh!.geometry.dispose(); (t.mesh!.material as THREE.Material).dispose(); t.tex?.dispose(); this.tiles.delete(t.k); } }
