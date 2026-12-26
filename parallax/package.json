@@ -1,0 +1,9 @@
+{
+  "name": "parallax",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "check": "tsc --noEmit -p ." },
+  "dependencies": { "copc": "^0.0.9", "proj4": "^2.23.0", "three": "^0.180.0" },
+  "devDependencies": { "@types/three": "^0.180.0", "esbuild": "^0.28.2", "typescript": "^7.1.2" }
+}
