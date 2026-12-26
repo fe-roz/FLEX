@@ -127,7 +127,7 @@ function showSweep() {
   let here = 0; for (const t of tiles.values()) if (t.done && Math.hypot((t.x + .5) * TILE - focus.x, (t.y + .5) * TILE - focus.y) <= Math.max(reach, TILE * .75)) here++;
   const part = a?.ids && a.left ? 1 - a.left.size / Math.max(1, a.ids.size) : 0;
   $('sweepbar').style.width = (reach ? Math.min(100, 100 * (here + part) / Math.max(1, total)) : 0) + '%';
-  $('sweeptext').textContent = !src ? '' : !reach ? 'Off. Far away, noise points thin out like any other point.' : `${here} of ${total} squares around you read. ${big(sweptPts)} points read, ${big(keptPts)} always drawn.`;
+  $('sweeptext').textContent = !src ? '' : !reach ? 'Off. Far away, noise points thin out like any other point.' : `${here} of ${total} squares around you read. ${big(sweptPts)} points read, ${big(keptPts)} noise and deep points kept.`;
   sweptAll = here >= total; void done;
 }
 
@@ -218,11 +218,12 @@ async function autoOpen() {
   if (lookedAt && km(lookedAt) < .4 || src && !openUrl) return; looking = true;
   try { const hit = await cloudsAt(at); lookedAt = at; noLidar = !hit.length; const same = src && hit.some((h: any) => h.url === openUrl); if (same && km(src!.localToLonLat(0, 0)) < 40) return; if (!hit.length) { if (!src) listClouds(hit); return; } listClouds(hit); place = at; openUsgs(same ? openUrl : hit[0].url, false); } catch { /* asked again at the next stop */ } finally { looking = false; }
 }
-let lidarOn = true, agl = 1e7, eyeGround: number | null = null;
+let lidarOn = true, agl = 1e7, eyeGround: number | null = null, eyeAt = [0, 0], keepAll = false;
 /** How high the camera is over the ground, from the points where they are, from the terrain elsewhere. */
 function altitude() {
   if (view.flat) { agl = ctl.hag; view.lidar = 1; view.hag = agl; return; } const c = view.cam.position, g = view.frameW.geo(c), t = view.globe.height(g[0], g[1]), here = src && view.covers(g[0], g[1]);
-  agl = g[2] - (here && eyeGround !== null ? eyeGround : t ?? 0); view.hag = agl; ctl.hag = agl; let out = 0; if (src) { const b = src.localBounds(), f = view.toFlat(c); out = Math.hypot(Math.max(b[0] - f.x, 0, f.x - b[3]), Math.max(b[1] - f.y, 0, f.y - b[4])); }
+  // the LiDAR's own answer comes a moment later, so it counts only while the camera is still where it was asked for
+  const f0 = here && lidarOn && view.lidar > 0 && eyeGround !== null ? view.toFlat(c) : null; agl = g[2] - (f0 && Math.hypot(f0.x - eyeAt[0], f0.y - eyeAt[1]) < 2.5 ? eyeGround! : t ?? 0); view.hag = agl; ctl.hag = agl; let out = 0; if (src) { const b = src.localBounds(), f = view.toFlat(c); out = Math.hypot(Math.max(b[0] - f.x, 0, f.x - b[3]), Math.max(b[1] - f.y, 0, f.y - b[4])); }
   const d = Math.max(agl, out), was = view.lidar; view.lidar = src && lidarOn ? Math.max(0, Math.min(1, (7000 - d) / 3000)) : 0; view.globe.under = Math.max(0, Math.min(1, -agl / 2)); if ((was > 0) !== (view.lidar > 0)) dirty = true;
 }
 let lastOpen: null | (() => Promise<void>) = null;
@@ -254,6 +255,7 @@ const slider = (id: string, f: (v: number) => void) => { const el = $(id); if (s
 slider('sharp', v => U.uSharp.value = v); slider('size', v => U.uScale.value = v); slider('edl', v => view.edl.uniforms.k.value = v); slider('shade', v => U.uShade.value = v); slider('leadsize', v => U.uLeadSize.value = v);
 slider('detail', v => view.minPx = 250 - v); slider('budget', v => { view.budget = v * 1e6; $('budgetv').textContent = v + ' million'; });
 $('mode').onchange = () => { const m = +$('mode').value; guess = m !== 7; U.uAuto.value = guess; U.uMode.value = guess ? m : 0; $('card').hidden = true; view.need = true; };   // 7: whatever lies below the ground is one plain color
+$('keepall').checked = keepAll = !!saved.keepAll; $('keepall').onchange = () => { keepAll = $('keepall').checked; keep('keepAll', keepAll); };
 $('reach').onchange = () => { reach = +$('reach').value; showSweep(); sweep(); };
 $('cell').onchange = () => { if (src) lastOpen?.(); };
 
@@ -298,7 +300,7 @@ function status() {
   const l = pool.filter(p => p.busy).length, P: string[] = []; const map = view.globe.pending ? ` <span class="m">· loading map</span>` : view.globe.errors.has('photos') ? ' <span class="hid">· photos did not load, showing shaded ground</span>' : '';
   if (!src || !view.lidar && !view.flat) { $('status').innerHTML = (opening ? '<b>Opening the LiDAR…</b>' : agl < 3500 && noLidar ? '<b>No streamed LiDAR here</b>' : '<span class="m">Zoom in or type a place (G). LiDAR opens by itself close to the ground.</span>') + map; return; }
   if (busyText) P.push(`<b>${busyText}</b>`); else { P.push(`<b>${big(Math.max(0, view.drawn - (counts?.hid || 0)))}</b> points drawn`);     const un = view.visible.reduce((a, n) => a + (n.scored ? 0 : n.count), 0); if (un && view.drawn) P.push(`<span class="hid">coloring ${Math.floor(100 * (1 - un / view.drawn))}%</span>`); if (counts?.hid) P.push(`<span class="hid">${big(counts.hid)} hidden by ${[F.lo > -Infinity || F.hi < Infinity ? 'height' : '', F.off.some(Boolean) ? 'class' : ''].filter(Boolean).join(' and ') || 'filters'}</span>`); else P.push(view.lidar < 1 ? '<span class="m">LiDAR fading in, full below 4 km</span>' : '<span class="m">nothing hidden</span>'); if (l) P.push(`<span class="m">loading ${l}</span>`); if (failed) P.push(`<span class="hid">${failed} blocks failed</span>`); }
-  $('status').innerHTML = P.join(' · ') + map + (src && view.pinPts ? `<br><b>${big(view.pinPts)}</b> noise and deep points, all of them within ${reach} m${sweptAll ? '' : ' (still reading)'}` : '') + (src ? `<br><span class="m">${esc(src.name)}</span>` : '');
+  $('status').innerHTML = P.join(' · ') + map + (src && view.pinsShown ? `<br><b>${big(view.pinsShown)}</b> noise and deep points, all of them ${keepAll ? 'where you have been' : `within ${reach} m`}${sweptAll ? '' : ' (still reading)'}` : '') + (src ? `<br><span class="m">${esc(src.name)}</span>` : '');
 }
 let toastT: any; function toast(s: string, ms = 5000) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 
@@ -324,8 +326,8 @@ function loop(now: number) {
   if (view.globe.lay.tick()) { view.need = true; altitude(); }
   if (view.need) { view.need = false; view.render(); if (drewLast) { frames.push(now - lastFrame); if (frames.length > 240) frames.shift(); } drewLast = true; compass(); foot(); app.tick(); } else drewLast = false; lastFrame = now;
   if (!src && now - lastG > 250) { lastG = now; status(); foot(); autoOpen(); }
-  if (src && now - lastG > 250) { lastG = now; autoOpen(); const c = view.toFlat(view.cam.position); if (!asking && view.lidar > 0) { asking = true; ask({ t: 'ground', run, x: c.x, y: c.y }).then(g => { asking = false; eyeGround = g.z; if (view.flat && g.z !== null) ctl.hag = c.z - g.z; altitude(); }); }
-    if (settled) { const e = $('gl'), w = view.place(e.clientWidth / 2, e.clientHeight / 2, 30), at = w && view.toFlat(w); if (at && at.distanceTo(c) < 1500) focus.copy(at); else focus.copy(c); } pump(); sweep(); showSweep(); status(); foot(); }
+  if (src && now - lastG > 250) { lastG = now; autoOpen(); const c = view.toFlat(view.cam.position); if (!asking && view.lidar > 0) { asking = true; ask({ t: 'ground', run, x: c.x, y: c.y }).then(g => { asking = false; eyeGround = g.z; eyeAt = [c.x, c.y]; if (view.flat && g.z !== null) ctl.hag = c.z - g.z; altitude(); }); }
+    if (settled) { const e = $('gl'), w = view.place(e.clientWidth / 2, e.clientHeight / 2, 30), at = w && view.toFlat(w); if (at && at.distanceTo(c) < 1500) focus.copy(at); else focus.copy(c); view.pinsNear(focus.x, focus.y, keepAll ? Infinity : Math.max(reach, TILE * .75) + TILE / 2); } pump(); sweep(); showSweep(); status(); foot(); }
   if (src && !counting && now - statT > 1500 && statT !== -1 && view.visible.length) { statT = now; counting = true; brain.postMessage({ t: 'count', run, ids: view.visible.map(n => n.id), filter: F }); }
 }
 const far = (m: number) => saved.units === 'ft' ? m1(m) : Math.abs(m) >= 10000 ? Math.round(m / 1000).toLocaleString('en-US') + ' km' : m.toFixed(0) + ' m';

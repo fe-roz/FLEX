@@ -171,10 +171,14 @@ export class View {
   addPins(id: number, d: any, spacing: number) {
     const old = this.pinMeshes.get(id); if (old) { this.pinPts -= old.userData.n; old.geometry.dispose(); this.pins.remove(old); this.pinMeshes.delete(id); }
     if (!d.n) return;
-    const at = this.seat(d.pos, d.n, [d.ox, d.oy, d.oz], d.size), m = new THREE.Points(this.geom(d, d.h, d.s), this.pinMat); m.position.copy(at); m.userData.n = d.n; this.pinPts += d.n;
-    this.hook(m, () => m.material as THREE.ShaderMaterial, d.size, 0.45, d.oz, () => 0); this.pins.add(m); this.pinMeshes.set(id, m); this.need = true;
+    const at = this.seat(d.pos, d.n, [d.ox, d.oy, d.oz], d.size), m = new THREE.Points(this.geom(d, d.h, d.s), this.pinMat); m.position.copy(at); m.userData = { n: d.n, box: [d.ox, d.oy, d.ox + d.size[0], d.oy + d.size[1]], far: old?.userData.far || false }; this.pinPts += d.n;
+    this.hook(m, () => m.material as THREE.ShaderMaterial, d.size, 0.45, d.oz, () => 0); const set = m.onBeforeRender; m.onBeforeRender = (...a) => { this.pinMat.uniforms.uLeadOnly.value = m.userData.far ? .35 : 0; set.apply(m, a); }; this.pins.add(m); this.pinMeshes.set(id, m); this.need = true;
   }
 
+  /** Noise is drawn in full around here. In places left behind it thins out with distance like every other point, so a view
+   *  looks the same however one came to it. Points that look like a lead stay. */
+  pinsShown = 0;
+  pinsNear(x: number, y: number, r: number) { let n = 0; for (const m of this.pinMeshes.values()) { const [a, b, c, d] = m.userData.box, far = Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - y, 0, y - d)) > r; if (far !== m.userData.far) { m.userData.far = far; this.need = true; } if (!far) n += m.userData.n; } this.pinsShown = n; }
   private wrap(a: number[], s: number[]) { const c = this.bend(a[0] + s[0] / 2, a[1] + s[1] / 2, a[2] + s[2] / 2), far = Math.hypot(c.x, c.y) + s[0], k = this.flat ? 0 : far / 6e6, p = (this.flat ? 0 : s[0] * s[0] / 5e7) + s[0] * k; return new THREE.Box3(new THREE.Vector3(c.x - s[0] / 2 - p, c.y - s[1] / 2 - p, c.z - s[2] / 2 - p - s[0] * k), new THREE.Vector3(c.x + s[0] / 2 + p, c.y + s[1] / 2 + p, c.z + s[2] / 2 + p + s[0] * k)); }
   /** Is there LiDAR at this place, as far as the list of blocks tells? */
   covers(lon: number, lat: number) {
