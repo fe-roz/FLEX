@@ -255,7 +255,7 @@ const slider = (id: string, f: (v: number) => void) => { const el = $(id); if (s
 slider('sharp', v => U.uSharp.value = v); slider('size', v => U.uScale.value = v); slider('edl', v => view.edl.uniforms.k.value = v); slider('shade', v => U.uShade.value = v); slider('leadsize', v => U.uLeadSize.value = v);
 slider('detail', v => view.minPx = 250 - v); slider('budget', v => { view.budget = v * 1e6; $('budgetv').textContent = v + ' million'; });
 $('mode').onchange = () => { const m = +$('mode').value; guess = m !== 7; U.uAuto.value = guess; U.uMode.value = guess ? m : 0; $('card').hidden = true; view.need = true; };   // 7: whatever lies below the ground is one plain color
-$('keepall').checked = keepAll = !!saved.keepAll; $('keepall').onchange = () => { keepAll = $('keepall').checked; keep('keepAll', keepAll); };
+$('keepall').checked = keepAll = saved.keepAll !== false; $('keepall').onchange = () => { keepAll = $('keepall').checked; keep('keepAll', keepAll); };
 $('reach').onchange = () => { reach = +$('reach').value; showSweep(); sweep(); };
 $('cell').onchange = () => { if (src) lastOpen?.(); };
 
