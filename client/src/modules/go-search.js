@@ -217,6 +217,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
       const desc = (L.fields && (L.fields.desc || L.fields.name)) || '';
       out.push({ type: 'Lead', label: desc ? String(desc).slice(0, 80) : 'Lead at ' + where, sub: where, words: JSON.stringify(L.fields || {}), run: () => goLead(L) });
     });
+    if (window._pjSheet) window._pjSheet.leads().forEach(x => out.push({ type: 'Lead', label: x.fields.desc ? String(x.fields.desc).slice(0, 80) : 'Lead at ' + x.where, sub: x.where + ' · spreadsheet', words: JSON.stringify(x.fields), run: () => window._pjSheet.open(x) }));
     try {
       (A.FL.liveFeatures ? A.FL.liveFeatures(P) : Object.values(P.features || {})).forEach(f => {
         if (!f || f.removed) return;

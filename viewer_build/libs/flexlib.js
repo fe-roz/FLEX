@@ -420,6 +420,56 @@
   // Active unless its status is one of the closed ones (no status = open).
   const leadActive = l => !l.deleted && (LEAD.status.find(s => s[0] === (l.fields && l.fields.status)) || [0, 0, true])[2];
 
+  // ── The Leads spreadsheet ─────────────────────────────────────────────────
+  // A project's leads kept by people in a shared spreadsheet: one line a lead, a line of headings near the top. Columns
+  // are found by their heading, in any order; a heading FLEX does not know is left alone. rows: the cells as shown.
+  // → null when there is no such list, else { head, leads: [{ row, cave, area, station, scan, checked, fields, open }], no }
+  //   row: the line's number in the spreadsheet (from 1) · open: from its status, or its "Open?" cell for a status of the
+  //   group's own · no: headings not found that FLEX would show.
+  const SHEET_COLS = {
+    open: ['open', 'open or closed'], cave: ['cave', 'cave name'], area: ['area', 'part of the cave'], station: ['station', 'survey station'], scan: ['scan', 'survey scan'], checked: ['checked', 'last checked'],
+    status: ['status'], types: ['needs', 'what it needs', 'type'], priority: ['priority'], desc: ['description', 'lead', 'notes'], potential: ['potential'], air: ['air'], water: ['water'],
+    w: ['width'], h: ['height'], seen: ['seen', 'length seen', 'length / depth seen'], ground: ['sediment / rock', 'sediment', 'rock'], hazards: ['hazards', 'hazard'], temp: ['temperature'], sound: ['sounds / echo', 'sounds', 'echo'],
+    gear: ['gear needed', 'gear'], effort: ['people / time', 'people / time estimate'], into: ['surveyed into'], found: ['found by', 'found by / when'], foundOn: ['found on', 'date found'],
+  };
+  function readLeadSheet(rows) {
+    const cell = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+    const title = v => cell(v).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[?:*]/g, '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
+    let head = -1, col = null;
+    for (let i = 0; i < Math.min(rows.length, 15) && head < 0; i++) {
+      const c = {};
+      (rows[i] || []).forEach((v, k) => { const t = title(v), key = t && Object.keys(SHEET_COLS).find(x => SHEET_COLS[x].includes(t)); if (key && c[key] === undefined) c[key] = k; });
+      if (c.cave !== undefined && (c.station !== undefined || c.desc !== undefined) && (c.status !== undefined || c.open !== undefined)) { head = i; col = c; }
+    }
+    if (head < 0) return null;
+    const feet = k => /\((ft|feet|foot|')\)/i.test(cell(rows[head][col[k]]));
+    const pickOf = (list, v) => { const l = v.toLowerCase(); const hit = list.find(x => (Array.isArray(x) ? x[1] : x).toLowerCase() === l || (Array.isArray(x) && x[0] === l)); return hit ? (Array.isArray(hit) ? hit[0] : hit) : v; };
+    const leads = [];
+    rows.slice(head + 1).forEach((r, i) => {
+      const at = k => (col[k] === undefined ? '' : cell((r || [])[col[k]])), f = {};
+      const o = { row: head + 2 + i, cave: at('cave'), area: at('area'), station: at('station'), scan: at('scan'), checked: at('checked'), fields: f };
+      LEAD_FIELDS.forEach(fd => {
+        const v = at(fd.k);
+        if (!v || !SHEET_COLS[fd.k]) return;
+        const list = fd.list ? LEAD[fd.list] : fd.choices || [];
+        if (fd.kind === 'many') f[fd.k] = v.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => pickOf(list, x));
+        else if (fd.kind === 'one') f[fd.k] = pickOf(list, v);
+        else if (fd.kind === 'num') {
+          const m = /^(-?\d+(?:[.,]\d+)?)\s*(m|ft|feet|')?$/i.exec(v);
+          f[fd.k] = m ? +(Number(m[1].replace(',', '.')) * ((m[2] ? !/^m$/i.test(m[2]) : feet(fd.k)) ? FT : 1)).toFixed(2) : v;
+        } else f[fd.k] = v;
+      });
+      if (at('foundOn')) f.found = [f.found, at('foundOn')].filter(Boolean).join(', ');
+      // A line only prepared (a status, the Open? formula, a cave picked) says nothing yet.
+      if (!o.station && !o.area && !o.scan && !Object.keys(f).some(k => k !== 'status')) return;
+      const known = LEAD.status.find(s => s[0] === (f.status || 'open'));
+      o.open = known && (f.status || !at('open')) ? known[2] : !/^(closed|no|false)$/i.test(at('open'));
+      if (!f.status) f.status = 'open';
+      leads.push(o);
+    });
+    return { head: head + 1, leads, no: ['station', 'status', 'desc'].filter(k => col[k] === undefined) };
+  }
+
   // ── Record history and conflicts ─────────────────────────────────────────
   // A record (note, lead, document) is a list of entries. Heads: entries no
   // other entry of the record builds on. More than one head = edits that
@@ -434,7 +484,7 @@
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -675,6 +725,14 @@
           const s = S.sources[e.source] || (S.sources[e.source] = { id: String(e.source), name: '', t: e.t, who: e.who });
           if (e.name != null) s.name = String(e.name);
           if (e.removed != null) s.removed = !!e.removed;
+          break;
+        }
+        // The project's spreadsheets (kind 'leads'): which Google Sheet and its name. What is in it is read from Google on
+        // each computer (google_sheets.js), never copied into the log.
+        case 'sheet.set': {
+          if (e.kind !== 'leads') break;
+          if (e.removed) delete S.sheets.leads;
+          else if (e.sheet) S.sheets.leads = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
           break;
         }
         // Area labels: names for parts of a cave ("Big Room"), on a survey
@@ -2503,7 +2561,7 @@
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
     INV, invKey, invQty, invItems, invPhotos, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

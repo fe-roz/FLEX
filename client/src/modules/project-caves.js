@@ -285,9 +285,10 @@
       if (L.target !== target || seen.has(L.id) || L.deleted) return;
       out.push({ id: L.id, rec: L, ld: null, fields: L.fields, active: FL.leadActive(L) });
     });
+    X.sheetLeads().forEach(x => { if (x.target === target) out.push(x); });
     return out;
   }
-  // Every lead of the project: project records plus export leads not yet adopted.
+  // Every lead of the project: project records, export leads not yet adopted, and its spreadsheet's (project-sheet.js).
   function allLeads() {
     const out = [], seen = new Set();
     Object.values(pj.P.leads).forEach(L => { if (!L.deleted) { seen.add(L.id); out.push({ id: L.id, rec: L, fields: L.fields, active: FL.leadActive(L), target: L.target }); } });
@@ -300,7 +301,7 @@
       seen.add(id);
       out.push({ id, rec: null, ld, fields: exportLeadFields(ld), active: true, target: FL.T.station(c.id, ld.station) });
     })));
-    return out;
+    return out.concat(X.sheetLeads());
   }
   function leadSummary(f) {
     return [FL.statusLabel(f.status || 'open'), ...(f.types || []).slice(0, 2), f.priority ? 'P' + f.priority : '',
@@ -348,6 +349,7 @@
   // store: where the lead is kept. Default: the open project. flex-leads.js passes
   // My data's ({ P (its replayed state), record(op, data), caveName(cid), mine: true }).
   async function editLead(cid, name, item, store) {
+    if (item && item.sheet) return X.sheetLead(item);          // the spreadsheet's: changed there
     if (!(await ensureAuthor())) return;
     const S = store || { P: pj.P, record, caveName };
     const lists = FL.leadLists(S.P);
@@ -439,7 +441,7 @@
     if (x.fields.desc) d.appendChild(el('div', 'pj-sub', x.fields.desc));
     if (x.fields.tie) d.appendChild(el('div', 'pj-sub', ['pin', x.fields.tie]));
     if (x.rec) d.appendChild(el('div', 'pj-sub', `${x.rec.updated.who} · ${when(x.rec.updated.t)}${x.rec.sightings ? ' · seen ' + x.rec.sightings.length + '×' : ''}`));
-    else d.appendChild(el('div', 'pj-sub', 'from the survey file'));
+    else d.appendChild(el('div', 'pj-sub', x.sheet ? 'from the spreadsheet' : 'from the survey file'));
     d.addEventListener('click', () => editLead(cid, name, x, x.store));
     return d;
   }
