@@ -107,6 +107,29 @@ const fmt = x => (x / FT).toFixed(3);                          // metres → PLT
 const safeName = s => String(s).replace(/\s+/g, '_');
 const safeText = s => String(s).replace(/[\r\n"]+/g, ' ').trim();
 
+// Where a lead's station name points: → name => { station, note } or null. The name itself; else the same name in other
+// letter case (when only one fits); else "B3.5" = between B3 and B4, and "B7-B12" = a stretch: the first of the two,
+// with a note. `pos`: the placed stations by name.
+export function leadStationFinder(pos) {
+  const low = new Map();
+  for (const n of pos.keys()) { const k = n.toLowerCase(); low.set(k, low.has(k) ? null : n); }
+  const one = n => (pos.has(n) ? n : low.get(n.toLowerCase()) || null);
+  return name => {
+    const n = name == null ? '' : String(name).trim();
+    if (!n) return null;
+    const same = one(n);
+    if (same) return { station: same, note: '' };
+    const half = /^(.*\D)?(\d+)\.5$/.exec(n);
+    if (half) {
+      const a = one((half[1] || '') + half[2]), b = one((half[1] || '') + (+half[2] + 1));
+      if (a || b) return { station: a || b, note: a && b ? `between ${a} and ${b}` : `at ${n}` };
+    }
+    const range = /^(\S+?)\s*[-~–]\s*(\S+)$/.exec(n);
+    if (range) { const a = one(range[1]), b = one(range[2]); if (a && b) return { station: a, note: `${a} to ${b}` }; }
+    return null;
+  };
+}
+
 // seed: station name (as in the PLT text) → [e, n, v] metres, the places a loaded survey already has. Used when the file
 // itself doesn't place its stations (no coordinates, or too few to tell which way its bearings are turned).
 function convertCave(caveName, cave, seed = null) {
@@ -211,23 +234,29 @@ function convertCave(caveName, cave, seed = null) {
   });
 
   // Leads: one ';LEAD' line each — station, then a small JSON record.
+  // A lead between stations ("B3.5", "B7-B12") hangs on the first of them, and its text says where it is; one whose
+  // station is nowhere in the survey is counted and handed back, never dropped in silence.
   let leadCount = 0;
+  const lostLeads = [];
+  const find = leadStationFinder(pos);
   for (const ld of cave.leads || []) {
-    if (!ld || ld.station == null || !pos.has(String(ld.station))) continue;
-    const rec = { d: ld.description || '', done: !!ld.done };
+    if (!ld) continue;
+    const at = find(ld.station);
+    if (!at) { lostLeads.push({ station: ld.station == null ? '' : String(ld.station), d: ld.description || '', done: !!ld.done }); continue; }
+    const rec = { d: (at.note ? `(${at.note}) ` : '') + (ld.description || ''), done: !!ld.done };
     if (ld.date) rec.t = String(ld.date).slice(0, 10);
     const w = ld.width ? parseLength(ld.width[0], ld.width[1]) : null;
     const h = ld.height ? parseLength(ld.height[0], ld.height[1]) : null;
     if (w != null) rec.w = +w.toFixed(2);
     if (h != null) rec.h = +h.toFixed(2);
-    lines.push(`;LEAD\t${safeName(ld.station)}\t${JSON.stringify(rec)}`);
+    lines.push(`;LEAD\t${safeName(at.station)}\t${JSON.stringify(rec)}`);
     leadCount++;
   }
 
   return {
     name: caveName, zone, south, plt: lines.join('\n') + '\n',
     stats: { trips: trips.length, stations: stationNames.size, shots: shotCount,
-             unplaced: unplaced.size, leads: leadCount, seeded },
+             unplaced: unplaced.size, leads: leadCount, lostLeads, seeded },
   };
 }
 

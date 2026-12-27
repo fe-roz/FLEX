@@ -79,6 +79,13 @@ ok('codes by order', codeOf(old.parsed, 'First') === 'T0001' && codeOf(old.parse
   const c = R.leadChanges(old.parsed, nw.parsed);
   ok('new, done, gone', c.added.length === 1 && c.added[0].station === 'B1' && c.done.length === 1 && c.gone.length === 1 && c.gone[0].station === 'B2', c);
 }
+// 6) Leads between stations, in other letter case, and at stations that aren't there.
+{
+  const nw = load(file([T1, T2], at(P), [{ station: 'A1.5', description: 'low' }, { station: 'b1-b2', description: 'loop' }, { station: 'a3', description: 'x' }, { station: 'Q9', description: 'far' }, { description: 'nowhere' }, { station: 'B2.5', description: 'end' }]));
+  const L = nw.parsed.leads.map(l => l.station + ' ' + l.d);
+  ok('hung on a station, saying where', L.join('; ') === 'A1 (between A1 and A2) low; B1 (B1 to B2) loop; A3 x; B2 (at B2.5) end', L);
+  ok('the others are handed back', nw.stats.lostLeads.map(l => l.station).join() === 'Q9,', nw.stats.lostLeads);
+}
 ok('spread', R.spread([{ name: 'a', d: 1 }, { name: 'b', d: 5 }, { name: 'c', d: 2 }]).at === 'b' && R.spread([]).n === 0);
 
 console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');

@@ -494,6 +494,9 @@ export function setupCaveImport({
     if (stats && stats.seeded) html += `<br>The file doesn’t say where its stations are: the ones you have keep their places, the new ones are worked out from their shots.`;
     const lc = leadChanges(imp.parsed, parsed);
     if (lc.added.length || lc.done.length || lc.gone.length) html += `<br>Leads in the file: ${lc.added.length} new, ${lc.done.length} now done, ${lc.gone.length} no longer there.`;
+    const lost = ((stats && stats.lostLeads) || []).filter(l => !l.done);
+    if (lost.length) html += `<br><b style="color:#ffc266">${lost.length} open lead${lost.length > 1 ? 's name stations' : ' names a station'} the survey doesn’t have, so ${lost.length > 1 ? 'they are' : 'it is'} not on the map:</b> ` +
+      `${list(lost, l => _escH(l.station + (l.d ? ' (' + (l.d.length > 40 ? l.d.slice(0, 40) + '…' : l.d) + ')' : '')), 20)}.`;
     // What hangs on stations the new file doesn't have: it stays in the project but shows nowhere, on the phone neither.
     const tied = window._pjApi && window._pjApi.tiedToStations ? window._pjApi.tiedToStations(imp, plan.removed) : [];
     if (tied.length) html += `<div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(255,143,0,.12);color:#ffc266"><b>${tied.length} thing${tied.length > 1 ? 's are' : ' is'} tied to stations the new file doesn’t have.</b> ` +
@@ -1311,9 +1314,16 @@ export function setupCaveImport({
       placed++;
       const st = c.stats;
       console.log(`[breakout] "${c.name}": ${st.trips} trips, ${st.shots} shots, ${st.stations} stations, ` +
-                  `${st.leads} leads` + (st.unplaced ? `, ${st.unplaced} stations not connected (left out)` : ''));
+                  `${st.leads} leads` + (st.unplaced ? `, ${st.unplaced} stations not connected (left out)` : '') + (st.lostLeads.length ? `, ${st.lostLeads.length} leads at stations the survey doesn't have (left out)` : ''));
     }
-    if (again.length) setTimeout(async () => { for (const [have, c] of again) await _replaceCaveSurveyWith(have, null, { text: c.plt, breakout: c.stats }); }, 0);
+    if (again.length) setTimeout(async () => {
+      const same = [];
+      for (const [have, c] of again) {
+        if (keepSurveyCodes(have.parsed, parsePLT(c.plt), c.plt).text === have.parsed._rawText) { same.push(c.name); continue; }
+        await _replaceCaveSurveyWith(have, null, { text: c.plt, breakout: c.stats });
+      }
+      if (same.length) await _flexDialog({ title: 'Nothing new in ' + (same.length > 1 ? same.length + ' caves' : 'one cave'), html: `The same survey as the one loaded, left as it is: ${same.map(_escH).join(', ')}.` });
+    }, 0);
     return placed;
   }
 

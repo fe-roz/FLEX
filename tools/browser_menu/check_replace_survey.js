@@ -113,6 +113,10 @@ const OLD = file([T1], P), NEW = file([T0, T1], { ...P, C1: [1000, 2010, 100] },
   await p.click('button:has-text("Keep the new one")');
   L = await look();
   ok('import updates the loaded cave', L.length === 1 && near(L[0].a3.x, before.a3.x) && L[0].codes.length === 2, L);
+  await fresh(g);
+  await give(OLD, true);
+  await p.waitForSelector('text=Nothing new in one cave');
+  ok('the same file again changes nothing', (await look()).length === 1);
   ok('no page errors', !errs.length, errs);
   await b.close(); srv.close();
   console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
