@@ -107,7 +107,9 @@ const fmt = x => (x / FT).toFixed(3);                          // metres → PLT
 const safeName = s => String(s).replace(/\s+/g, '_');
 const safeText = s => String(s).replace(/[\r\n"]+/g, ' ').trim();
 
-function convertCave(caveName, cave) {
+// seed: station name (as in the PLT text) → [e, n, v] metres, the places a loaded survey already has. Used when the file
+// itself doesn't place its stations (no coordinates, or too few to tell which way its bearings are turned).
+function convertCave(caveName, cave, seed = null) {
   // Station coordinates (metres, UTM) from fixedStations.
   const pos = new Map();
   let zone = null, south = false;
@@ -130,7 +132,7 @@ function convertCave(caveName, cave) {
   const allShots = [];
   tripShotLists.forEach((list, ti) => list.forEach(s => allShots.push([s, trips[ti]])));
   const rots = [];
-  for (const [s, trip] of allShots) {
+  const measure = () => { for (const [s, trip] of allShots) {
     const a = pos.get(s.from), b = pos.get(s.to);
     if (!a || !b) continue;
     const v = shotVector(s.meas, trip);
@@ -138,6 +140,14 @@ function convertCave(caveName, cave) {
     let r = Math.atan2(b[0] - a[0], b[1] - a[1]) - Math.atan2(v[0], v[1]);
     r = Math.atan2(Math.sin(r), Math.cos(r));
     rots.push(r);
+  } };
+  measure();
+  let seeded = false;
+  if (!rots.length && seed && seed.size) {
+    const names = new Set();
+    for (const [sh] of allShots) { names.add(sh.from); names.add(sh.to); }
+    const known = [...names].filter(n => seed.has(safeName(n)));
+    if (known.length) { seeded = true; pos.clear(); known.forEach(n => pos.set(n, seed.get(safeName(n)))); measure(); }
   }
   rots.sort((x, y) => x - y);
   const rot = rots.length ? rots[rots.length >> 1] : 0;
@@ -217,14 +227,14 @@ function convertCave(caveName, cave) {
   return {
     name: caveName, zone, south, plt: lines.join('\n') + '\n',
     stats: { trips: trips.length, stations: stationNames.size, shots: shotCount,
-             unplaced: unplaced.size, leads: leadCount },
+             unplaced: unplaced.size, leads: leadCount, seeded },
   };
 }
 
-// → [{name, zone, south, plt, stats}] for every cave in the file.
-export function breakoutToPlt(data) {
+// → [{name, zone, south, plt, stats}] for every cave in the file. seedFor(name): see convertCave's seed.
+export function breakoutToPlt(data, { seedFor = null } = {}) {
   if (!data || typeof data !== 'object' || !data.caves) throw new Error('not a Breakout file (no "caves")');
-  return Object.entries(data.caves).map(([name, cave]) => convertCave(name, cave));
+  return Object.entries(data.caves).map(([name, cave]) => convertCave(name, cave, seedFor ? seedFor(name) : null));
 }
 
 export function isBreakoutFile(data) {
