@@ -55,7 +55,9 @@
       let inp = document.getElementById('ff-survey-file');
       if (!inp) {
         inp = el('input'); inp.type = 'file'; inp.id = 'ff-survey-file'; inp.style.display = 'none';
-        inp.accept = '.th,.svx,.csv,.tsv,.txt,.dat,.DAT,text/*';
+        // iOS greys out types it doesn't know, .th and .svx among them.
+        const onIos = typeof IS_IOS !== 'undefined' && IS_IOS;
+        inp.accept = onIos ? '' : '.th,.svx,.csv,.tsv,.txt,.dat,.DAT,text/*';
         document.body.appendChild(inp);
       }
       inp.value = '';

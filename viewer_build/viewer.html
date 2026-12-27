@@ -772,6 +772,13 @@ function hideLoading() {
   setTimeout(() => el.remove(), 600);
 }
 
+// iPhone or iPad. An iPad calls itself a Macintosh, but Macs have no touch screen.
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+// iOS greys out file types it doesn't know, KML among them; the import checks the name.
+if (IS_IOS) document.getElementById('kml-input').removeAttribute('accept');
+
 // ── Renderer ──────────────────────────────────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -1059,6 +1066,26 @@ try {
   const _gl = renderer.getContext();
   _maxTexSize = _gl.getParameter(_gl.MAX_TEXTURE_SIZE) || 4096;
 } catch (e) { console.warn('MAX_TEXTURE_SIZE query failed; assuming 4096'); }
+// iPhones report a 16384 limit, but iOS closes pages that use too much memory, and
+// one decoded 8192 picture is 256 MB. All of a map's pictures share one budget, so
+// the more pictures (imagery kinds x tiles) it has, the smaller each is drawn.
+const IOS_PICTURE_BUDGET = 192 * 1048576;
+function iosTextureSide(pictures) {
+  let side = 4096;
+  while (side > 512 && pictures * side * side * 4 > IOS_PICTURE_BUDGET) side /= 2;
+  return side;
+}
+function mapPictureCount() {
+  const extras = Array.isArray(META.extra_maps) ? META.extra_maps.length : 0;
+  const tiles = META.texture_tiles;
+  if (tiles && tiles.cols * tiles.rows > 1) {
+    const kinds = 1 + ['hs', 'hsb', 'slope'].filter(kind => tiles[kind]).length;
+    return kinds * tiles.cols * tiles.rows + extras;
+  }
+  const overviews = [TERRAIN_TEX_B64, TERRAIN_HS_B64, TERRAIN_HSB_B64, TERRAIN_SLOPE_B64];
+  return overviews.filter(src => src && !src.startsWith('PLACEHOLDER_')).length + extras;
+}
+if (IS_IOS) _maxTexSize = Math.min(_maxTexSize, iosTextureSide(mapPictureCount()));
 
 function fitTextureToGpu(img) {
   const w = img.naturalWidth || img.width;
@@ -4622,16 +4649,29 @@ function fieldKML() {
   return out.join('\n');
 }
 
+// Hand a file to the user: the share sheet on iPhone (a Home Screen app has no
+// downloads list), a normal download everywhere else.
+async function saveBlob(name, blob) {
+  if (IS_IOS && navigator.canShare) {
+    const files = [new File([blob], name, { type: blob.type })];
+    if (navigator.canShare({ files })) {
+      try { await navigator.share({ files }); return; }
+      catch (e) { if (e.name === 'AbortError') return; /* closed the sheet; otherwise download */ }
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
+}
+
 function fieldSaveFile(name, mime, text) {
   // In the Android app: the share sheet (save to Files, Drive, email…).
   if (window.AndroidHost && typeof window.AndroidHost.shareFile === 'function') {
     try { if (window.AndroidHost.shareFile(name, mime, text)) return; } catch (_) { /* fall through */ }
   }
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  saveBlob(name, new Blob([text], { type: mime }));
 }
 function fieldFileName(ext) {
   const slug = (META.name || 'flex').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'flex';
@@ -5249,9 +5289,7 @@ const ffHostIdb = {
       if (r) zip.file('blobs/' + b, r.blob);
     }
     const out = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
-    const url = URL.createObjectURL(out), a = document.createElement('a');
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    await saveBlob(name, out);
     return true;
   },
   syncImport: async () => {
@@ -7174,7 +7212,8 @@ async function ffUpdateCaveStart() {
   if (!r0) return;
   let inp = document.getElementById('ff-plt-input');
   if (!inp) {
-    inp = el('input'); inp.type = 'file'; inp.id = 'ff-plt-input'; inp.accept = '.plt,.PLT'; inp.style.display = 'none';
+    inp = el('input'); inp.type = 'file'; inp.id = 'ff-plt-input'; inp.accept = IS_IOS ? '' : '.plt,.PLT';   // iOS greys out types it doesn't know
+     inp.style.display = 'none';
     document.body.appendChild(inp);
     inp.addEventListener('change', async () => {
       const f = inp.files && inp.files[0]; inp.value = '';

@@ -35,3 +35,6 @@ docs/claude-project/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# iPhone app build output (tools/build_iphone_app.js)
+iphone/dist/
