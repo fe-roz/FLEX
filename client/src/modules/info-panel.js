@@ -489,6 +489,11 @@
   }
   // A cave, survey or station: from the card in the details panel.
   function cardSubject() {
+    const s = cardSubject0();
+    if (s && window._pjFileList) s.files = window._pjFileList.about(pj.card);      // from the project's list of files
+    return s;
+  }
+  function cardSubject0() {
     const c = pj.card;
     if (!c || !pj.pid || !c.cid || !pj.P) return null;
     const cave = A.caveName(c.cid);
@@ -919,7 +924,8 @@
     if (s.leads.length) { sec(body, 'Leads', s.leads.length); s.leads.forEach(L => body.appendChild(A.leadEl(L.cid || null, L.label, L.item))); }
     if (s.rigs && s.rigs.length) { sec(body, 'Rigging', s.rigs.length); s.rigs.forEach(x => body.appendChild(window._pjRig.rowEl(x, s.kind === 'cave'))); }
     docSections(body, s);
-    if (!s.docs.length && s.target && pj.pid) body.appendChild(el('div', 'inf-none', 'No survey notes, sketches, media or other documents for it yet.'));
+    if (s.files && s.files.length) { sec(body, 'Files in the list', s.files.length); s.files.slice(0, 40).forEach(x => body.appendChild(window._pjFileList.rowEl(x))); }
+    if (!s.docs.length && !(s.files || []).length && s.target && pj.pid) body.appendChild(el('div', 'inf-none', 'No survey notes, sketches, media or other documents for it yet.'));
     const r = el('div', 'inf-acts');
     if (s.ref && !s.refIsHost && s.ref.editable && s.ref.kind === 'point' && FE()) r.appendChild(btn('Move on the map', () => { collapse(true); FE().drag(s.ref); }, 'small inf-drag'));
     const cmp = compareBtn(s); if (cmp) r.appendChild(cmp);

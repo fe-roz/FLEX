@@ -133,7 +133,9 @@
     X.rigPane(leadsRoot, section);
     if (window._inventory) window._inventory.paneSection(leadsRoot, section);
     if (window._ridgeMarks) window._ridgeMarks.paneSection(leadsRoot, section);        // marks on ridgewalking features, from the field (ridge-marks.js)
+    X.inboxPane(docsRoot, section);
     if (window._pjDocs && docsRoot !== root) window._pjDocs.tree(docsRoot, section);
+    X.filesPane(docsRoot, section);
     section(docsRoot, 'Documents', true, b => {
       const all = FL.docsOf(pj.D, pj.P);
       const inbox = all.filter(d => FL.docInbox(d, pj.P));

@@ -8,7 +8,7 @@
 // same questions plus what the files are (Survey notes, Sketches, Media, Other).
 //
 //   X.editTags(docId, { page })        change the tags of a document (page: scope to that page)
-//   X.askNewDoc({ names, kind, tags })  before files are added: → { tags, kind } or null
+//   X.askNewDoc({ names, kind, tags, title, ok, extra })  before files are added: → { tags, kind } or null
 //   X.stationInfo(cid)                 { surveys: [{ code, desc, stations }], all: [names] } of the loaded survey files
 (function () {
   'use strict';
@@ -85,6 +85,7 @@
     const has = t => scopeSet().has(t);
     const addTag = t => { if (!t || has(t)) return; scopeSet().add(t); added.push(t); S.text = ''; q.value = ''; paint(); };
     const body = el('div', 'pj-form pt-form');
+    if (o.extra) body.appendChild(o.extra);              // the caller's own questions, first
     // Document kind (new documents only)
     let kindRow = null;
     if (o.newDoc) {
@@ -226,7 +227,7 @@
     pickRow.appendChild(addBtn);
     paint();
     const title = o.title || (o.newDoc ? 'Add ' + (o.newDoc.names.length === 1 ? 'a file' : o.newDoc.names.length + ' files') : 'Tags · ' + (d.title || 'document'));
-    const r = await dialog({ title, body, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: o.newDoc ? 'Add' : 'Done', value: 'ok', primary: true }] });
+    const r = await dialog({ title, body, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: o.ok || (o.newDoc ? 'Add' : 'Done'), value: 'ok', primary: true }] });
     if (!r) return null;
     if (o.newDoc) { pushRecent(added.slice().reverse()); return { tags: [...S.docWant], kind: S.kind || '' }; }
     return { S, added, d };
@@ -254,7 +255,7 @@
   // Before files are added as a new document: what they are and what they are about.
   async function askNewDoc(o) {
     if (pj.readonly) return null;
-    return pick({ newDoc: { names: o.names || [], kind: o.kind || '' }, tags: o.tags && o.tags.length ? o.tags : [FL.T.project(pj.pid)] });
+    return pick({ extra: o.extra, title: o.title, ok: o.ok, newDoc: { names: o.names || [], kind: o.kind || '' }, tags: o.tags && o.tags.length ? o.tags : [FL.T.project(pj.pid)] });
   }
 
   const st = document.createElement('style');

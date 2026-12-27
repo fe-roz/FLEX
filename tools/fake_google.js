@@ -109,3 +109,9 @@ const RIG = ['Cave', '#', 'Where', 'Station', 'Type', 'Drop (m)', 'Rope (m)', 'A
 module.exports.RIG = () => [RIG.slice(), ['Lantern Cave', '1', 'First step', 'BW1', 'Handline', '3', '9', 'Natural', '', 'Yes', '2026-06-13', 'Ana Example', ''],
   ['Lantern Cave', '2', 'Bell pitch', 'BW14', 'Pit', '21,5', '30', '2 bolts', '1', 'No', '2026-06-13', 'Ana Example', 'Rub at the lip'],
   ['Lantern Cave', '', '', 'BW2', '', '', '9.2'], ['Lantern Cave', '3'], ['Somewhere Else Cave', '1', 'Old shaft', 'A1', 'Pit', '12', '20']];
+// The list of a project's files ("All files" of an Overview spreadsheet).
+module.exports.FILES = () => [['File', 'Type', 'Caves', 'About', 'Date', 'By', 'Notes', 'Link'],
+  ['Sample area map', 'GIS', 'Whole project', 'Contours and trails', '2026-01-01', 'Ana Example', '', 'https://example.com/map'],
+  ['Lantern BW scans', 'Survey scan', 'Lantern Cave, Paper Moon Cave', 'OG1 to OG12', '2026-08-22', 'Ana Example', '2 pages', 'https://example.com/scan'],
+  ['Notes of a day', 'Other', 'Lantern Cave', '', '', '', 'In Inbox'],
+  ['Bell pitch drawing.pdf', 'Survey scan', 'Lantern Cave', 'The drop at BW14, survey BW', '', 'Bo Sample', '', '']];

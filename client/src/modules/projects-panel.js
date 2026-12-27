@@ -530,8 +530,8 @@
     const T = X.tree;
     if (T && T.busy) return;
     if (T && T.pid === pid && Date.now() - T.at < 30000) return;
-    X.tree = { pid, at: Date.now(), busy: true, folder: T && T.pid === pid ? T.folder : null, files: T && T.pid === pid ? T.files : null };
-    try { const r = await fetch('/api/lib/tree?project=' + encodeURIComponent(pid)); const o = r.ok ? await r.json() : {}; if (pj.pid === pid) Object.assign(X.tree, { folder: o.folder || null, files: o.files || [] }); }
+    X.tree = { pid, at: Date.now(), busy: true, folder: T && T.pid === pid ? T.folder : null, files: T && T.pid === pid ? T.files : null, dirs: T && T.pid === pid ? T.dirs : null };
+    try { const r = await fetch('/api/lib/tree?project=' + encodeURIComponent(pid)); const o = r.ok ? await r.json() : {}; if (pj.pid === pid) Object.assign(X.tree, { folder: o.folder || null, files: o.files || [], dirs: o.dirs || [] }); }
     catch (e) { console.warn('[projects] tree', e); }
     finally { if (X.tree) { X.tree.busy = false; X.tree.at = Date.now(); } }
     paintLive();
@@ -540,19 +540,19 @@
     const T = X.tree && X.tree.pid === pj.pid ? X.tree : null;
     if (!T || !T.files) loadTree();
     const sorting = T && T.files ? T.files.filter(f => /^(Inbox|To sort)\//.test(f.p)) : null;
-    const sig = JSON.stringify([!!T, T && T.folder, sorting && sorting.map(f => f.p), window._pjInbox ? window._pjInbox.sig() : '']);
+    const sig = JSON.stringify([!!T, T && T.folder, sorting && sorting.map(f => f.p), window._pjInbox ? window._pjInbox.sig() : '', sorting && sorting.length && window._pjSort ? window._pjSort.sig() : '']);
     if (X.live.sig.folder === sig) return;
     X.live.sig.folder = sig;
     box.textContent = '';
     const r = row('pjx-tosort');
     r.appendChild(gap());
     if (!sorting) r.appendChild(rowText(['download', 'Inbox'], T && !T.busy && !T.folder ? 'This project has no folder of its own yet.' : 'reading the folder…'));
-    else if (!sorting.length) r.appendChild(rowText(['download', 'Inbox: nothing new'], 'Files dropped in the project’s Inbox folder show here until they are filed (Docs › Move…). A phone’s sync file comes in by itself.'));
+    else if (!sorting.length) r.appendChild(rowText(['download', 'Inbox: nothing new'], 'Files dropped in the project’s Inbox folder show here. FLEX suggests where each goes, and waits for your OK. A phone’s sync file comes in by itself.'));
     else {
       const t = rowText(['download', `Inbox: ${sorting.length} new file${sorting.length === 1 ? '' : 's'}`]);
       const ul = el('div', 'pjx-sort-list');
-      sorting.slice(0, 6).forEach(f => { ul.appendChild(el('div', '', f.p.replace(/^(Inbox|To sort)\//, ''))); const s = window._pjInbox && window._pjInbox.says(f.p); if (s) ul.appendChild(s); });
-      if (sorting.length > 6) ul.appendChild(el('div', 'pj-sub', `+ ${sorting.length - 6} more`));
+      sorting.forEach(f => { const s = window._pjInbox && window._pjInbox.says(f.p); if (s) ul.append(el('div', '', f.p.replace(/^(Inbox|To sort)\//, '')), s); });      // a phone's
+      if (window._pjSort) window._pjSort.listInto(ul, T.files, T.dirs || []);
       t.appendChild(ul);
       r.appendChild(t);
     }

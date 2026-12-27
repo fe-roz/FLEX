@@ -277,7 +277,7 @@
     const isVid = !!(d.file && /^(mp4|m4v|mov|webm|mkv)$/i.test(d.file.ext)), fileUrl = d.file && d.file.path ? API + 'file?project=' + encodeURIComponent(pj.pid) + '&path=' + encodeURIComponent(d.file.path) : null;
     if (d.file) {
       const a = el('a', 'pj-btn'); window.iconLabel(a, [isVid ? 'download' : 'doc', 'Original']);
-      a.href = isVid && fileUrl ? fileUrl : API + 'blob/' + d.file.h + '.' + d.file.ext;
+      a.href = fileUrl && (isVid || !/^(jpg|png|webp|pdf|plt|tif|kml|kmz|json|bin)$/.test(d.file.ext)) ? fileUrl : API + 'blob/' + d.file.h + '.' + d.file.ext;
       // A video is saved, to open in your own player, not played in a tab of its own (where it goes on unseen).
       if (isVid) { a.download = d.file.name || 'video.' + d.file.ext; a.title = 'Save the video to open it in your own player: ' + d.file.path; }
       else { a.target = '_blank'; a.rel = 'noopener'; a.title = d.file.path + (d.file.ext === 'tif' ? ' (TIFF: opens in your image viewer)' : ''); }

@@ -753,6 +753,37 @@ function moveInProject(pid, from, to, who) {
   });
   return { ok: true, path: newRel, moved: pairs, docs, compass };
 }
+/** A file's sha256, read a piece at a time (a video can be gigabytes). */
+const hashFile = f => new Promise((resolve, reject) => { const h = crypto.createHash('sha256'), r = fs.createReadStream(f); r.on('error', reject); r.on('data', c => h.update(c)); r.on('end', () => resolve(h.digest('hex'))); });
+/**
+ * File something from the Inbox, once a person has agreed: moved to its folder, and a document of the project from then on, with
+ * what it is and what it is about (doc: { title, kind, date, tags, pages }). A folder (an album, a survey's raw files) is one
+ * document: its original is the first file in it. Nothing is written unless the move worked.
+ */
+async function fileIn(pid, { path: from, to, who, doc = {} }) {
+  const pd = projDir(pid);
+  if (!pd) throw new Error('this project has no folder');
+  const src = safeRel(pd, from), txt = (x, n) => String(x == null ? '' : x).trim().slice(0, n);
+  if (!/^(Inbox|To sort)\/./.test(src.r)) throw new Error('only from the Inbox');
+  if (!relClean(to)) throw new Error('choose a folder');
+  if (/^(Inbox|To sort)(\/|$)/i.test(relClean(to))) throw new Error('that is the Inbox itself');
+  if (!fs.existsSync(src.f)) throw new Error('not found');
+  const dir = fs.statSync(src.f).isDirectory(), inside = dir ? listTree(pd).map(x => x.p).filter(p => p.startsWith(src.r + '/')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [src.r];
+  if (!inside.length) throw new Error('that folder is empty');
+  // A folder's pages were made from its pictures: the first of those stands for it.
+  const first = (dir && inside.find(p => /\.(jpe?g|png|webp|heic|tiff?|pdf)$/i.test(p))) || inside[0], f0 = safeRel(pd, first), size = fs.statSync(f0.f).size, h = await hashFile(f0.f);
+  const by = txt(who, 40) || 'FLEX', moved = moveInProject(pid, src.r, to, by), now = (moved.moved.find(([a]) => a === first) || [0, moved.path])[1];
+  const name = path.basename(first), id = crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x'), ext = (path.extname(name).slice(1).toLowerCase() || 'bin').replace('jpeg', 'jpg').replace('tiff', 'tif');
+  // The same file known to FLEX already (a document made before it was filed): that one, not a second.
+  const D = FL.replayDocs(entriesOf('docs')), P = FL.replayProject(entriesOf('p-' + pid), pid), had = FL.docsOf(D, P).find(d => d.file && relClean(d.file.path) === now);
+  const tags = [...new Set((Array.isArray(doc.tags) ? doc.tags : []).map(t => txt(t, 300)).filter(t => FL.parseTarget(t).kind))];
+  if (had) { tags.filter(t => !had.tags[t]).forEach(t => append('docs', { op: 'doc.tag', doc: had.id, target: t, who: by }, pid)); return { ok: true, path: moved.path, doc: had.id, compass: moved.compass }; }
+  const pages = (Array.isArray(doc.pages) ? doc.pages : []).filter(p => p && HASH_RE.test(p.h || '')).slice(0, 500);
+  append('docs', Object.assign({ op: 'doc.add', doc: id, who: by, title: txt(doc.title, 80) || path.basename(src.r), kind: txt(doc.kind, 40), date: txt(doc.date, 40), pages, tags: tags.length ? tags : [FL.T.project(pid)] }, dir ? { folder: true } : {}), pid);
+  append('docs', { op: 'doc.file', doc: id, who: by, file: { h, ext, name, path: now, size } }, pid);
+  indexFile(pid, h + '.' + ext, now);
+  return { ok: true, path: moved.path, doc: id, compass: moved.compass };
+}
 /** Make a folder (for Move… "New folder"). */
 function makeDir(pid, rel) {
   const pd = projDir(pid);
@@ -1031,6 +1062,7 @@ async function handle(req, res, rest, query) {
       return json(res, { ok: true, path: rel });
     }
     if (req.method === 'POST' && rest === 'move' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); return json(res, moveInProject(pidOf(q), o.from, o.to, o.who)); }
+    if (req.method === 'POST' && rest === 'file-in' && pidOf(q)) return json(res, await fileIn(pidOf(q), JSON.parse((await body(req, 4 << 20)).toString('utf8'))));
     if (req.method === 'GET' && rest === 'phone-files' && pidOf(q)) return json(res, { files: phoneFiles(pidOf(q)) });
     if (req.method === 'POST' && rest === 'phone-file-done' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, phoneFileDone(pidOf(q), String(o.path || ''))); }
     if (req.method === 'POST' && rest === 'mkdir' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, makeDir(pidOf(q), o.path)); }

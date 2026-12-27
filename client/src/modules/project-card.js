@@ -72,8 +72,10 @@
       sec('Leads', ls.map(x => leadEl(c.cid, c.name, x)));
       X.rigCardSection(box, c);
       docGroupsInto(box, docsForCard(c));          // the most specific level that has any, by group (flexlib docsFor)
+      X.filesCardSection(box, c);
     } else {
       docGroupsInto(box, docsForCard(c));
+      X.filesCardSection(box, c);
       if (c.ends.length) { const r = el('div', 'pj-row'); c.ends.forEach(n => r.appendChild(btn(['pin', n], () => openCard({ imp: c.imp, code: c.code, cid: c.cid, name: n }), 'small'))); box.appendChild(r); }
     }
     if (!c.survey && window._inventory) window._inventory.cardSection(box, c);          // the inventories at this station (inventory.js), above the buttons
@@ -205,6 +207,7 @@
     }));
     X.rigCardSection(box, c);
     docGroupsInto(box, docsForCard({ level: 'cave', cid: c.cid }));
+    X.filesCardSection(box, c);
     const row = el('div', 'pj-row pj-card-btns');
     row.appendChild(btn(['pencil', 'Note'], () => editNote(target)));
     row.appendChild(btn(['doc', 'Add pages'], () => addPages({ tags: [target] })));
