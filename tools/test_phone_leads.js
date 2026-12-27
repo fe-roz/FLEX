@@ -1,22 +1,22 @@
-// Tests of leads that come from a phone (flexlib sheetOutbox / sheetFields, google_sheets.js, library.js phone files): what
+// Tests of leads that come from a phone (flexlib sheetOutbox / sheetFields, sheet_files.js, library.js phone files): what
 // goes on to the spreadsheet and what stays, once only, also from two computers; a phone's change to a line of the
-// spreadsheet; the phone's file in the Inbox. A stand-in for Google (tools/fake_google.js), made-up leads, temp folders.
+// spreadsheet; the phone's file in the Inbox. A made-up workbook (tools/sample_book.js), temp folders.
 //
 //   node tools/test_phone_leads.js
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const root = path.join(__dirname, '..'), T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flexph-')));
-Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(T, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(T, 'user', 'projects'), FLEX_PROJECT_INDEX: '0' });
-const FL = require(path.join(root, 'viewer_build', 'libs', 'flexlib.js')), fake = require('./fake_google.js');
+const FL = require(path.join(root, 'viewer_build', 'libs', 'flexlib.js')), SB = require('./sample_book.js');
 let pass = 0, fail = 0;
 const ok = (l, c, i) => { if (c) pass++; else { fail++; console.error('FAIL ' + l + (i !== undefined ? '\n  ' + JSON.stringify(i) : '')); } };
 const clone = o => JSON.parse(JSON.stringify(o));
 
 (async () => {
+  const Pr = SB.project(T), file = 'Sample Ridge - Overview.xlsx', A = await SB.computer(Pr, path.join(T, 'g1'), { check: 100 }), BOOK = A.of(file).sheet;
   // ── The log: what is to go ───────────────────────────────────────────────
   const log = [], n = {};
   const add = (dev, t, o) => { n[dev] = (n[dev] || 0) + 1; const e = Object.assign({ id: dev + '.' + n[dev], dev, seq: n[dev], t: `2026-01-0${t}T00:00:00Z`, who: dev === 'ph' ? 'Ana' : 'Tester' }, o); log.push(e); return e; };
-  const play = () => FL.replayProject(clone(log), 'p1'), S1 = 'station:c1:A1', BOOK = 'madeUpSpreadsheet01';
+  const play = () => FL.replayProject(clone(log), 'p1'), S1 = 'station:c1:A1';
   add('pc', 1, { op: 'cave.set', cave: 'c1', name: 'Lantern Cave' });
   add('ph', 1, { op: 'lead.set', lead: 'early', target: S1, fields: { status: 'open', desc: 'Before the spreadsheet' }, base: [] });
   ok('no spreadsheet: nothing to go', FL.sheetOutbox(play()).length === 0);
@@ -45,21 +45,9 @@ const clone = o => JSON.parse(JSON.stringify(o));
   log.splice(log.indexOf(off), 1);
 
   // ── A line of the spreadsheet changed on a phone ─────────────────────────
-  const G = await fake(), rows = clone(fake.ROWS);
-  G.state.books[BOOK] = { title: 'Sample Ridge - Leads', tabs: [{ title: 'Leads', rows }] }; G.state.picks = BOOK;
-  Object.assign(process.env, G.env, { FLEX_GOOGLE_DIR: path.join(T, 'g1'), FLEX_GOOGLE_CHECK_MS: '100', FLEX_GOOGLE_RETRY_MS: '600000' });
-  const file = path.join(root, 'google_sheets.js');
-  const computer = async dir => {                                    // another computer: its own folder, its own sign-in
-    process.env.FLEX_GOOGLE_DIR = path.join(T, dir); delete require.cache[require.resolve(file)];
-    const M = require(file), srv = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'); M.handle(q, r, u.pathname.slice(1), Object.fromEntries(u.searchParams)); });
-    await new Promise(r => srv.listen(0, '127.0.0.1', r));
-    const at = 'http://127.0.0.1:' + srv.address().port + '/';
-    const api = async (p, b) => (await fetch(at + p, b ? { method: 'POST', body: JSON.stringify(b) } : undefined)).json();
-    await api('app', { text: G.app }); await fetch((await api('start', {})).url);
-    return api;
-  };
-  const A = await computer('g1');
-  const r0 = await A('leads?sheet=' + BOOK), L3 = r0.leads.find(l => l.row === 3), L5 = r0.leads.find(l => l.row === 5);
+  await SB.write(Pr.at(file), [{ title: 'Leads', rows: SB.ROWS }]);
+  const now = async () => (await SB.read(Pr.at(file))).tabs.Leads, send = (C, list) => C.api('change', Object.assign({ list }, C.of(file))), when = () => fs.statSync(Pr.at(file)).mtimeMs;
+  const r0 = await A.list(file), L3 = r0.leads.find(l => l.row === 3), L5 = r0.leads.find(l => l.row === 5);
   const line = L => ({ id: L.id, row: L.row, cave: L.cave, station: L.station, fields: L.fields });
   add('ph', 6, { op: 'lead.set', lead: 'sheet-habc', target: 'station:c1:BW14', fields: { desc: 'Goes on' }, prev: { desc: L3.fields.desc }, base: [], sheet: line(L3) });
   add('ph', 6, { op: 'lead.set', lead: 'sheet-hdef', target: 'station:c1:BW2', fields: { status: 'done', priority: '3' }, prev: { status: L5.fields.status, priority: L5.fields.priority == null ? null : L5.fields.priority }, base: [], sheet: line(L5) });
@@ -71,36 +59,34 @@ const clone = o => JSON.parse(JSON.stringify(o));
   const mail = o => { const t = FL.parseTarget(o.target); return Object.assign({ from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields }, o.was ? { was: o.was, base: o.base } : { add: { cave: 'Lantern Cave', station: t.name } }); };
   const list = FL.sheetOutbox(S).map(mail);
   ok('three to go', list.length === 3, list);
-  rows[2][8] = 'Someone else\'s';                                     // meanwhile, in the spreadsheet
-  let r = await A('change', { sheet: BOOK, list });
+  await SB.edit(Pr.at(file), (b, t) => b.set(t('Leads'), 3, 8, 'Someone else\'s'));                                     // meanwhile, in the spreadsheet
+  let r = await send(A, list), rows = await now();
   const head = rows[1], col = t => head.indexOf(t), at = i => rows[i - 1];
-  ok('sent in one go; a new line waits for its second look', r.sent.length === 2 && r.held.join() === 'found2' && !r.waiting.length, [r.sent, r.held, r.waiting]);
+  ok('saved in one go; looked after for a while', !r.sent.length && r.held.length === 3 && !r.waiting.length, [r.sent, r.held, r.waiting]);
   ok('a clash: theirs stays, the phone\'s goes in Notes', at(3)[8] === 'Someone else\'s' && /check this: .*Goes on.*Ana/.test(at(3)[col('Notes')]), at(3));
   ok('another line: changed, known from now on', at(5)[col('Status')] === FL.statusLabel('done') && /^f[0-9a-f]+\./.test(at(5)[col('FLEX ID')]), at(5));
   const mine = rows.find(x => /Hole in the floor/.test(x.join('|')));
   ok('the new one: at the bottom, who found it, under its own id', mine && mine[col('FLEX ID')].startsWith('found2.') && /^Ana, \d{4}/.test(mine[col('Recently added')]) && mine.includes('Lantern Cave') && mine.includes('A1'), mine);
-  const wrote = G.state.wrote; r = await A('change', { sheet: BOOK, list: list.filter(x => x.from.lead === 'found2') });
-  ok('asked again: nothing more is written', G.state.wrote === wrote && r.held.join() === 'found2');
-  await new Promise(z => setTimeout(z, 150)); r = await A('leads?fresh=1&sheet=' + BOOK);
-  ok('then it is there for good, and said', !r.held.length && r.sent.some(f => f.lead === 'found2' && f.upto.length === 1) && G.state.wrote === wrote, [r.held, r.sent]);
+  const wrote = when(); r = await send(A, list.filter(x => x.from.lead === 'found2'));
+  ok('asked again: nothing more is written', when() === wrote && r.held.length === 3);
+  await new Promise(z => setTimeout(z, 150)); r = await A.list(file);
+  ok('then it is there for good, and said', !r.held.length && r.sent.length === 3 && r.sent.some(f => f.lead === 'found2' && f.upto.length === 1) && when() === wrote, [r.held, r.sent]);
 
   // A friend's computer has the same log and sends the same
-  const B = await computer('g2'), before = rows.length;
-  r = await B('change', { sheet: BOOK, list });
+  const B = await SB.computer(Pr, path.join(T, 'g2')), before = rows.length;
+  await send(B, list); r = await B.list(file); rows = await now();
   ok('a second computer: no second line', rows.length === before && rows.filter(x => /Hole in the floor/.test(x.join('|'))).length === 1 && r.sent.some(f => f.lead === 'found2'), [r.sent, rows.length]);
   ok('and no second note', at(3)[col('Notes')].split('check this').length === 2, at(3));
-  // Google away
-  G.state.down = true;
-  const late = { from: { lead: 'found3', upto: ['ph.99'] }, who: 'Ana', fields: { status: 'open', desc: 'Later' }, add: { cave: 'Lantern Cave', station: 'A2' } };
-  r = await A('change', { sheet: BOOK, list: [late] });
-  ok('Google away: kept, not lost', r.held.join() === 'found3' && r.waiting.length === 1 && !!r.error, r.error);
-  G.state.down = false; await A('leads?fresh=1&sheet=' + BOOK);
-  ok('sent when it is back', rows.some(x => x.includes('Later')));
-  ok('a lead that is not one is refused', !!(await A('change', { sheet: BOOK, list: [{ from: { lead: '../x', upto: [] }, add: { cave: 'c' }, fields: {} }] })).error);
+  // Open in Excel
+  const late = { from: { lead: 'found3', upto: ['ph.99'] }, who: 'Ana', fields: { status: 'open', desc: 'Later' }, add: { cave: 'Lantern Cave', station: 'A2' } }, lock = Pr.at('.~lock.' + file + '#');
+  fs.writeFileSync(lock, ''); r = await send(A, [late]);
+  ok('open in another program: kept, not lost', r.held.join() === 'found3' && r.waiting.length === 1 && /open in Excel/.test(r.hold) && !(await now()).some(x => x.includes('Later')), r.hold);
+  fs.unlinkSync(lock); await A.list(file);
+  ok('saved when it is closed', (await now()).some(x => x.includes('Later')));
+  ok('a lead that is not one is refused', !!(await send(A, [{ from: { lead: '../x', upto: [] }, add: { cave: 'c' }, fields: {} }])).error);
 
   // ── The phone's file in the Inbox ────────────────────────────────────────
-  const lib = require(path.join(root, 'library.js')), pd = path.join(T, 'shared', 'Sample Ridge');
-  fs.mkdirSync(pd, { recursive: true });
+  const lib = Pr.lib, pd = Pr.dir;
   const srv = http.createServer((q, w) => { const u = new URL(q.url, 'http://x'); lib.handle(q, w, u.pathname.slice(1), Object.fromEntries(u.searchParams)); });
   await new Promise(z => srv.listen(0, '127.0.0.1', z));
   const L = async (p, b) => { const x = await fetch(`http://127.0.0.1:${srv.address().port}/` + p, b ? { method: 'POST', body: JSON.stringify(b) } : undefined); return Object.assign(await x.json(), { status: x.status }); };
@@ -118,7 +104,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
   for (const p of ['Inbox/map.pdf', 'Survey Data/' + f1, 'Inbox/../' + f1, '../' + f1]) ok('refused: ' + p, (await L('phone-file-done?project=' + pid, { path: p })).status >= 400);
   ok('the other files are untouched', fs.readdirSync(box).sort().join() === 'map.pdf,photos.zip');
 
-  fs.rmSync(T, { recursive: true, force: true });
+  A.close(); B.close(); fs.rmSync(T, { recursive: true, force: true });
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

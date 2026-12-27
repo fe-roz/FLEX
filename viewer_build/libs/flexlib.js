@@ -457,7 +457,7 @@
   //   row: the line's number in the spreadsheet (from 1) · open: from its status, or its "Open?" cell for a status of the
   //   group's own · no: headings not found that FLEX would show · cols: which column (from 0) each key is in ·
   //   feet: number columns in feet.
-  // Three columns are FLEX's (google_sheets.js adds them with the first change it sends): Recently added (who, and the day;
+  // Three columns are FLEX's (sheet_files.js adds them with the first change it saves, where they are missing): Recently added (who, and the day;
   // left out here after 30 days), Notes, and FLEX ID (hidden): "<id>.<mark of its cave and station>". A mark that no longer
   // fits its line (a sort of only some columns, a line copied or used again) makes the id void: id is then undefined.
   const SHEET_COLS = {
@@ -967,12 +967,12 @@
           if (e.removed != null) s.removed = !!e.removed;
           break;
         }
-        // The project's spreadsheets (kind 'leads', 'gear': the inventories): which Google Sheet and its name. What is in it is read from Google on
-        // each computer (google_sheets.js), never copied into the log.
+        // The project's spreadsheets (kind 'leads', 'gear': the inventories): which Excel file of the project's folder (`file`; `sheet`: its id, which
+        // stays when the file is renamed and picked again) and its name. What is in it is read on each computer (sheet_files.js), never copied into the log.
         case 'sheet.set': {
           if (!/^(leads|gear|rigging|files)$/.test(e.kind)) break;
           if (e.removed) delete S.sheets[e.kind];
-          else if (e.sheet) S.sheets[e.kind] = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
+          else if (e.sheet) S.sheets[e.kind] = { id: String(e.sheet), file: String(e.file || ''), name: String(e.name || ''), t: (S.sheets[e.kind] || {}).id === String(e.sheet) ? S.sheets[e.kind].t : e.t, who: e.who };
           break;
         }
         // Area labels: names for parts of a cave ("Big Room"), on a survey
@@ -2551,10 +2551,10 @@
   const invsOn = (S, target) => liveInventories(S).filter(i => i.target === target);
 
   // ── Inventories kept in the project's Inventory spreadsheet ───────────────
-  // sheet.set with kind 'gear' names a Google Sheet with one tab an inventory and one line an item (Item, Qty, Cave, Where,
+  // sheet.set with kind 'gear' names an Excel file with one tab an inventory and one line an item (Item, Qty, Cave, Where,
   // Owner, Condition, First left, Last changed, Checked, By, Notes). The spreadsheet is the main copy of what is there: its counts
   // are read on each computer and never copied into the log. What FLEX adds is the dated log: an entry (left, took, checked,
-  // with its photos) is an inv.log as ever, and its counts go to the spreadsheet (project-gear.js, google_sheets.js).
+  // with its photos) is an inv.log as ever, and its counts go to the spreadsheet (project-gear.js, sheet_gear.js).
   //   an inventory of a tab: id gearInvId(spreadsheet, tab); it has records here only once someone placed it on the map or
   //     added an entry: inv.set with `gear` { id: the spreadsheet, gid: the tab } (`auto`: the place its lines name, not one chosen by hand)
   //   one first made in FLEX: inv.sheet { inv, sheet, gid, upto } says which tab it became
