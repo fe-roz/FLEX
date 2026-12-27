@@ -474,7 +474,7 @@
     let pos = f && f.coords && f.coords[0] ? f.coords[0] : null;
     if (!pos && p.kind === 'station' && FX && window.Cesium) { const sp = FX.stationPos(p.cave, p.name); if (sp) pos = cartoOf(sp); }
     if (pos) facts.push(...posFacts(pos, 'point', true, true));
-    const t = FL.T.lead(id), rec = !mine && !isFile && !sheet;
+    const own = sheet && sheet.own, t = FL.T.lead(own || id), rec = !mine && !isFile && (!sheet || !!own);          // own: found on a phone, its notes and photos are the project's
     return {
       key: 'lead:' + id, kind: 'lead', icon: '❓', title: 'Lead at ' + (p.kind === 'station' ? p.name : at), line: A.leadSummary(fields), facts, desc: fields.desc || '', target: t,
       pos, self: { lead: id, target: L.target }, ref: f && FE() ? FE().refOf({ source: 'project', id: f.id }) : null, refIsHost: true,

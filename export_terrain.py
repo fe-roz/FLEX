@@ -1828,7 +1828,7 @@ def convert_caves(caves_path, utm_center_e, utm_center_n, progress=print, zone=N
             le, ln, _ = latlon_to_utm(ld.get("lat", 0), ld.get("lon", 0), zone)
             entry = {"station": ld.get("station", ""),
                      "xyz": [le - utm_center_e, ln - utm_center_n, ld.get("elev", 0)]}
-            for key in ("description", "width", "height", "date", "status", "source", "id", "priority"):
+            for key in ("description", "width", "height", "date", "status", "source", "id", "priority", "fields", "sheet"):
                 if ld.get(key) is not None:
                     entry[key] = ld[key]
             leads_out.append(entry)

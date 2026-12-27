@@ -5337,7 +5337,7 @@ async function ffIdbMergeZip(file) {
     pages++;
   }
   if (manifest.project && manifest.project.id) await ffHostIdb.setProject(manifest.project.id, manifest.project.name);
-  return { ok: true, project: manifest.project, from: manifest.from, entries: added, pages };
+  return { ok: true, project: manifest.project, from: manifest.from, entries: added, pages, sheet: manifest.sheet };
 }
 const ffHost = FF_APP ? ffHostApp : ffHostIdb;
 
@@ -5593,7 +5593,7 @@ function ffDescribeOp(e) {
   const shotTxt = s => s ? `${s.from || '?'} → ${s.to || '?'}` : '';
   const docName = id => '“' + ((ffD.docs[id] && ffD.docs[id].title) || 'document') + '”';
   const noteAt = id => { const n = ffP.notes[id]; return n && n.target ? ffTargetLabel(n.target) : 'a station'; };
-  const leadAt = id => { const L = ffP.leads[id]; return L && L.target ? ffTargetLabel(L.target) : 'a station'; };
+  const leadAt = id => { const L = ffP.leads[id] || ffP.sheetLeads[id]; return L && L.target ? ffTargetLabel(L.target) : 'a station'; };
   if (/^inv\./.test(e.op) && window.ViewerInv) return ViewerInv.describe(e);
   if (e.op === 'rmark.set' && window.RidgeMarks) return RidgeMarks.describe(e);
   switch (e.op) {
@@ -5726,11 +5726,17 @@ const ffStCave = st => (st ? ffLinks.byName[st.cave || ''] || null : null);
 const ffStTarget = st => { const c = ffStCave(st); return c && st.name ? FL.T.station(c, st.name) : null; };
 const ffStCodes = st => [FL.surveyCode(st.surveyName)].filter(Boolean);
 
+let ffSheetAt = new Map();                 // … its leads by station (target)
+let ffSheet = null;      // the project's Leads spreadsheet as a computer last sent it in a sync file: { at, leads: [{ id, target, fields, sheet }] }
 async function ffLoadAll() {
   ffEntries.proj = (ffPid ? await ffHost.read(FL.projScope(ffPid)) : []).map(FL.fixLegacy);   // (survey.set / survey.delete written before `sid`)
   ffEntries.docs = await ffHost.read(FL.DOCS);
   ffEntries.map = await ffHost.mapLog();
   try { await ffExportDocsLoad(); } catch (e) { console.warn('export documents', e); }
+  ffSheet = null;
+  try { ffSheet = JSON.parse((ffPid && await ffHost.kvGet('sheet|' + ffPid)) || 'null'); } catch (_) {}
+  ffSheetAt = new Map();
+  ((ffSheet && ffSheet.leads) || []).forEach(l => { if (l && l.id && l.target && l.fields && l.sheet) { const a = ffSheetAt.get(l.target); if (a) a.push(l); else ffSheetAt.set(l.target, [l]); } });
   ffSeq = {};
   [[FL.projScope(ffPid), ffEntries.proj], [FL.DOCS, ffEntries.docs]].forEach(([sc, list]) =>
     list.forEach(e => { if (e.dev === ffDev && e.seq > (ffSeq[sc] || 0)) ffSeq[sc] = e.seq; }));
@@ -5785,17 +5791,38 @@ function ffLeadsAt(st) {
   if (!cid) return (st.leads || []).map(ld => ({ id: null, fields: ffExportLeadFields(ld), active: true, rec: null, ld }));
   const target = FL.T.station(cid, st.name);
   const seen = new Set();
+  const own = L => { if (L && !L.deleted) out.push({ id: L.id, rec: L, ld: null, fields: L.fields, active: FL.leadActive(L) }); };
+  ffSheetLeads(st, target).forEach(ld => {       // the spreadsheet's, with what was changed on this phone since
+    const line = ld.id.slice(6), fields = FL.sheetFields(ffP, ld.fields, ffP.leads[line] || ffP.sheetLeads[line], ffP.sheetLeads[ld.id]);
+    seen.add(line);
+    out.push({ id: ld.id, rec: null, ld, sheet: ld.sheet, docs: line, fields, active: FL.leadActive({ fields }), changed: !!ffP.sheetLeads[ld.id] });
+  });
   (st.leads || []).forEach(ld => {
+    if (ld.sheet) return;
     const id = ffExportLeadId(cid, ld), rec = ffP.leads[id];
     seen.add(id);
     if (rec && rec.deleted) return;
     out.push({ id, rec, ld, fields: rec ? rec.fields : ffExportLeadFields(ld), active: rec ? FL.leadActive(rec) : true });
   });
   Object.values(ffP.leads).forEach(L => {
-    if (L.target !== target || seen.has(L.id) || L.deleted) return;
-    out.push({ id: L.id, rec: L, ld: null, fields: L.fields, active: FL.leadActive(L) });
+    if (L.target === target && !seen.has(L.id)) own(L);
   });
+  // Found on a phone and in the spreadsheet by now, but this map is older than that.
+  Object.values(ffP.sheetLeads).forEach(L => { if (L.target === target && !L.sheet && !seen.has(L.id)) own(L); });
   return out;
+}
+// When the spreadsheet was read for this map ('' : it brought none of its leads).
+let _ffMapSheetAt = null;
+function ffMapSheetAt() {
+  if (_ffMapSheetAt === null) { let t = ''; stationMap.forEach(st => (st.leads || []).forEach(ld => { if (ld.sheet && String(ld.sheet.at || '') > t) t = String(ld.sheet.at); })); _ffMapSheetAt = t; }
+  return _ffMapSheetAt;
+}
+// The spreadsheet's open leads at a station: from the map, or from a sync file read later than the map's.
+function ffSheetLeads(st, target) {
+  const map = (st.leads || []).filter(ld => ld.sheet && ld.id && ld.fields);
+  if (!ffSheet || !Array.isArray(ffSheet.leads)) return map;
+  const at = ffMapSheetAt();
+  return at && String(at) >= String(ffSheet.at) ? map : (ffSheetAt.get(target) || []);
 }
 function ffLeadSummary(f) {
   return [FL.statusLabel(f.status || 'open'), ...(f.types || []).slice(0, 2), f.priority ? 'P' + f.priority : '',
@@ -5860,13 +5887,14 @@ async function ffEditLead(st, item) {
     if (conflicts[fd.k]) row.appendChild(el('div', 'ff-flag', '⚠ two devices: ' + conflicts[fd.k].map(c => `${Array.isArray(c.v) ? c.v.join(', ') : c.v} (${c.who})`).join(' / ')));
     form.appendChild(row);
   });
+  const line = item && item.sheet;
   if (rec) {
     const hist = el('button', 'fp-btn', `History (${rec.history.length})`);
     hist.addEventListener('click', () => ffLeadHistory(rec));
     form.appendChild(hist);
   }
   const r = await ffDialog({ title: (rec ? 'Lead at ' : (item ? 'Lead at ' : 'New lead at ')) + (st.name || 'station'), body: form, wide: true,
-    text: rec ? `Found ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : null,
+    text: rec ? `Found ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
     buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
   if (!r) return;
   const id = (item && item.id) || ffUid();
@@ -5875,12 +5903,15 @@ async function ffEditLead(st, item) {
   FL.LEAD_FIELDS.forEach(fd => {
     const a = vals[fd.k], b = cur[fd.k];
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
-    if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
+    if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !line && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
   });
-  if (!Object.keys(changed).length && rec && !rec.conflicts) return;
+  if (!Object.keys(changed).length && (line || (rec && !rec.conflicts))) return;
   if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
   const data = { lead: id, fields: changed, base: rec ? rec.heads : [] };
-  if (!rec) { data.target = FL.T.station(cid, st.name); if (item && item.ld) data.source = 'export'; }
+  if (line) {                                      // the spreadsheet is its main copy: say which line, and what it said
+    const was = ffP.sheetLeads[id];
+    Object.assign(data, { target: FL.T.station(cid, st.name), prev, base: was ? was.heads : [], sheet: { id: line.id, row: line.row, cave: line.cave, station: line.station, fields: item.ld.fields } });
+  } else if (!rec) { data.target = FL.T.station(cid, st.name); if (item && item.ld) data.source = 'export'; }
   else data.prev = prev;
   ffRecord('lead.set', data);
 }
@@ -6153,7 +6184,7 @@ function ffStationCard(st) {
     ffLeadsAt(st).forEach(it => {
       const d = el('div', 'ff-lead' + (it.active ? '' : ' closed') + (it.rec && it.rec.conflicts ? ' conflict' : ''));
       d.appendChild(el('div', 'ff-note-t', '❓ ' + (it.fields.desc || 'Lead')));
-      d.appendChild(el('div', 'ff-note-m', ffLeadSummary(it.fields) + (it.rec ? ` · ${it.rec.updated.who}, ${ffWhen(it.rec.updated.t)}` : ' · from the export')));
+      d.appendChild(el('div', 'ff-note-m', ffLeadSummary(it.fields) + (it.rec ? ` · ${it.rec.updated.who}, ${ffWhen(it.rec.updated.t)}` : it.sheet ? (it.changed ? ' · from the spreadsheet, changed here' : ' · from the spreadsheet') : ' · from the export')));
       if (edit) d.addEventListener('click', () => ffEditLead(st, it));
       box.appendChild(d);
     });
@@ -6217,7 +6248,7 @@ async function ffOpenProject() {
   const html = `<b>${escHtml(ffP.name || 'Project')}</b><br>Caves on this map: ${caves.join(', ') || '—'}<br>` +
     `${FL.liveCaves(ffP).length} cave(s) · ${FL.docsOf(ffD, ffP).length} document(s) · ${Object.values(ffP.notes).filter(n => !n.deleted).length} note(s) · ` +
     `${Object.values(ffP.leads).filter(l => FL.leadActive(l)).length} active lead(s)<br><br>` +
-    `Sync files carry what was added here (and what came from others) to another phone or to FLEX.<br>` +
+    `Sync files carry what was added here (and what came from others) to another phone or to FLEX. Share one to the project’s <b>Inbox</b> folder (Google Drive) and FLEX brings it in by itself.<br>` +
     (last ? `Last sync file: ${escHtml(ffWhen(last))}. ` : 'No sync file made yet. ') + `${sel.count} change(s) since.`;
   const r = await ffDialog({ title: '⇄ Project & sync', html, wide: true, buttons: [
     { label: 'Close', value: null }, { label: 'Re-link caves', value: 'relink' }, { label: 'Import a sync file', value: 'import' },
@@ -6249,6 +6280,10 @@ window.ffSyncImported = async function (json) {
   if (!ffPid && r.project && r.project.id) {          // a map with no project yet: take the file's
     ffPid = r.project.id;
     await ffHost.setMapProject(ffPid);
+  }
+  if (r.sheet && Array.isArray(r.sheet.leads) && r.project && r.project.id) {      // the spreadsheet's leads: the newest reading is kept
+    let was = null; try { was = JSON.parse(await ffHost.kvGet('sheet|' + r.project.id) || 'null'); } catch (_) {}
+    if (!was || String(r.sheet.at) >= String(was.at)) await ffHost.kvSet('sheet|' + r.project.id, JSON.stringify(r.sheet));
   }
   const other = r.project && r.project.id && r.project.id !== ffPid;
   await ffLoadAll();

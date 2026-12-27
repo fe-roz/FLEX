@@ -881,6 +881,33 @@ function scheduleIndex(pid) {
 }
 
 // Shared folder, look-only folders, files moved outside FLEX (project_files.js).
+// ── Phone files in the project's Inbox ───────────────────────────────────────
+// A phone's sync file shared to the project's Inbox (Google Drive…) is brought in by the page (project-inbox.js) and then
+// put in FLEX/Phone files/: nothing is deleted, and nobody has to file it.
+const PHONE_RE = /^FLEX-sync-.*\.zip$/i, PHONE_DIR = ['FLEX', 'Phone files'];
+function phoneFiles(pid) {
+  const pd = projDir(pid), out = [];
+  if (!pd) return out;
+  for (const d of ['Inbox', 'To sort']) {
+    let ents = []; try { ents = fs.readdirSync(path.join(pd, d), { withFileTypes: true }); } catch (_) { continue; }
+    ents.forEach(e => { if (e.isFile() && PHONE_RE.test(e.name)) try { const st = fs.statSync(path.join(pd, d, e.name)); out.push({ p: d + '/' + e.name, s: st.size, m: Math.round(st.mtimeMs) }); } catch (_) {} });
+  }
+  return out.sort((a, b) => a.m - b.m);
+}
+function phoneFileDone(pid, rel) {
+  const pd = projDir(pid);
+  if (!pd || isArchived(pid)) throw new Error('this project can’t be changed now');
+  if (!/^(Inbox|To sort)\/[^/\\]+$/.test(rel) || !PHONE_RE.test(path.basename(rel))) throw new Error('bad path');
+  const from = FILES.guardWrite(safeRel(pd, rel).f), dir = FILES.guardWrite(safeRel(pd, PHONE_DIR.join('/')).f);
+  if (!fs.existsSync(from)) return { ok: true, gone: true };                                       // a friend's FLEX was first
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(rel).replace(/\.zip$/i, '');
+  let to = path.join(dir, base + '.zip');
+  for (let n = 2; fs.existsSync(to); n++) to = path.join(dir, `${base} (${n}).zip`);
+  try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'ENOENT') throw e; return { ok: true, gone: true }; }
+  return { ok: true, path: PHONE_DIR.join('/') + '/' + path.basename(to) };
+}
+
 const FILES = require('./project_files')({ FL, ID_RE, nameRe, root, projects, saveProjects, absDir, projDir, folderProject, isArchived, entriesOf, appendMany, adoptFolder, makeShared, makFiles,
   ownFolders: () => [USER_FILES, ROOT, PROJECTS_DIR], forget: () => { _blobIndex = null; } });
 
@@ -1004,6 +1031,8 @@ async function handle(req, res, rest, query) {
       return json(res, { ok: true, path: rel });
     }
     if (req.method === 'POST' && rest === 'move' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 16)).toString('utf8')); return json(res, moveInProject(pidOf(q), o.from, o.to, o.who)); }
+    if (req.method === 'GET' && rest === 'phone-files' && pidOf(q)) return json(res, { files: phoneFiles(pidOf(q)) });
+    if (req.method === 'POST' && rest === 'phone-file-done' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, phoneFileDone(pidOf(q), String(o.path || ''))); }
     if (req.method === 'POST' && rest === 'mkdir' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, makeDir(pidOf(q), o.path)); }
     if (req.method === 'GET' && rest === 'layout') return json(res, { layout: LAYOUT });
     if (req.method === 'POST' && rest === 'index' && pidOf(q)) return json(res, Object.assign({ ok: true }, writeIndex(pidOf(q)) || { none: true }));

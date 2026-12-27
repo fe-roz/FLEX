@@ -330,8 +330,8 @@
     const out = [];
     if (typeof ffLeadsAt !== 'function' || !ffPid) return out;
     ffLeadsAt(st).forEach(it => {
-      if (!it.rec || !it.id) return;
-      const res = FL.docsFor(ffD, ffP, FL.T.lead(it.id), {});
+      if (!(it.rec || it.docs) || !it.id) return;
+      const res = FL.docsFor(ffD, ffP, FL.T.lead(it.docs || it.id), {});
       if (res.empty) return;
       const box = mk('div', 'ffd-box'); box.dataset.lead = it.id;
       box.appendChild(mk('div', 'ffd-lead', '❓ ' + ((it.fields && it.fields.desc) || 'Lead')));

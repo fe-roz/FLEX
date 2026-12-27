@@ -36,9 +36,10 @@
       'cave.alias': () => `“${e.alias}” is ${caveName(e.cave)}`,
       'cave.unalias': () => `“${e.alias}” is no longer ${caveName(e.cave)}`,
       'note.set': () => (e.text ? (e.prev ? 'Edited note at ' : 'Note at ') : 'Removed note at ') + at(pj.P.notes, e.note) + (e.text ? ': ' + e.text.slice(0, 60) : ''),
-      'lead.set': () => (e.prev ? 'Lead at ' : 'New lead at ') + at(pj.P.leads, e.lead) + (e.proposed && e.fields && e.fields.desc ? ': ' + String(e.fields.desc).slice(0, 80)
+      'lead.set': () => (e.prev ? 'Lead at ' : 'New lead at ') + at(pj.P.leads[e.lead] ? pj.P.leads : pj.P.sheetLeads, e.lead) + (e.proposed && e.fields && e.fields.desc ? ': ' + String(e.fields.desc).slice(0, 80)
         : e.fields ? ': ' + Object.keys(e.fields).map(k => k === 'status' ? FL.statusLabel(e.fields.status) : k).join(', ') : '') + (e.sighting ? ' (sighting)' : ''),
       'lead.del': () => 'Removed lead at ' + at(pj.P.leads, e.lead),
+      'lead.sheet': () => { const l = at(pj.P.leads[e.lead] ? pj.P.leads : pj.P.sheetLeads, e.lead); return e.send ? `Lead at ${l}: to go in the spreadsheet` : e.keep ? `Lead at ${l}: kept in FLEX, not sent to the spreadsheet` : `Lead at ${l}: in the spreadsheet now`; },
       'lead.restore': () => 'Restored lead at ' + at(pj.P.leads, e.lead),
       // Inventories (inv.set / inv.log / inv.del / inv.restore): a cache at a station or a surface point and its dated log
       'inv.set': () => { const I = pj.P.inventories[e.inv] || {}, nm = (e.fields && e.fields.name) || I.name || 'inventory';
@@ -216,8 +217,10 @@
     if (!(await zipLib())) return;
     const sentRaw = (await api('kv?k=' + encodeURIComponent('sync-sent|' + pj.pid))).v;
     const sel = FL.selectForSync(pj.proj, pj.docs, pj.P, pj.D, sentRaw ? JSON.parse(sentRaw) : null, mode);
-    if (!sel.count) { toast('Nothing new since the last sync file'); return; }
+    const leads = window._pjSheet && window._pjSheet.forPhone(), sheet = leads && leads.leads.length ? leads : null;         // a phone can't read the spreadsheet: its leads go along
+    if (!sel.count && !sheet) { toast('Nothing new since the last sync file'); return; }
     const man = FL.syncManifest(pj.P, pj.dev, who(), sel);
+    if (sheet) man.sheet = sheet;
     const z = new JSZip();
     z.file('manifest.json', JSON.stringify(man, null, 1));
     Object.entries(sel.entries).forEach(([sc, list]) => {
@@ -239,10 +242,20 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     await post('kv', { k: 'sync-sent|' + pj.pid, v: JSON.stringify(sel.sent) });
     await post('kv', { k: 'sync-last|' + pj.pid, v: new Date().toISOString() });
-    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : ''));
+    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : '') + (sheet ? `, and the spreadsheet’s ${sheet.leads.length} open lead(s)` : ''));
     render();
   }
-  async function importSync(file) {
+  /** What a sync file says about itself. Throws when it isn't one. */
+  async function openSync(file) {
+    if (!(await zipLib())) throw new Error('the zip library is missing');
+    const z = await JSZip.loadAsync(file), mf = z.file('manifest.json');
+    if (!mf) throw new Error('not a FLEX sync file (no manifest.json)');
+    const man = JSON.parse(await mf.async('string'));
+    if (man.format !== 'flex-sync') throw new Error('not a FLEX sync file');
+    return { z, man };
+  }
+  /** Bring a sync file in. quiet (project-inbox.js): no windows; → { added, pages, man }, or throws. */
+  async function importSync(file, quiet) {
     file = file || (await pickFiles('.zip,application/zip', false))[0];
     if (!file) return;
     if (/\.jsonl$/i.test(file.name || '')) {   // a phone's log file on its own: it doesn't say which project it belongs to
@@ -253,12 +266,8 @@
     // The Jobs panel (jobs-panel.js): this import as a job; Retry reads the same file again
     const job = window._jobs ? window._jobs.add({ id: 'sync.' + Date.now().toString(36), kind: 'sync', name: 'Import sync file: ' + (file.name || 'sync.zip'), retry: () => importSync(file) }) : null;
     try {
-      const z = await JSZip.loadAsync(file);
+      const { z, man } = await openSync(file);
       if (job) job.progress(0.15, 'reading the file');
-      const mf = z.file('manifest.json');
-      if (!mf) throw new Error('not a FLEX sync file (no manifest.json)');
-      const man = JSON.parse(await mf.async('string'));
-      if (man.format !== 'flex-sync') throw new Error('not a FLEX sync file');
       const scopes = {};
       for (const n of Object.keys(z.files)) {
         const m = /^logs\/([^/]+)\/log-([^/]+)\.jsonl$/.exec(n);
@@ -287,16 +296,18 @@
       if (!pj.pid && man.project && man.project.id) await setProject(man.project.id); else await loadAll();
       render(); refreshCard(); drawField(); drawLeads();
       if (job) job.done(`${added} new change(s), ${pages} new page(s)`);
+      if (quiet) return { added, pages, man };
       dialog({ title: 'Sync file imported', text: `${added} new change(s) and ${pages} new page(s)` + (man.from && man.from.who ? ` from ${man.from.who}` : '') +
         (man.project ? ` for project “${man.project.name || man.project.id}”` : '') + '.' + (other ? ' That isn’t the open project; choose it in Project to see it.' : '') });
     } catch (e) {
       if (job) job.fail(e.message || String(e));
+      if (quiet) throw e;
       dialog({ title: 'Sync file not imported', text: e.message || String(e) });
     }
   }
 
 
   Object.assign(X, {
-    describe, inverse, history, acceptAbove, review, headsFor, makeSync, importSync,
+    describe, inverse, history, acceptAbove, review, headsFor, makeSync, importSync, openSync,
   });
 })();
