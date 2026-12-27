@@ -277,10 +277,11 @@
       const s = stnByName.get(t.name);
       if (!s) return;
       if (source === 'mine' ? t.cave !== mc : caveOf(s) !== t.cave) return;
-      out.push({ s, station: t.name, fields: L.fields, id: L.id, status: (L.fields && L.fields.status) || 'open', source: 'flex', where: source });
+      out.push({ s, station: t.name, fields: L.fields, id: L.id, status: (L.fields && L.fields.status) || 'open', source: 'flex', where: source, sheet: L.sheet });
     };
     if (pj.pid) Object.values(pj.P.leads).forEach(L => take(L, 'project'));
     Object.values(mine).forEach(L => take(L, 'mine'));
+    if (window._pjSheet) window._pjSheet.forPhone().leads.forEach(L => take(L, 'project'));       // the spreadsheet's (project-sheet.js)
     return {
       leads: out,
       adopted: (ld, s) => {

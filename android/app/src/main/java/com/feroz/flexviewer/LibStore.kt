@@ -393,7 +393,7 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
         val p = mf.optJSONObject("project")
         if (p != null && p.optString("id").isNotBlank()) setProject(p.optString("id"), p.optString("name"))
         return JSONObject().put("ok", true).put("project", p).put("from", mf.optJSONObject("from"))
-            .put("entries", added).put("pages", pages)
+            .put("entries", added).put("pages", pages).put("sheet", mf.optJSONObject("sheet"))      // the spreadsheet's leads (viewer.html keeps them)
     }
 
     private fun readCapped(i: InputStream, max: Long): ByteArray {

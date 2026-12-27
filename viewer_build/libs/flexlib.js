@@ -496,6 +496,48 @@
     return { head: head + 1, leads, cols: col, feet: ['w', 'h', 'seen'].filter(k => col[k] !== undefined && feet(k)), no: ['station', 'status', 'desc'].filter(k => col[k] === undefined) };
   }
 
+  // ── Leads on their way between FLEX and the spreadsheet ───────────────────
+  // A phone has no way to the spreadsheet: what it adds or changes comes home in the project's log (a sync file), and a FLEX
+  // that is signed in sends it on (project-sheet.js). A lead of the spreadsheet changed on a phone is lead.set with `sheet`:
+  // which line it was ({ id, row, cave, station, fields }); its `prev` is what the phone saw. lead.sheet says what is in the
+  // spreadsheet by now: `upto`, the entries that went, and which spreadsheet (`send`: a person chose to put it there; `keep`: it stays in FLEX).
+  // Leads that live in the spreadsheet are S.sheetLeads, not S.leads: the spreadsheet is their main copy. A lead first kept
+  // here has its own id as the line's FLEX ID, so two computers sending the same lead make one line.
+  const sameValue = (a, b) => { const n = v => (v == null || v === '' || (Array.isArray(v) && !v.length) ? null : Array.isArray(v) ? v.map(String).sort() : String(v)); return JSON.stringify(n(a)) === JSON.stringify(n(b)); };
+  /** The spreadsheet's fields with a record's changes on top, where the spreadsheet still says what the change was made from. */
+  function sheetFields(S, now, ...recs) {
+    const out = Object.assign({}, now);
+    recs.filter(Boolean).forEach(L => L.history.map(id => S.byId.get(id)).forEach(e => {
+      if (e && e.op === 'lead.set' && e.prev) Object.keys(e.fields || {}).forEach(k => { if (sameValue(out[k], e.prev[k])) { if (e.fields[k] == null) delete out[k]; else out[k] = clone(e.fields[k]); } });
+    }));
+    return out;
+  }
+  /** Leads kept in FLEX that could go in the spreadsheet: at a station or a cave, not a survey file's own. */
+  const couldGo = L => !L.deleted && L.source !== 'export' && /^(station|cave)$/.test(parseTarget(L.target || '').kind);
+  /** What is not in the spreadsheet yet: { lead, upto, who, target, fields } (a new line), or with { base, was } a change to one. */
+  function sheetOutbox(S) {
+    const sh = S.sheets.leads, out = [];
+    if (!sh) return out;
+    const late = L => String(L.created.t) >= String(sh.t);                    // found since the project has its spreadsheet; older ones wait for a person
+    Object.values(S.leads).forEach(L => {
+      if (couldGo(L) && !L.keep && (L.send || (late(L) && !L.source))) out.push({ lead: L.id, upto: L.history.slice(), who: L.created.who, target: L.target, fields: Object.fromEntries(Object.entries(L.fields).filter(([, v]) => v != null)) });
+    });
+    Object.values(S.sheetLeads).forEach(L => {
+      const left = L.history.map(id => S.byId.get(id)).filter(e => !(L.sent || []).includes(e.id)), fields = {}, base = {};
+      left.forEach(e => {
+        if (e.op !== 'lead.set') return;
+        Object.keys(e.fields || {}).forEach(k => {
+          const prev = e.prev ? e.prev[k] : null;
+          if (!(k in fields) || !sameValue(prev, fields[k])) base[k] = prev == null ? null : clone(prev);       // made from something newer: that counts
+          fields[k] = clone(e.fields[k]);
+        });
+      });
+      Object.keys(fields).forEach(k => { if (sameValue(fields[k], base[k])) { delete fields[k]; delete base[k]; } });
+      if (Object.keys(fields).length) out.push({ lead: L.id, upto: left.map(e => e.id), who: L.updated.who, target: L.target, fields, base, was: L.sheet ? clone(L.sheet) : { id: L.id } });
+    });
+    return out;
+  }
+
   // ── Record history and conflicts ─────────────────────────────────────────
   // A record (note, lead, document) is a list of entries. Heads: entries no
   // other entry of the record builds on. More than one head = edits that
@@ -510,7 +552,7 @@
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, sheetLeads: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -595,7 +637,7 @@
   }
   function replayProject(entries, pid) {
     const S = emptyProject(pid);
-    const recs = { note: {}, lead: {} };
+    const recs = { note: {}, lead: {}, sent: {} };
     const ordered = causalOrder(dedupe((entries || []).map(fixLegacy)));   // the same entry merged twice counts once
     ordered.forEach(e => { S.byId.set(e.id, e); S.log.push(e); });
     const R = resolveProposals(ordered);
@@ -808,6 +850,11 @@
         case 'scanfix.set': applyScanFix(S, e); break;
         case 'scanpin.set': applyScanPin(S, e); break;
         case 'note.set': (recs.note[e.note] || (recs.note[e.note] = { id: e.note, entries: [] })).entries.push(e); break;
+        case 'lead.sheet': {
+          const m = recs.sent[e.lead] || (recs.sent[e.lead] = { upto: [] });
+          if (e.send) { m.send = true; m.keep = false; } else if (e.keep) { m.keep = true; m.send = false; } else (m.there || (m.there = [])).push(e.sheet || '');
+          m.upto.push(...(e.upto || [])); break;
+        }
         case 'lead.set': case 'lead.del': case 'lead.restore':
           (recs.lead[e.lead] || (recs.lead[e.lead] = { id: e.lead, entries: [] })).entries.push(e); break;
         case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': invEntries.push(e); break;
@@ -839,6 +886,7 @@
         if (e.op === 'lead.restore') { L.deleted = false; return; }
         Object.keys(e.fields || {}).forEach(k => { L.fields[k] = clone(e.fields[k]); L.fieldBy[k] = { who: e.who, t: e.t }; });
         if (e.source) L.source = e.source;
+        if (e.sheet) L.sheet = clone(e.sheet);
         if (e.sighting) (L.sightings || (L.sightings = [])).push(Object.assign({ who: e.who, t: e.t, entry: e.id }, clone(e.sighting)));
       });
       const hs = heads(r);
@@ -852,7 +900,11 @@
         });
       }
       L.updated = { who: r.entries[r.entries.length - 1].who, t: r.entries[r.entries.length - 1].t };
-      S.leads[r.id] = L;
+      const m = recs.sent[r.id];
+      // In the project's spreadsheet, not one it had before: with that one taken away, a lead first kept here is FLEX's again.
+      const there = !!(m && m.there && S.sheets.leads && m.there.includes(S.sheets.leads.id));
+      if (m) { L.sent = L.sheet || there ? m.upto : []; if (m.send) L.send = true; if (m.keep) L.keep = true; }
+      (L.sheet || there ? S.sheetLeads : S.leads)[r.id] = L;
     });
     S.inventories = replayInventories(invEntries);
     return S;
@@ -987,7 +1039,7 @@
       const p = parseTarget(t);
       if (p.kind === 'project') return p.pid === S.id;
       if (p.cave) return !!S.caves[p.cave] && !S.caves[p.cave].movedTo;      // a cave moved to another project takes its documents along
-      if (p.kind === 'lead') return !!S.leads[p.lead];
+      if (p.kind === 'lead') return !!(S.leads[p.lead] || S.sheetLeads[p.lead]);
       if (p.kind === 'feature') return !!(S.features && S.features[p.feature]);
       return false;
     });
@@ -2587,7 +2639,7 @@
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
     INV, invKey, invQty, invItems, invPhotos, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadSheetCell, sheetIdCell, recentIsOld, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

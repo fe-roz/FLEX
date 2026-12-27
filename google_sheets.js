@@ -221,7 +221,12 @@ const NEW_COLS = [['recent', 'Recently added'], ['notes', 'Notes'], ['id', 'FLEX
 const waitFile = id => path.join(CACHE, id + '.waiting.json');
 const waiting = id => { const w = readJson(waitFile(id)); return Array.isArray(w) ? w : []; };
 const saveWaiting = (id, w) => (w.length ? writeJson(waitFile(id), w) : forget(waitFile(id)));
-const withWaiting = o => Object.assign({}, o, { waiting: waiting(o.sheet).filter(c => c.state !== 'check') });
+// Leads and changes that came from the project's log (a phone's) carry `from`: { lead, upto }. held: the ones still here;
+// sent: those done, kept a while so the page can note it in the log even if it was closed meanwhile.
+const sentFile = id => path.join(CACHE, id + '.sent.json');
+const sent = id => { const s = readJson(sentFile(id)); return Array.isArray(s) ? s : []; };
+const saveSent = (id, c) => { if (c.from) writeJson(sentFile(id), sent(id).concat(c.from).slice(-500)); };
+const withWaiting = o => { const w = waiting(o.sheet); return Object.assign({}, o, { waiting: w.filter(c => c.state !== 'check'), held: w.filter(c => c.from).map(c => c.from.lead), sent: sent(o.sheet) }); };
 const turns = new Map();               // one at a time for each spreadsheet
 function inTurn(id, f) { const p = (turns.get(id) || Promise.resolve()).then(f, f); turns.set(id, p.catch(() => {})); return p; }
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
@@ -242,12 +247,18 @@ function cleanFields(o) {
 function keepChange(o) {
   const t = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), w = waiting(o.sheet);
   const c = { qid: crypto.randomBytes(8).toString('hex'), t: new Date().toISOString(), day: today(), who: t(o.who, 60) || 'someone', state: 'waiting', fields: cleanFields(o.fields) };
+  if (o.from) {
+    const f = o.from;
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(f.lead || '') || !Array.isArray(f.upto) || f.upto.length > 500) throw bad('not a lead of the project');
+    if (w.some(x => x.from && x.from.lead === f.lead)) return;                                   // already on its way
+    c.from = { lead: f.lead, upto: f.upto.map(x => t(x, 80)) };
+  }
   if (o.add) {
-    c.id = 'f' + crypto.randomBytes(6).toString('hex'); c.add = { cave: t(o.add.cave, 120), station: t(o.add.station, 80) };
+    c.id = c.from ? c.from.lead : 'f' + crypto.randomBytes(6).toString('hex'); c.add = { cave: t(o.add.cave, 120), station: t(o.add.station, 80) };
     if (!c.add.cave) throw bad('Which cave is it in?');
   } else {
     const was = o.was || {}, mine = was.id && w.find(x => x.add && x.id === was.id && x.state === 'waiting');
-    if (mine) { Object.assign(mine.fields, c.fields); return saveWaiting(o.sheet, w); }          // its new line isn't sent yet: it goes with these
+    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); return saveWaiting(o.sheet, w); }          // its new line isn't sent yet: it goes with these
     c.base = cleanFields(o.base); c.was = { id: was.id ? t(was.id, 80) : undefined, row: was.row | 0, cave: t(was.cave, 200), station: t(was.station, 200), fields: cleanFields(was.fields) };
   }
   w.push(c); saveWaiting(o.sheet, w);
@@ -260,7 +271,10 @@ function lineOf(leads, was) {
   const all = place.filter(l => KEYS.every(k => same(l.fields[k], was.fields[k])));
   if (all.length) return all.find(l => l.row === was.row) || (all.length === 1 ? all[0] : null);
   const desc = place.filter(l => same(l.fields.desc, was.fields.desc));
-  return desc.length === 1 ? desc[0] : null;
+  if (desc.length) return desc.length === 1 ? desc[0] : null;
+  // Reworded since (a phone's change can be days old): the only one at that station, and most of the rest still as it was.
+  const had = KEYS.filter(k => k !== 'status' && k !== 'desc' && !same(was.fields[k], null)), still = place.length === 1 && lower(was.station) ? had.filter(k => same(place[0].fields[k], was.fields[k])) : [];
+  return still.length >= 2 && still.length * 2 > had.length ? place[0] : null;
 }
 /** The three columns, where they are missing. */
 async function addColumns(id, B) {
@@ -354,10 +368,10 @@ async function flush(id) {
   // where ours went, ours goes again; if it is simply gone, someone deleted it.
   w = w.filter(c => {
     if (c.state !== 'check' || Date.now() - c.sent < CHECK_MS) return true;
-    if (B.L.leads.some(l => l.id === c.id)) return false;
+    if (B.L.leads.some(l => l.id === c.id)) { saveSent(id, c); return false; }
     const there = B.L.leads.find(l => l.row === c.row);
     if (there && there.id) { c.state = 'waiting'; return true; }
-    return false;
+    saveSent(id, c); return false;
   });
   keepAll();
   for (const c of w.slice()) {
@@ -365,7 +379,7 @@ async function flush(id) {
     try {
       B = await addColumns(id, B);
       c.state = await sendOne(id, B, c);
-      if (c.state === 'done') w = w.filter(x => x !== c);
+      if (c.state === 'done') { saveSent(id, c); w = w.filter(x => x !== c); }
       keepAll();
       B = await openSheet(id);
     } catch (e) {
@@ -398,10 +412,10 @@ function own(req) {
   if (h['sec-fetch-site'] && h['sec-fetch-site'] !== 'same-origin') return false;
   return !o || o === 'http://' + h.host;
 }
-function body(req) {
+function body(req, max = 65536) {
   return new Promise((resolve, reject) => {
     let s = '';
-    req.on('data', c => { s += c; if (s.length > 65536) { reject(bad('too long')); req.destroy(); } });
+    req.on('data', c => { s += c; if (s.length > max) { reject(bad('too long')); req.destroy(); } });
     req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (_) { reject(bad('not JSON')); } });
     req.on('error', reject);
   });
@@ -422,10 +436,10 @@ async function handle(req, res, rest, q = {}) {
     if (at === 'POST signout') { await signOut(); return json(status()); }
     if (at === 'GET leads') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await leads(q.sheet, q.fresh === '1')); }
     if (at === 'POST change' || at === 'POST drop') {
-      const o = await body(req);
+      const o = await body(req, 4 << 20);
       if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id');
       if (rest === 'drop') await inTurn(o.sheet, () => saveWaiting(o.sheet, waiting(o.sheet).filter(c => c.qid !== o.qid || (o.again && Object.assign(c, { state: 'waiting', why: undefined })))));
-      else await inTurn(o.sheet, () => keepChange(o));
+      else await inTurn(o.sheet, () => (Array.isArray(o.list) ? o.list.slice(0, 1000).forEach(x => keepChange(Object.assign({}, x, { sheet: o.sheet }))) : keepChange(o)));
       while (running.has(o.sheet)) await running.get(o.sheet).catch(() => {});       // a read under way began before this change
       return json(await leads(o.sheet, true));
     }

@@ -515,6 +515,7 @@
           if (f.source) lead.source = String(f.source);
           if (f.id) lead.id = String(f.id);
           if (f.priority) lead.priority = String(f.priority);
+          if (f.sheet) { lead.sheet = f.sheet; lead.fields = f.fields; }                 // the spreadsheet's: every field, and which line it is
           const sv = entryFor(s.survey || '');
           (sv.leads || (sv.leads = [])).push(lead);
         };
@@ -524,7 +525,7 @@
           if (FX && FX.adopted(ld, s)) continue;
           addLead(s, ld.station, { desc: ld.d, w: ld.w, h: ld.h, date: ld.t, status: 'open', source: 'file' });
         }
-        if (FX) for (const fl of FX.leads) addLead(fl.s, fl.station, { desc: fl.fields.desc, w: fl.fields.w, h: fl.fields.h, date: fl.fields.found, status: fl.status, source: 'flex', id: fl.id, priority: fl.fields.priority });
+        if (FX) for (const fl of FX.leads) addLead(fl.s, fl.station, { desc: fl.fields.desc, w: fl.fields.w, h: fl.fields.h, date: fl.fields.found, status: fl.status, source: 'flex', id: fl.id, priority: fl.fields.priority, sheet: fl.sheet, fields: fl.fields });
         // Inventories at this file's stations (the project's and My data's, each once): station, the survey's cave name, position, contents and log.
         if (window._inventory) for (const x of window._inventory.exportAt(imp, stnByName)) {
           if (hidden(x.s.survey || '')) continue;
