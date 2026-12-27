@@ -349,9 +349,10 @@
   // store: where the lead is kept. Default: the open project. flex-leads.js passes
   // My data's ({ P (its replayed state), record(op, data), caveName(cid), mine: true }).
   async function editLead(cid, name, item, store) {
-    if (item && item.sheet) return X.sheetLead(item);          // the spreadsheet's: changed there
+    if (item && item.sheet && !X.sheetTakes(item)) return X.sheetLead(item);          // the spreadsheet's, only to look at
     if (!(await ensureAuthor())) return;
-    const S = store || { P: pj.P, record, caveName };
+    // A project with a Leads spreadsheet: its leads, and new ones at stations, are kept there (project-sheet.js).
+    const S = item && item.sheet ? X.sheetStore(item, cid) : !item && !store && X.sheetTakes() ? X.sheetStore(null, cid, name) : store || { P: pj.P, record, caveName };
     const lists = FL.leadLists(S.P);
     const rec = item && item.rec;
     const cur = Object.assign({}, item ? item.fields : { status: 'open' });
@@ -360,6 +361,7 @@
     const conflicts = (rec && rec.conflicts) || {};
     FL.LEAD_FIELDS.forEach(fd => {
       if (fd.k === 'tie' && !vals.tie) return;           // only when there is one (archive leads)
+      if (S.has && !S.has(fd.k)) return;                 // a spreadsheet without that column
       const row = el('div', 'pj-f');
       row.appendChild(el('div', 'pj-f-l', fd.label));
       const choices = fd.choices ? fd.choices.map(c => [c, c]) : fd.list ? lists[fd.list] : null;
@@ -416,23 +418,26 @@
       form.appendChild(s);
     }
     if (rec && !S.mine) form.appendChild(btn(`History (${rec.history.length})`, () => history(rec.history, 'Lead history')));
-    const r = await dialog({ title: (rec || item ? 'Lead at ' : 'New lead at ') + name + (cid ? ' · ' + S.caveName(cid) : ''), body: form, wide: true,
-      text: rec ? `Found ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
-      buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
+    if (S.about) form.prepend(S.about);
+    const r = await dialog({ title: S.title || (rec || item ? 'Lead at ' : 'New lead at ') + name + (cid ? ' · ' + S.caveName(cid) : ''), body: form, wide: true,
+      text: S.text ? S.text : rec ? `Found ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
+      buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), ...(S.open ? [{ label: 'Open in the spreadsheet', value: 'go' }] : []), { label: 'Save', value: 'ok', primary: true }] });
     if (!r) return;
+    if (r.button === 'go') return S.open();
     const id = (item && item.id) || FL.uid(12);
     if (r.button === 'rm') { await S.record('lead.del', { lead: id, base: rec ? rec.heads : [] }); return; }
     const changed = {}, prev = {};
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
     FL.LEAD_FIELDS.forEach(fd => {
       const a = vals[fd.k], b = cur[fd.k];
-      if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
+      if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !S.has && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
     });
-    if (!Object.keys(changed).length && rec && !rec.conflicts) return;
+    if (!Object.keys(changed).length && ((rec && !rec.conflicts) || (item && item.sheet))) return;
     if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
     const data = { lead: id, fields: changed, base: rec ? rec.heads : [] };
     if (!rec) { data.target = (item && item.target) || FL.T.station(cid, name); if (item && item.ld) data.source = 'export'; }
     else data.prev = prev;
+    if (S.has) data.prev = prev;
     await S.record('lead.set', data);
   }
   function leadEl(cid, name, x) {
@@ -441,7 +446,7 @@
     if (x.fields.desc) d.appendChild(el('div', 'pj-sub', x.fields.desc));
     if (x.fields.tie) d.appendChild(el('div', 'pj-sub', ['pin', x.fields.tie]));
     if (x.rec) d.appendChild(el('div', 'pj-sub', `${x.rec.updated.who} · ${when(x.rec.updated.t)}${x.rec.sightings ? ' · seen ' + x.rec.sightings.length + '×' : ''}`));
-    else d.appendChild(el('div', 'pj-sub', x.sheet ? 'from the spreadsheet' : 'from the survey file'));
+    else d.appendChild(el('div', 'pj-sub', x.sheet ? X.sheetSays(x) : 'from the survey file'));
     d.addEventListener('click', () => editLead(cid, name, x, x.store));
     return d;
   }

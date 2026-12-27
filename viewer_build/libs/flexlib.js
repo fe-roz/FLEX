@@ -425,13 +425,34 @@
   // are found by their heading, in any order; a heading FLEX does not know is left alone. rows: the cells as shown.
   // → null when there is no such list, else { head, leads: [{ row, cave, area, station, scan, checked, fields, open }], no }
   //   row: the line's number in the spreadsheet (from 1) · open: from its status, or its "Open?" cell for a status of the
-  //   group's own · no: headings not found that FLEX would show.
+  //   group's own · no: headings not found that FLEX would show · cols: which column (from 0) each key is in ·
+  //   feet: number columns in feet.
+  // Three columns are FLEX's (google_sheets.js adds them with the first change it sends): Recently added (who, and the day;
+  // left out here after 30 days), Notes, and FLEX ID (hidden): "<id>.<mark of its cave and station>". A mark that no longer
+  // fits its line (a sort of only some columns, a line copied or used again) makes the id void: id is then undefined.
   const SHEET_COLS = {
     open: ['open', 'open or closed'], cave: ['cave', 'cave name'], area: ['area', 'part of the cave'], station: ['station', 'survey station'], scan: ['scan', 'survey scan'], checked: ['checked', 'last checked'],
-    status: ['status'], types: ['needs', 'what it needs', 'type'], priority: ['priority'], desc: ['description', 'lead', 'notes'], potential: ['potential'], air: ['air'], water: ['water'],
+    status: ['status'], types: ['needs', 'what it needs', 'type'], priority: ['priority'], desc: ['description', 'lead'], notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'], potential: ['potential'], air: ['air'], water: ['water'],
     w: ['width'], h: ['height'], seen: ['seen', 'length seen', 'length / depth seen'], ground: ['sediment / rock', 'sediment', 'rock'], hazards: ['hazards', 'hazard'], temp: ['temperature'], sound: ['sounds / echo', 'sounds', 'echo'],
     gear: ['gear needed', 'gear'], effort: ['people / time', 'people / time estimate'], into: ['surveyed into'], found: ['found by', 'found by / when'], foundOn: ['found on', 'date found'],
   };
+  const RECENT_DAYS = 30;
+  function sheetIdMark(cave, station) {
+    let h = 0x811c9dc5;
+    for (const c of `${cave}|${station}`.toLowerCase().replace(/\s+/g, ' ')) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
+    return h.toString(36);
+  }
+  const sheetIdCell = (id, cave, station) => id + '.' + sheetIdMark(cave, station);
+  /** "Ana, 2026-01-31" older than 30 days? (Anything else a person wrote there is theirs: never old.) */
+  const recentIsOld = (v, now = Date.now()) => { const m = /, (\d{4}-\d\d-\d\d)$/.exec(String(v || '')); return !!m && now - Date.parse(m[1]) > RECENT_DAYS * 864e5; };
+  /** A lead's field as its cell: what a person would have typed. L: readLeadSheet's answer. */
+  function leadSheetCell(L, k, v) {
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+    if (k === 'status') return statusLabel(v);
+    if (Array.isArray(v)) return v.join(', ');
+    if (typeof v === 'number') return L.feet.includes(k) ? +(v / FT).toFixed(1) : v;
+    return k === 'priority' && /^\d+$/.test(v) ? Number(v) : String(v);
+  }
   function readLeadSheet(rows) {
     const cell = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
     const title = v => cell(v).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[?:*]/g, '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
@@ -444,7 +465,7 @@
     if (head < 0) return null;
     const feet = k => /\((ft|feet|foot|')\)/i.test(cell(rows[head][col[k]]));
     const pickOf = (list, v) => { const l = v.toLowerCase(); const hit = list.find(x => (Array.isArray(x) ? x[1] : x).toLowerCase() === l || (Array.isArray(x) && x[0] === l)); return hit ? (Array.isArray(hit) ? hit[0] : hit) : v; };
-    const leads = [];
+    const leads = [], ids = new Set();
     rows.slice(head + 1).forEach((r, i) => {
       const at = k => (col[k] === undefined ? '' : cell((r || [])[col[k]])), f = {};
       const o = { row: head + 2 + i, cave: at('cave'), area: at('area'), station: at('station'), scan: at('scan'), checked: at('checked'), fields: f };
@@ -465,9 +486,14 @@
       const known = LEAD.status.find(s => s[0] === (f.status || 'open'));
       o.open = known && (f.status || !at('open')) ? known[2] : !/^(closed|no|false)$/i.test(at('open'));
       if (!f.status) f.status = 'open';
+      const m = /^([A-Za-z0-9_-]+)\.([a-z0-9]+)$/.exec(at('id'));
+      if (m && m[2] === sheetIdMark(o.cave, o.station) && !ids.has(m[1])) { o.id = m[1]; ids.add(m[1]); }
+      if (at('notes')) o.notes = at('notes');
+      if (at('recent') && !recentIsOld(at('recent'))) o.recent = at('recent');
+      if (at('foundOn')) o.foundOn = at('foundOn');
       leads.push(o);
     });
-    return { head: head + 1, leads, no: ['station', 'status', 'desc'].filter(k => col[k] === undefined) };
+    return { head: head + 1, leads, cols: col, feet: ['w', 'h', 'seen'].filter(k => col[k] !== undefined && feet(k)), no: ['station', 'status', 'desc'].filter(k => col[k] === undefined) };
   }
 
   // ── Record history and conflicts ─────────────────────────────────────────
@@ -2561,7 +2587,7 @@
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
     INV, invKey, invQty, invItems, invPhotos, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadSheetCell, sheetIdCell, recentIsOld, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

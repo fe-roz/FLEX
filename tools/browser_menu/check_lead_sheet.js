@@ -1,6 +1,6 @@
 // Browser check of the Leads spreadsheet in the real page (index.html): the Google app file, signing in and picking (a
-// stand-in for Google), its leads in ❓ Leads, on a station's card and on the map, the lead's window, reading again, a
-// friend's computer, signing out, taking it away. Made-up data, no CDN. Not part of tools/test_*.js: it needs Playwright
+// stand-in for Google), its leads in ❓ Leads, on a station's card and on the map, the lead's window, changing it and adding
+// one (also with Google away), reading again, a friend's computer, signing out, taking it away. Made-up data, no CDN. Not part of tools/test_*.js: it needs Playwright
 // and Chromium.
 //
 //   node tools/browser_menu/check_lead_sheet.js          (SHOT=folder also saves pictures)
@@ -87,19 +87,57 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.evaluate(() => { document.querySelectorAll('.lp-section-header').forEach(h => { if (/Leads/.test(h.textContent) && !h.nextSibling.classList.contains('open')) h.click(); }); });
   if (process.env.SHOT) { await p.evaluate(() => { const s = [...document.querySelectorAll('.lp-section')].find(x => x.querySelector('[data-f=sheet]') && !x.querySelector('.lp-section')); const w = document.createElement('div'); w.id = 'shotbox'; w.style.cssText = 'position:fixed;left:20px;top:20px;width:340px;z-index:99999;background:#14181a;color:#e8ece9;padding:10px'; w.appendChild(s.cloneNode(true)); document.body.appendChild(w); }); await shot('leads list', '#shotbox'); await p.evaluate(() => document.getElementById('shotbox').remove()); }
 
-  // 3. One lead: shown, not edited; the way to its line
+  // 3. One lead: its window, the way to its line
   await p.evaluate(() => { window._pjApi.editLead('c1', 'BW14', window._pjApi.leadsAt('c1', 'BW14')[0]); });
   const w = await p.textContent('.pj-modal-box');
-  ok('its window: the fields, no way to change them here', /line 3/.test(w) && /Aid climb/.test(w) && /Breezeway/.test(w) && await p.locator('.pj-modal-box input, .pj-modal-box textarea').count() === 0, w);
+  ok('its window: the fields the spreadsheet has, and the rest of the line', /line 3/.test(w) && /Aid climb/.test(w) && /Breezeway/.test(w) && !/Gear needed/.test(w) && !/Remove/.test(w), w);
   await shot('one lead', '.pj-modal-box');
   await p.evaluate(() => { window.open = u => { window._opened = u; return null; }; });
   await press('.pj-modal button', 'Open in the spreadsheet');
   ok('opens its line', await p.evaluate(() => window._opened) === `https://docs.google.com/spreadsheets/d/${BOOK}/edit#gid=100&range=3:3`, await p.evaluate(() => window._opened));
 
+  // 3b. Changing it, adding one
+  const edit = (st, x) => p.evaluate(([n, i]) => { window._pjApi.editLead('c1', n, i ? window._pjApi.leadsAt('c1', n)[0] : null); }, [st, x]);
+  const chip = v => p.locator(`.pj-modal-box button[data-v="${v}"]`).last().click();
+  await edit('BW14', true); await chip('open'); await p.locator('.pj-modal-box textarea').fill('Better words');
+  await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => /three columns/.test((document.querySelector('.pj-modal-box') || { textContent: '' }).textContent));
+  await shot('first change', '.pj-modal-box');
+  await press('.pj-modal button', 'Cancel'); ok('the first change is asked about; Cancel writes nothing', !G.state.wrote);
+  await edit('BW14', true); await chip('open'); await p.locator('.pj-modal-box textarea').fill('Better words'); await press('.pj-modal button', 'Save');
+  await p.waitForSelector('text=three columns'); await press('.pj-modal button', 'Add them and save');
+  await p.waitForFunction(() => window._pjApi.leadsAt('c1', 'BW14')[0].fields.desc === 'Better words');
+  ok('changed in the spreadsheet: those cells only', rows[2][5] === 'Open' && rows[2][8] === 'Better words' && rows[2][9] === 'High' && rows[2][12] === '1,5');
+  ok('its marker keeps its place after it got an ID', await p.evaluate(() => /^sheet-f/.test(window._pjApi.leadsAt('c1', 'BW14')[0].id)));
+  await edit('BW1', false);
+  ok('a new one says where it goes', /into the spreadsheet “Sample Ridge - Leads”/.test(await p.textContent('.pj-modal-box')));
+  await p.locator('.pj-modal-box textarea').fill('Found today'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pjSheet.leads().length === 6);
+  const nw = rows[rows.length - 1];
+  ok('a new one: under the last line, marked, not in the project\'s log', nw[1] === 'Lantern Cave' && nw[3] === 'BW1' && nw[8] === 'Found today' && /^Tester, /.test(nw[21]) && !/Found today/.test(lib.read('p-p1')), nw);
+  ok('in the list: recently added, by whom', (await list()).some(x => /BW1 .*recently added: Tester/.test(x)), await list());
+  G.state.down = true;
+  await edit('BW2', false); await p.locator('.pj-modal-box textarea').fill('Found while away'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pjSheet.leads().length === 7);
+  ok('Google away: shown at once, waiting', /1 change waiting/.test(await text()) && (await list()).some(x => /BW2 .*waiting to be sent/.test(x)), await text());
+  G.state.down = false; await press('[data-f=sheet] button', 'Read again');
+  await p.waitForFunction(() => !/waiting/.test(document.querySelector('[data-f=sheet]').textContent) && !window._pjSheet.state.busy);
+  ok('sent when Google is back', rows[rows.length - 1][8] === 'Found while away');
+  await edit('BW2', true);                                       // BW2's first is FLEX's own: it stays in FLEX
+  await p.locator('.pj-modal-box textarea').fill('Still kept in FLEX'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pj.P.leads.own1.fields.desc === 'Still kept in FLEX');
+  ok('a lead FLEX had before stays in FLEX', true);
+  const x4 = rows.find(x => x[3] === 'BW99'); await p.evaluate(() => { const x = window._pjSheet.leads().find(l => l.sheet.station === 'BW99'); window._pjApi.editLead(null, x.where, x); });
+  await p.locator('.pj-modal-box textarea').fill('Mine'); x4[8] = 'Rewritten by someone'; await press('.pj-modal button', 'Save');
+  await p.waitForSelector('[data-f=stuck]', { state: 'attached' });
+  ok('a line FLEX can\'t find: said, with what was typed', /Not sent: BW99.*Mine/.test(await p.evaluate(() => document.querySelector('[data-f=stuck]').textContent)) && x4[8] === 'Rewritten by someone');
+  if (process.env.SHOT) { await p.evaluate(() => { const w = document.createElement('div'); w.id = 'shotbox'; w.style.cssText = 'position:fixed;left:20px;top:20px;width:340px;z-index:99999;background:#14181a;color:#e8ece9;padding:10px;font:13px sans-serif'; const s = document.querySelector('[data-f=sheet]').parentElement; w.appendChild(s.cloneNode(true)); document.body.appendChild(w); }); await shot('after changes', '#shotbox'); await p.evaluate(() => document.getElementById('shotbox').remove()); }
+  await press('[data-f=stuck] button', 'Forget this change'); await p.waitForFunction(() => !document.querySelector('[data-f=stuck]'));
+
   // 4. Changed in the spreadsheet; Google away
   rows[2][5] = 'Dead end'; rows.push(['Open', 'Lantern Cave', '', 'BW1', '', 'Open', '', '1', 'A new one']);
   await press('[data-f=sheet] button', 'Read again');
-  await p.waitForFunction(() => window._pjSheet.leads().length === 6);
+  await p.waitForFunction(() => window._pjSheet.leads().length === 8);
   const l2 = await list();
   ok('read again: the closed one leaves the open list, the new one is there', !l2.some(x => /bw14/.test(x)) && l2.some(x => /A new one/.test(x)), l2);
   G.state.down = true; await press('[data-f=sheet] button', 'Read again');
@@ -113,7 +151,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.waitForFunction(() => /Sign in and pick it/.test((document.querySelector('[data-f=sheet]') || { textContent: '' }).textContent), null, { timeout: 40000 });
   const n = lib.read('p-p1').length;
   await press('[data-f=sheet] button', 'Sign in and pick it');
-  await p.waitForFunction(() => window._pjSheet.leads().length === 6);
+  await p.waitForFunction(() => window._pjSheet.leads().length === 8);
   ok('a friend signs in: only that spreadsheet is offered, nothing recorded', G.state.seen[G.state.seen.length - 1].file_ids === BOOK && lib.read('p-p1').length === n);
 
   // 6. A snapshot, and taking it away
@@ -121,7 +159,6 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await press('[data-f=sheet] button', '⋯'); await press('.pj-modal button', 'Take it away');
   await p.waitForFunction(() => !window._pj.P.sheets.leads && document.querySelector('[data-f=sheet-add]'));
   ok('taken away: its leads are gone, FLEX\'s own stays', (await list()).length === 1);
-  ok('the spreadsheet was never written to', !G.state.wrote);
   ok('no page errors', !errs.length, errs.slice(0, 5));
   await b.close(); srv.close(); G.close();
   fs.rmSync(T, { recursive: true, force: true });

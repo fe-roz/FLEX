@@ -28,16 +28,40 @@ module.exports = function start() {
         return send(Object.assign({ access_token: S.access, expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.file' }, f.get('grant_type') === 'refresh_token' ? {} : { refresh_token: S.refresh }));
       }
       if (u.pathname === '/revoke') { S.revoked = f.get('token'); return send({}); }
-      const m = /^\/sheets\/([^/]+)(?:\/values\/(.+))?$/.exec(u.pathname);
+      const m = /^\/sheets\/([^/]+)(?:\/values(?:\/(.+)|:batchUpdate))?$/.exec(u.pathname);
       if (!m) return send({}, 404);
-      if (q.method !== 'GET') { S.wrote = true; return send({}, 400); }
       if (q.headers.authorization !== 'Bearer ' + S.access) return send({ error: { message: 'bad token' } }, 401);
-      const k = S.books[m[1]];
+      const post = q.method === 'POST', act = post && /^(.+?)(\/values)?:batchUpdate$/.exec(u.pathname.slice(8)), k = S.books[act ? act[1] : m[1]];
       if (!k) return send({ error: { message: 'not found' } }, 404);
       if (k.error) return send({ error: k.error }, k.error.code);
-      if (!m[2]) return send({ properties: { title: k.title }, sheets: k.tabs.map((t, i) => ({ properties: { sheetId: i + 100, title: t.title, hidden: t.hidden, sheetType: 'GRID' } })) });
-      const name = decodeURIComponent(m[2]).replace(/^'|'$/g, '').replace(/''/g, "'"), t = k.tabs.find(x => x.title === name);
-      return t ? send({ values: t.rows }) : send({ error: { message: 'no tab' } }, 400);
+      if (post) {
+        if (!act) return send({}, 404);
+        if (S.look) return send({ error: { code: 403, message: 'The caller does not have permission' } }, 403);
+        const o = JSON.parse(b); S.wrote = (S.wrote || 0) + 1;
+        if (S.before) { const f1 = S.before; S.before = null; f1(k); }                        // someone else, a moment earlier
+        if (act[2]) {
+          if (o.valueInputOption !== 'RAW') return send({ error: { message: 'tests expect RAW' } }, 400);
+          const cells = o.data.map(d => { const c = /^'(.+)'!([A-Z]+)(\d+)$/.exec(d.range); return { t: k.tabs.find(x => x.title === c[1].replace(/''/g, "'")), c: [...c[2]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, r: c[3] - 1, v: d.values[0][0] }; });
+          if (cells.some(x => (x.t.locked || []).includes(x.c))) return send({ error: { code: 400, message: 'You are trying to edit a protected cell or object.' } }, 400);
+          if (cells.some(x => x.r >= (x.t.rowCount || 1000) || x.c >= (x.t.columnCount || 26))) return send({ error: { code: 400, message: 'exceeds grid limits' } }, 400);
+          cells.forEach(x => { while (x.t.rows.length <= x.r) x.t.rows.push([]); const r1 = x.t.rows[x.r]; while (r1.length <= x.c) r1.push(''); r1[x.c] = x.v; });
+          if (S.lose) { S.lose = false; r.destroy(); return undefined; }                       // done, but the answer never arrives
+          return send({});
+        }
+        o.requests.forEach(x => {
+          const kind = Object.keys(x)[0], y = x[kind], tab = id => k.tabs[id - 100]; k.asked = (k.asked || []).concat(kind);
+          if (kind === 'appendDimension') { const f1 = y.dimension === 'ROWS' ? 'rowCount' : 'columnCount', t = tab(y.sheetId); t[f1] = (t[f1] || (f1 === 'rowCount' ? 1000 : 26)) + y.length; }
+          if (kind === 'updateCells') { const r1 = tab(y.start.sheetId).rows[y.start.rowIndex]; while (r1.length < y.start.columnIndex) r1.push(''); y.rows[0].values.forEach((v, i) => { r1[y.start.columnIndex + i] = v.userEnteredValue.stringValue; }); }
+          if (kind === 'updateDimensionProperties') tab(y.range.sheetId).hiddenColumn = y.range.startIndex;
+          if (kind === 'setBasicFilter') tab(y.filter.range.sheetId).basicFilter = y.filter;
+          if (kind === 'updateFilterView') { const t = tab(y.filter.range.sheetId); t.filterViews.find(f1 => f1.filterViewId === y.filter.filterViewId).range = y.filter.range; }
+        });
+        return send({});
+      }
+      if (!m[2]) return send({ properties: { title: k.title }, sheets: k.tabs.map((t, i) => ({ properties: { sheetId: i + 100, title: t.title, hidden: t.hidden, sheetType: 'GRID', gridProperties: { rowCount: t.rowCount || 1000, columnCount: t.columnCount || 26 } }, basicFilter: t.basicFilter, filterViews: t.filterViews })) });
+      const row = /^(.*)!(\d+):\d+$/.exec(decodeURIComponent(m[2])), name = (row ? row[1] : decodeURIComponent(m[2])).replace(/^'|'$/g, '').replace(/''/g, "'"), t = k.tabs.find(x => x.title === name);
+      if (t && row) return send({ values: [(t.rows[row[2] - 1] || []).map((v, i) => ((t.formulas || []).includes(i) ? '=X' + i : v))] });
+      return t ? send({ values: t.rows.map(r1 => r1.map(v => (typeof v === 'number' ? String(v) : v))) }) : send({ error: { message: 'no tab' } }, 400);
     });
   });
   return new Promise(res => srv.listen(0, '127.0.0.1', () => {
