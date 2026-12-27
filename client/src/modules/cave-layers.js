@@ -136,19 +136,63 @@ export function hardLegendRows() {
 // returns the Entity options ({name, description, position, properties});
 // byPos: the result depends on where it was clicked (a chain of shots).
 export function lazyPick(make, byPos = false) {
-  return { _caveLazy: true, _make: make, _byPos: !!byPos, _entity: null, _at: null };
+  return { _caveLazy: true, _make: make, _byPos: !!byPos, _entity: null };
 }
 export function materialize(id, screenPos) {
   const Cs = C();
   if (!id || !id._caveLazy) return id;
-  // Lines pick by click position (which shot of the chain), so rebuild when
-  // the click moved; dots are the same wherever they are clicked.
-  const key = screenPos ? Math.round(screenPos.x) + ',' + Math.round(screenPos.y) : '';
-  if (!id._entity || (id._byPos && id._at !== key)) {
-    id._entity = new Cs.Entity(id._make(screenPos));
-    id._at = key;
-  }
+  // Lines pick by click position (which shot of the chain) and by where the
+  // camera is, so they are made at every click; dots are always the same.
+  if (!id._entity || id._byPos) id._entity = new Cs.Entity(id._make(screenPos));
   return id._entity;
+}
+
+// What a click means to hit: what is exactly under it, else a cave line or
+// station within PICK_NEAR_PX of it (the lines are 1.5 px wide). One more
+// small pick, only for a click that hit nothing.
+export const PICK_NEAR_PX = 8;
+export function pickCave(scene, pos) {
+  const hit = scene.pick(pos);
+  if (hit) return hit;
+  const near = scene.pick(pos, 2 * PICK_NEAR_PX + 1, 2 * PICK_NEAR_PX + 1);
+  return near && near.id && near.id._caveLazy ? near : hit;
+}
+
+// Where on a chain of shots a click is. ends: per station { x, y, depth } on
+// the screen (depth: metres in front of the camera), or null; cut(k, minDepth)
+// gives shot k's point at that depth, for a shot whose other end is behind the
+// camera. Returns { k, t, px: [to A, to B], len }: the shot, how far along it
+// (0..1, in the cave, not on the screen), the click's distance to each end and
+// the shot's length in pixels (Infinity for an end that is out of view).
+export const CUT_DEPTH_M = 0.2;
+export function shotAt(ends, pos, cut) {
+  let best = null, bd = Infinity;
+  for (let j = 0; j + 1 < ends.length; j++) {
+    const A = ends[j], B = ends[j + 1];
+    if (!A && !B) continue;
+    const c = A && B ? null : cut && cut(j, CUT_DEPTH_M);
+    const a = A || c, b = B || c;
+    if (!a || !b) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+    const u = L2 ? Math.max(0, Math.min(1, ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / L2)) : 0;
+    const d = Math.hypot(a.x + u * dx - pos.x, a.y + u * dy - pos.y);
+    if (d >= bd) continue;
+    bd = d;
+    let t = u * a.depth / ((1 - u) * b.depth + u * a.depth);             // along the drawn part, seen in perspective
+    if (c) t = A ? t * c.t : c.t + (1 - c.t) * t;                         // … of the whole shot
+    const to = e => (e ? Math.hypot(e.x - pos.x, e.y - pos.y) : Infinity);
+    best = { k: j, t, px: [to(A), to(B)], len: A && B ? Math.sqrt(L2) : Infinity };
+  }
+  return best;
+}
+
+// Is a click at a shot's end (0 or 1), or -1: neither? Within STATION_PX of
+// it, and never past the third of the shot nearest it, so the middle stays the shot.
+export const STATION_PX = 40;
+export function endAt(hit) {
+  if (!hit) return -1;
+  const e = hit.px[0] <= hit.px[1] ? 0 : 1;
+  return hit.px[e] <= Math.max(PICK_NEAR_PX, Math.min(STATION_PX, hit.len / 3)) ? e : -1;
 }
 
 // Route the viewer's own click (and double-click) through materialize, so the
@@ -157,16 +201,18 @@ export function materialize(id, screenPos) {
 export function installLazyPick(viewer) {
   const Cs = C(), h = viewer.screenSpaceEventHandler;
   window._caveMaterialize = materialize;           // selection.js: the right-click Select section
+  window._caveOutline = (old, lines, opts) => { removePrimitive(viewer.scene, old); return lines && lines.length ? addOutlinePrimitive(viewer.scene, lines, opts) : null; };
+  window._cavePick = pos => pickCave(viewer.scene, pos);
   for (const type of [Cs.ScreenSpaceEventType.LEFT_CLICK, Cs.ScreenSpaceEventType.LEFT_DOUBLE_CLICK]) {
     const orig = h.getInputAction(type);
     if (!orig) continue;
     h.setInputAction(e => {
-      const picked = viewer.scene.pick(e.position);
+      const picked = pickCave(viewer.scene, e.position);
       const id = picked && picked.id;
       if (id && id._caveLazy) {
         const ent = materialize(id, e.position);
-        // selection.js decides what a click on a cave selects (cave, survey,
-        // segment, station: one level deeper inside the selection).
+        // selection.js decides what a click on a cave selects (the station it is
+        // close to; else cave, survey, segment, station: one level deeper inside the selection).
         if (type === Cs.ScreenSpaceEventType.LEFT_CLICK && window._sel && window._sel.click(ent, e.position)) return;
         if (type === Cs.ScreenSpaceEventType.LEFT_CLICK) viewer.selectedEntity = ent;
         else viewer.trackedEntity = undefined;
@@ -201,6 +247,18 @@ export function addLinePrimitive(scene, chains, { show = true } = {}) {
     releaseGeometryInstances: true,
     show,
   }));
+}
+
+// The white outline over what is selected (lines: Cartesian3[] each). It lies
+// exactly on the cave's own lines, so it must not take clicks: as entities it
+// did, and the click after the first one hit the outline and cleared the selection.
+export function addOutlinePrimitive(scene, lines, { width = 4, alpha = 0.75, behind = 0.3 } = {}) {
+  const Cs = C();
+  const look = a => new Cs.PolylineMaterialAppearance({ material: Cs.Material.fromType('Color', { color: Cs.Color.WHITE.withAlpha(a) }), translucent: true });
+  const instances = lines.filter(l => l.length >= 2).map(positions => new Cs.GeometryInstance({
+    geometry: new Cs.PolylineGeometry({ positions, width, arcType: Cs.ArcType.NONE, vertexFormat: Cs.PolylineMaterialAppearance.VERTEX_FORMAT }) }));
+  if (!instances.length) return null;
+  return scene.primitives.add(new Cs.Primitive({ geometryInstances: instances, appearance: look(alpha), depthFailAppearance: look(behind), allowPicking: false }));
 }
 
 // dots: [{ position, color, id, label }] → { points, labels? } (both added).

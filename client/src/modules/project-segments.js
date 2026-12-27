@@ -52,7 +52,7 @@
   const shade = (rgb, k) => rgb.map(x => x * k);
 
   const seg = { sel: null, info: new Map(), tab: 'summary', view: null, list: false, listText: '', listCave: '', open: {}, shown: {},
-                versionSrc: null, selSrc: null, labels: null };
+                versionSrc: null, selLine: null, labels: null };
   window._pjSegState = seg;                       // tests
 
   // ── Settings (per project, this browser) ──────────────────────────────────
@@ -166,18 +166,17 @@
   function drawSelection() {
     const V = window.cesiumViewer;
     if (!V || !window.Cesium) return [];
-    if (!seg.selSrc) { seg.selSrc = new Cesium.CustomDataSource('pj-seg-sel'); V.dataSources.add(seg.selSrc); }
-    seg.selSrc.entities.removeAll();
+    const outline = lines => { if (window._caveOutline) seg.selLine = window._caveOutline(seg.selLine, lines, { width: 5, alpha: 0.9, behind: 0.35 }); };   // never in the way of a click (cave-layers.js)
     const g = seg.sel && pj.P.segments[seg.sel.sid];
-    if (!g || !on()) return [];
-    const W = where(g.cave), pts = [];
-    const white = Cesium.Color.WHITE;
+    if (!g || !on()) { outline([]); return []; }
+    const W = where(g.cave), pts = [], lines = [];
     g.shots.forEach(([a, b]) => {
       const pa = W.get(a) && W.get(a).pos, pb = W.get(b) && W.get(b).pos;
       if (!pa || !pb) return;
       pts.push(pa, pb);
-      seg.selSrc.entities.add({ polyline: { positions: [pa, pb], width: 5, material: white.withAlpha(0.9), depthFailMaterial: white.withAlpha(0.35) } });
+      lines.push([pa, pb]);
     });
+    outline(lines);
     V.scene.requestRender && V.scene.requestRender();
     return pts;
   }

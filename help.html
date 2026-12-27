@@ -377,13 +377,14 @@ npm install</pre>
 
 <!-- ═════════════════════════════════════════════════════════════════════ -->
 <h2 id="select">Selecting in 3D</h2>
-<p>Each click on the same cave goes one level deeper; the details panel shows where you are.</p>
+<p><b>Close to a station</b> (within about 100 ft), click at it, on its dot, its name or that end of a shot, and it is selected at once. Elsewhere (the middle of a shot, or from farther away) each click on the same cave goes one level deeper. The details panel shows where you are.</p>
 <div class="crumbs" aria-label="Selection levels"><span class="c">🕳 Ridge Cave</span><span class="sep">›</span><span class="c">Survey A</span><span class="sep">›</span><span class="c">Segment 3</span><span class="sep">›</span><span class="c on">Station A12</span></div>
 <ul>
   <li>A click inside the selection goes one level deeper. Segments are skipped where there are none or they are turned off.</li>
   <li>A click elsewhere selects the same level there: with a survey selected, the next click selects another survey.</li>
-  <li>Clicking the selected station again goes back to the cave. Empty space or <kbd>Esc</kbd> clears it.</li>
-  <li>Right-click a cave, then <b>More…</b>, for a <b>Select</b> menu with every level, to jump straight to one (the station is on the ring itself).</li>
+  <li>You don't have to hit a line exactly: a few pixels beside it is enough. Station dots and names don't change what a click selects; they are only something bigger to aim at.</li>
+  <li>Clicking the selected station again goes back to the cave; close to it, it stays selected and the middle of a shot goes back to the cave. Empty space or <kbd>Esc</kbd> clears it.</li>
+  <li>Right-click a cave, then <b>More…</b>, for a <b>Select</b> menu with every level, to jump straight to one (the nearer station is on the ring itself). To go to a station by name, press <kbd>G</kbd> and type it.</li>
   <li>Double-click a cave's name in <svg class="ico" width="14" height="14"><use href="#i-cave"/></svg> Caves to fly there.</li>
 </ul>
 <h3>Points, lines and areas: info first, editing second</h3>
@@ -924,7 +925,7 @@ npm install</pre>
 <p>Press <kbd>G</kbd> on the map (not while typing in a box). A search box opens at the top with three columns side by side, and every result says what it is:</p>
 <ul>
   <li><b>Functions</b>: every panel, section and button of the strip's panels, and the keyboard keys, each with where it lives (for example <i>LiDAR › Incidence Angle</i>). Picking one opens its panel, unfolds its section and points at it with an orange outline; it does not press anything for you. A key is only named (<i>press Z</i>): keys work at the camera, so they stay on the keyboard. With nothing typed, this column lists the panels.</li>
-  <li><b>Project</b>: the open project's caves, the stations of loaded caves, leads, surface points, lines and areas, and documents. Picking one flies there and opens its card, or opens the document. With nothing typed, it lists the caves.</li>
+  <li><b>Project</b>: the open project's caves, the stations of loaded caves (all of them), leads, surface points, lines and areas, and documents. Picking one flies there, marks a station with the green corners and opens its card, or opens the document. With nothing typed, it lists the caves.</li>
   <li><b>Map</b>: typed coordinates, as decimal degrees (<code>45.5, -100.25</code> or <code>45.5N 100.25W</code>) or UTM (<code>14T 500000 5000000</code>; a band letter from C to M means the southern half), read on this computer. Nothing you type in G is sent anywhere while you type, so a cave name typed to find it never leaves the computer. To look up a place name, pick the row <b>Search places online for “…”</b> (go to the Map column with <kbd>Tab</kbd>, press <kbd>↓</kbd> to choose it, then <kbd>Enter</kbd>; or click it; it is never chosen for you): only then are those words sent to Cesium ion's place search, the same as the box at the top right. Picking a place or coordinates drops a red search pin there and flies in, as that box does.</li>
 </ul>
 <p><kbd>↑</kbd> <kbd>↓</kbd> move in a column, <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> change column, <kbd>Enter</kbd> goes, <kbd>Esc</kbd> or a click outside closes it.</p>

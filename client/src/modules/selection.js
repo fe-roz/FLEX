@@ -1,12 +1,16 @@
 // selection.js — what a click on a cave selects (project doc 14, item 8).
 //
+//   - Close to a station (the camera within about 100 ft of it, the click at it:
+//     on its dot or name, or at that end of a shot), a click selects that station.
+//     A click in the middle of a shot, or from farther away, goes by levels:
 //   - The first click on a cave selects the cave.
 //   - A click inside the current selection goes one level deeper:
 //     cave → survey → segment → station (segments skipped when the project
 //     has none, they are switched off, or the shot is in none).
 //   - A click outside it selects the same level there (a shot in no segment
 //     falls back to its survey).
-//   - Clicking the selected station again goes back to the cave.
+//   - Clicking the selected station again goes back to the cave (from close by it
+//     stays selected; there the middle of a shot goes back to the cave).
 //   - Empty space or Esc clears it (inspector.js, project.js).
 // The details panel shows the path (Cave › Survey › Segment › Station), each
 // part clickable. The cave or survey is outlined on the map; a segment is
@@ -29,7 +33,13 @@
     if (!imp) return null;
     const station = prop(ent, 'stationName') || null;
     const from = prop(ent, 'fromStation'), to = prop(ent, 'toStation');
-    return { imp, code: prop(ent, 'surveyCode') || '', station, ends: from && to ? [from, to] : null, near: station || prop(ent, 'nearStation') || null, ent };
+    return { imp, code: prop(ent, 'surveyCode') || '', station, ends: from && to ? [from, to] : null, near: station || prop(ent, 'nearStation') || null, at: atOf(ent, station), ent };
+  }
+  /** The station a click is at, from close by (cave-display.js), or null. */
+  function atOf(ent, station) {
+    if (!station) return prop(ent, 'atStation') || null;
+    const pos = ent.position && ent.position.getValue(Cesium.JulianDate.now());
+    return pos && window._caveInReach && window._caveInReach(pos) ? station : null;
   }
   const cidOf = h => (pjOf().pid && A ? A.caveFor(h.imp, h.code) : null);
   const caveKey = h => cidOf(h) || 'file:' + h.imp.name;
@@ -69,25 +79,23 @@
   function outline(sel) {
     const v = V();
     if (!v) return;
-    if (!hl) { hl = new Cesium.CustomDataSource('sel-outline'); v.dataSources.add(hl); }
-    hl.entities.removeAll();
-    if (!sel || (sel.level !== 'cave' && sel.level !== 'survey')) { v.scene.requestRender && v.scene.requestRender(); return; }
-    const parts = sel.cid && A ? A.partsOf(sel.cid).map(p => ({ imp: p.imp, codes: p.codes })) : [{ imp: sel.hit.imp, codes: null }];
-    const white = Cesium.Color.WHITE;
-    let n = 0;
-    parts.forEach(({ imp, codes }) => {
-      const f = imp._convertFn;
-      if (typeof f !== 'function') return;
-      (imp.parsed.segments || []).forEach(sg => {
-        const code = sg.survey || '';
-        if (codes && !codes.has(code)) return;
-        if (sel.level === 'survey' && code !== sel.hit.code) return;
-        const pos = sg.points.filter(q => Number.isFinite(q.n)).map(q => f(q.n, q.e, q.v)).filter(Boolean);
-        if (pos.length < 2 || n > 4000) return;
-        n++;
-        hl.entities.add({ polyline: { positions: pos, width: 4, material: white.withAlpha(0.75), depthFailMaterial: white.withAlpha(0.3) } });
+    const lines = [];
+    if (sel && (sel.level === 'cave' || sel.level === 'survey')) {
+      const parts = sel.cid && A ? A.partsOf(sel.cid).map(p => ({ imp: p.imp, codes: p.codes })) : [{ imp: sel.hit.imp, codes: null }];
+      parts.forEach(({ imp, codes }) => {
+        const f = imp._convertFn;
+        if (typeof f !== 'function') return;
+        (imp.parsed.segments || []).forEach(sg => {
+          const code = sg.survey || '';
+          if (codes && !codes.has(code)) return;
+          if (sel.level === 'survey' && code !== sel.hit.code) return;
+          const pos = sg.points.filter(q => Number.isFinite(q.n)).map(q => f(q.n, q.e, q.v)).filter(Boolean);
+          if (pos.length < 2 || lines.length >= 4000) return;
+          lines.push(pos);
+        });
       });
-    });
+    }
+    if (window._caveOutline) hl = window._caveOutline(hl, lines);
     v.scene.requestRender && v.scene.requestRender();
   }
   function show(sel) {
@@ -95,8 +103,9 @@
     const h = sel.hit, seg = window._pjSeg, v = V();
     if (sel.level !== 'segment' && seg && seg.dockOpen && seg.dockOpen()) { seg.closeDock(); }
     // The map's own selection (green corners, Cesium's info) for the clicked
-    // shot or station; its description shows only for a station.
-    if (v && h.ent && v.selectedEntity !== h.ent) v.selectedEntity = h.ent;
+    // shot, or the station at its own place; its description shows only for a station.
+    const ent = (sel.level === 'station' && prop(h.ent, 'stationName') !== sel.station && window._caveStation && window._caveStation(h.imp, sel.station, h.code)) || h.ent;
+    if (v && ent && v.selectedEntity !== ent) v.selectedEntity = ent;
     if (A) {
       if (sel.level === 'cave') A.openCard({ imp: h.imp, code: h.code, cid: sel.cid, level: 'cave' });
       else if (sel.level === 'survey') A.openCard({ imp: h.imp, code: h.code, cid: sel.cid, survey: true, ends: [], level: 'survey' });
@@ -113,7 +122,8 @@
     const h = hitOf(ent);
     if (!h) return false;
     let sel;
-    if (!S) sel = at('cave', h);
+    if (h.at) sel = Object.assign(at('station', h), { station: h.at, direct: true });
+    else if (!S || S.direct) sel = at('cave', h);                          // after a station picked directly, a shot starts at the cave again
     else if (inside(h)) {
       let next = S.level === 'station' ? 'cave' : deeper[S.level];
       if (next === 'segment' && !segsOf(h).length) next = 'station';     // no segment there: skipped
@@ -143,6 +153,13 @@
     if (S.level === 'station') out.push({ level: 'station', label: S.station });
     return out;
   }
+  /** Select a station by name (G, a list): true when its file is loaded. */
+  function toStation(imp, code, name) {
+    const ent = imp && window._caveStation && window._caveStation(imp, name, code || ''), h = ent && hitOf(ent);
+    if (!h) return false;
+    show(Object.assign(at('station', h), { direct: true }));
+    return true;
+  }
   function toLevel(level, sid) { if (!S) return; show(at(level, S.hit, sid || S.sid)); }
   /** A segment chip on a card (project-segments.js). */
   function toSegment(cid, sid) {
@@ -154,7 +171,7 @@
   window._selMenu = canvasPos => {
     const v = V();
     if (!v || !window._caveMaterialize) return [];
-    const picked = v.scene.pick(canvasPos), id = picked && picked.id;
+    const picked = window._cavePick ? window._cavePick(canvasPos) : v.scene.pick(canvasPos), id = picked && picked.id;
     if (!id || !id._caveLazy) return [];
     const ent = window._caveMaterialize(id, canvasPos), h = hitOf(ent);
     if (!h) return [];
@@ -163,7 +180,7 @@
     items.push({ label: 'Cave ' + name, run: () => show(at('cave', h)) });
     items.push({ label: 'Survey ' + (h.code || '(none)'), run: () => show(at('survey', h)) });
     segsOf(h).forEach(sid => items.push({ label: 'Segment ' + (window._pjSeg ? window._pjSeg.segName(sid) : sid), run: () => show(Object.assign(at('segment', h, sid), { sid })) }));
-    const st = h.station ? [h.station] : (h.ends || []);
+    const st = h.station ? [h.station] : (h.ends || []).slice().sort((a, b) => (b === h.near) - (a === h.near));   // the nearer end first: the ring has room for one
     st.forEach(n => items.push({ label: 'Station ' + n, run: () => show(Object.assign(at('station', Object.assign({}, h, { near: n })), { station: n })) }));
     // Add a lead at a station (flex-leads.js: the project's, or My data's without a project / for a cave outside it).
     if (window._flexLeads) st.forEach(n => items.push({ lead: true, label: 'Add lead at ' + n + '…', run: () => window._flexLeads.add(h.imp, h.code, n) }));
@@ -174,5 +191,5 @@
     return items;
   };
 
-  window._sel = { click, clear, crumbs, toLevel, toSegment, active: () => !!S, level: () => (S ? S.level : null), state: () => S };
+  window._sel = { click, clear, crumbs, toLevel, toSegment, toStation, active: () => !!S, level: () => (S ? S.level : null), state: () => S };
 })();
