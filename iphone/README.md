@@ -6,29 +6,84 @@ Home Screen, so it needs no App Store, Xcode or developer account.
 
 Needs iOS 16.4 or newer.
 
-## Put it online
+An iPhone only allows offline storage and GPS on `https` pages it trusts, so the
+app has to come from a web address once. Your own Mac can be that address: only
+devices on your wifi can reach it, and nothing is put on the internet. After
+that the app runs from the phone, with the Mac off.
 
-An iPhone only allows offline storage and GPS on `https` pages, so the app has
-to be hosted once. It is a folder of static files; any https host works.
+## Set up the Mac
+
+You need [Node](https://nodejs.org) 18 or newer and a copy of this repo. In
+Terminal, from the repo's folder:
 
 ```
-node tools/build_iphone_app.js      # writes iphone/dist/
+node tools/host_iphone_app.js
 ```
 
-Upload `iphone/dist/`. The host only ever holds the app. Imported maps, notes
-and tracks stay on the phone.
+If macOS asks whether `node` may accept incoming connections, click **Allow**.
+It prints the app's address and where its certificate is. Leave it running
+until the phones are set up, then stop it with Ctrl+C.
+
+## Set up each iPhone
+
+The phone must be on the same wifi as the Mac. Guest networks often keep
+devices apart, so use a normal one.
+
+**Trust the Mac (once)**
+
+1. In Finder, press Cmd+Shift+G, enter `~/.flex-iphone`, and AirDrop
+   **`FLEX-iPhone.crt`** to the phone. Never send `mac.key`; it is private.
+2. On the phone, open **Settings > Profile Downloaded** and tap **Install**. If
+   it is not there, look in **General > VPN & Device Management**.
+3. In **Settings > General > About > Certificate Trust Settings**, switch on
+   **FLEX iPhone app on ...**.
+
+Only install a certificate from someone you know. This one works for one Mac's
+address and nothing else: the key that could sign others is deleted when it is
+made.
+
+**Install the app**
+
+4. In Safari, open the address the Mac printed, like
+   `https://your-mac.local:8443/`.
+5. Tap Share, then **Add to Home Screen**.
+6. Open **FLEX Field** from its icon while still on the wifi, and wait for
+   "Ready".
 
 ## Use it
 
-1. Open the address in Safari, tap Share, then **Add to Home Screen**.
-2. Open **FLEX Field** from its icon once while online, and wait for "Ready".
-3. In FLEX, export an area (Export → portable viewer) and send the zip to the
+1. In FLEX, export an area (Export → portable viewer) and AirDrop the zip to the
    phone. Save it to Files.
-4. Tap **Import map (zip)**.
-5. Turn on airplane mode and open the map once before relying on it underground.
+2. In FLEX Field, tap **Import map (zip)**.
+3. Turn on airplane mode, close the app, and open the map again before relying
+   on it underground.
 
 Import from the Home Screen icon, not from Safari: iOS stores them separately.
 Deleting the icon deletes its maps and notes, so share your field data first.
+
+## Update it
+
+Pull the repo, run `node tools/host_iphone_app.js` again, and open the app on the
+same wifi. Close and reopen it to see the new version. Maps and notes are kept.
+
+## If something goes wrong
+
+- **Safari cannot find the Mac:** check that both are on the same wifi, the Mac
+  is awake, the command is still running, and any VPN is off.
+- **"This Connection Is Not Private":** step 3 was missed, or the certificate was
+  replaced after the phone installed it.
+- **"This Mac is now called ...":** the phone's maps belong to the old name.
+  Change the Mac's name back, or run the command with `--new-certificate` and set
+  up the phones from the start.
+- **The certificate ran out** (after about two years): run the command with
+  `--new-certificate` and repeat steps 1 to 3. Installed apps and maps keep
+  working either way; only updates need it.
+
+## Host it somewhere else
+
+`node tools/build_iphone_app.js` writes the app to `iphone/dist/`, a folder of
+static files that works on any https host. The host only ever holds the app;
+maps, notes and tracks stay on the phone.
 
 ## How it works
 

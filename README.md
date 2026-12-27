@@ -107,6 +107,13 @@ serves the files over `https://appassets.androidplatform.net/` through
 work with no network at all. It declares no `INTERNET` permission.
 `android/README.md` has the details.
 
+## iPhone app (FLEX Field)
+
+The same viewer as a web app, in `iphone/`, for iOS 16.4 or newer. It is
+installed from your own Mac over wifi, with no App Store or developer account,
+and then opens export zips offline. [iphone/README.md](iphone/README.md) has the
+steps.
+
 ---
 
 ## Status and credits
