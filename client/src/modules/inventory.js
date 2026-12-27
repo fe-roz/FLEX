@@ -20,6 +20,8 @@
 //   - the export: window._inventory.exportAt / exportSurface → caves.json `inventories` (export-ui.js);
 //   - moves: a cave that moves to another project takes the chests at its stations (flexlib caveBundle, done by the server);
 //     a surface point that moves between the project and My data takes its chests (carryPoints, called by project-workspace.js);
+//   - a project with an Inventory spreadsheet (project-gear.js): the ones it has are listed like the project's own, with its counts
+//     (inv.gear); an entry is kept in the project's log and then put in the spreadsheet (gearStore);
 //   - one id, one chest: when the project and My data both have a record of an inventory id (the phone adopts a chest of
 //     My data into the project's log before its first change), the project's record is the one listed, drawn and exported.
 //
@@ -52,6 +54,9 @@
     return mineS;
   }
   const projectStore = { mine: false, label: 'the project', get P() { return pj.P; }, record: (op, data) => A.record(op, data) };
+  // One of the project's Inventory spreadsheet: the entry goes in the log, its counts in the spreadsheet.
+  const gearStore = { mine: false, label: 'the spreadsheet', get P() { return pj.P; }, record(op, data) { const I = sheetList().find(x => x.id === data.inv); return I ? window._pjGear.recordFor(I, op, data) : A.record(op, data); } };
+  const sheetList = () => (window._pjGear && pj.pid ? window._pjGear.list() : []);
   const mineStore = {
     mine: true, label: 'My data',
     get P() { return mineS || FL.replayProject([], 'mine'); },
@@ -71,14 +76,17 @@
    */
   function all() {
     const out = [], seen = new Set();
-    if (pj.pid && pj.P) FL.liveInventories(pj.P).forEach(inv => { seen.add(inv.id); out.push({ inv, store: projectStore }); });
+    sheetList().forEach(inv => { seen.add(inv.id); out.push({ inv, store: gearStore }); });
+    if (pj.pid && pj.P) FL.liveInventories(pj.P).filter(inv => !seen.has(inv.id) && !FL.inGear(pj.P, inv)).forEach(inv => { seen.add(inv.id); out.push({ inv, store: projectStore }); });
     FL.liveInventories(mineS || {}).forEach(inv => { if (!seen.has(inv.id)) out.push({ inv, store: mineStore }); });
     return out;
   }
   /** { inv, store } for an inventory id (null when it is gone). */
   function lookup(id) {
+    const g = sheetList().find(x => x.id === id);
+    if (g) return { inv: g, store: gearStore };
     const P = pj.pid && pj.P && pj.P.inventories && pj.P.inventories[id];
-    if (P && !P.deleted && P.target) return { inv: P, store: projectStore };
+    if (P && !FL.inGear(pj.P, P) && !P.deleted && P.target) return { inv: P, store: projectStore };
     const M = mineS && mineS.inventories && mineS.inventories[id];
     if (M && !M.deleted && M.target) return { inv: M, store: mineStore };
     return null;
@@ -205,7 +213,7 @@
   function open(x, opts) {
     const v = V(), id = x.inv ? x.inv.id : x, e = src && src.entities.getById('inv-' + id);
     const hit = lookup(id);
-    if (hit && FL.parseTarget(hit.inv.target).kind === 'place') {          // off the map: no marker, its card straight away
+    if (hit && !/^(station|feature)$/.test(FL.parseTarget(hit.inv.target).kind)) {          // off the map: no marker, its card straight away
       const s = subject(id);
       if (s && window._info && window._info.show) { window._info.show(s); return true; }
       editInventory(hit); return true;
@@ -272,6 +280,13 @@
   async function createAt(target, store, label) {
     if (!(await A.ensureAuthor())) return null;
     await mineLoad();
+    // The spreadsheet may have it already: then it only needs its place.
+    const loose = store.mine ? [] : sheetList().filter(I => !I.noCounts && !/^(station|feature)$/.test(FL.parseTarget(I.target).kind));
+    if (loose.length && A.choose) {
+      const v = await A.choose('Inventory at ' + label, 'One the spreadsheet has already, or a new one?', [{ label: 'A new inventory…', sub: 'It gets a tab in the spreadsheet.', value: '+' }].concat(loose.map(I => ({ label: I.name, sub: FL.invLine(I, 3) || 'nothing in it', value: I.id }))));
+      if (!v) return null;
+      if (v !== '+') { if (await window._pjGear.place(loose.find(I => I.id === v), target)) setTimeout(() => open({ inv: { id: v } }), 150); return v; }
+    }
     const r = await inventoryDialog('New inventory at ' + label, null, false);
     if (!r) return null;
     const body = FL.invSetBody(null, { target, name: r.name || 'Inventory at ' + short(label.split(' · ')[0], 30), desc: r.desc, mode: r.mode, list: r.list });
@@ -280,6 +295,7 @@
     const e = await store.record(op, data);
     if (!e) return null;
     redraw();
+    if (!store.mine && window._pjGear) window._pjGear.sendOn(true).catch(err => toast(err.message));       // its tab in the spreadsheet, if the project has one
     setTimeout(() => open({ inv: { id: data.inv } }), 150);          // the new chest selected: its card is there to fill
     return data.inv;
   }
@@ -312,6 +328,14 @@
   async function editInventory(hit) {
     if (!(await A.ensureAuthor())) return;
     const { inv, store } = hit;
+    if (inv.gear) {                                                    // its name and what is in it are the spreadsheet's; only its place is FLEX's
+      const v = await A.dialog({ title: 'Inventory · ' + (inv.name || ''), text: `It is a tab of the spreadsheet: change its name and its lines there. On the map it is at ${labelOf(inv.target)}` + (inv.byHand ? ', chosen by hand.' : ', from what its lines say under Where. To put it somewhere else, right-click a station and choose Add inventory here…'),
+        buttons: [{ label: 'Close', value: null }].concat(inv.byHand && !pj.readonly ? [{ label: 'Go by its lines again', value: 'auto' }] : [], [{ label: 'Open the spreadsheet', value: 'open', primary: true }]) });
+      const b = v && (v.button || v);
+      if (b === 'open') window._pjGear.openTab(inv.gear.gid);
+      if (b === 'auto') await window._pjGear.place(inv, null);
+      return;
+    }
     const r = await inventoryDialog('Inventory · ' + labelOf(inv.target), inv, true);
     if (!r) return;
     if (r.remove) { await store.record('inv.del', { inv: inv.id, base: inv.heads.slice() }); toast('Inventory removed'); return; }
@@ -536,13 +560,13 @@
     inv.contents.forEach(c => {
       const tr = el('tr', c.stale ? 'inv-stale' : '');
       tr.dataset.item = c.name;
-      const nm = td(c.name); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
+      const nm = td(c.name); if (c.info) nm.appendChild(el('div', 'inv-text', c.info)); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
       const ck = td(c.checked || 'never', c.checked ? '' : 'inv-never');
       if (c.stale) { ck.title = 'Possibly out of date: ' + (c.checked ? 'counted ' + c.checked : 'never counted, first seen ' + c.first); window.iconLabel(ck, ['warn', c.checked || 'never']); }
       tr.append(nm, td(String(c.qty), 'inv-q'), td(c.changed || '–'), ck);
       tb.appendChild(tr);
     });
-    if (!inv.contents.length) { const tr = el('tr'), c = td(inv.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'inv-none'); c.colSpan = 4; tr.appendChild(c); tb.appendChild(tr); }
+    if (!inv.contents.length) { const tr = el('tr'), c = td(inv.noCounts ? inv.why : inv.gear ? 'Nothing in it now.' : inv.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'inv-none'); c.colSpan = 4; tr.appendChild(c); tb.appendChild(tr); }
     t.appendChild(tb);
     return t;
   }
@@ -574,7 +598,9 @@
     box.dataset.inv = inv.id;
     if (inv.conflicts) Object.keys(inv.conflicts).forEach(k => box.appendChild(el('div', 'pj-conflict', ['warn', `${k}: edited on two devices — ` + inv.conflicts[k].map(c => `“${short(c.v, 30)}” (${c.who})`).join(' / ')])));
     const top = el('div', 'inv-top');
-    if (window.uiSwitch) {
+    if (inv.gear) {
+      top.append(el('div', 'inv-foot', inv.waiting ? `From the spreadsheet, with ${inv.waiting} change${inv.waiting === 1 ? '' : 's'} not sent yet` : 'From the spreadsheet'), btn('Open', () => window._pjGear.openTab(inv.gear.gid), 'link'));
+    } else if (window.uiSwitch) {
       const sw = window.uiSwitch(inv.mode === 'list', on => setMode(hit, on ? 'list' : 'log'), 'Keep as a simple list', { small: true, title: 'A plain list of what is there, instead of a dated log' });
       sw.classList.add('inv-modesw'); top.appendChild(sw);
     }
@@ -593,7 +619,7 @@
     } else {
       box.appendChild(contentsTable(inv));
       if (inv.gone.length) box.appendChild(el('div', 'inv-foot', 'Gone: ' + inv.gone.map(g => g.name).join(', ')));
-      const foot = !inv.contents.length ? '' : inv.checked ? 'Last checked ' + inv.checked + (inv.stale ? '.' : '') : 'Never checked.';
+      const foot = inv.noCounts || !inv.contents.length ? '' : inv.checked ? 'Last checked ' + inv.checked + (inv.stale ? '.' : '') : 'Never checked.';
       if (foot || inv.stale) box.appendChild(el('div', 'inv-foot' + (inv.stale ? ' inv-old' : ''), inv.stale ? ['warn', foot + ' Possibly out of date (limit ' + Math.round(inv.staleDays / 30.4) + ' months).'] : foot));
       const acts = el('div', 'inv-acts');
       acts.appendChild(btn(['plus', 'Add entry'], () => addEntry(hit), 'small primary inv-add'));
@@ -623,7 +649,7 @@
     let pos = null;
     try { const p = ent && ent.position && ent.position.getValue(Cesium.JulianDate.now()); if (p) pos = cartoOf(p); } catch (_) {}
     const at = labelOf(inv.target);
-    const facts = [['At', at], ['Kept in', store.mine ? 'My data' : 'Project “' + (pj.P.name || pj.pid) + '”'], ['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log'],
+    const facts = [['At', at], ['Kept in', inv.gear ? 'The Inventory spreadsheet' : store.mine ? 'My data' : 'Project “' + (pj.P.name || pj.pid) + '”'], ['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log'],
       ['Last checked', inv.mode === 'list' ? '–' : inv.checked || 'never'], ['Entries', String(inv.log.length)]];
     if (inv.stale) facts.push(['Note', 'Possibly out of date']);
     if (pos) facts.push(['Position', `${pos[1].toFixed(6)}, ${pos[0].toFixed(6)}`], ['Height', window._units ? window._units.height(pos[2]) : pos[2].toFixed(1) + ' m']);
@@ -640,8 +666,8 @@
     r.dataset.inv = inv.id;
     r.appendChild(el('div', 'pj-item-t', ['chest', inv.name || 'Inventory']));
     r.appendChild(el('div', 'pj-sub', [labelOf(inv.target), FL.invLine(inv, 3)].filter(Boolean).join(' · ')));
-    const st = inv.mode === 'list' ? 'a simple list' : inv.checked ? 'checked ' + inv.checked : inv.contents.length ? 'never checked' : 'nothing recorded';
-    r.appendChild(el('div', 'pj-sub', st + (inv.stale ? ' · possibly out of date' : '') + (store.mine && pj.pid ? ' · My data' : '')));
+    const st = inv.noCounts ? inv.why : inv.mode === 'list' ? 'a simple list' : inv.checked ? 'checked ' + inv.checked : inv.contents.length ? 'never checked' : 'nothing recorded';
+    r.appendChild(el('div', 'pj-sub', st + (inv.stale ? ' · possibly out of date' : '') + (store.mine && pj.pid ? ' · My data' : inv.gear ? ' · from the spreadsheet' : '')));
     r.addEventListener('click', () => open(x, { fly: true }));
     return r;
   };
@@ -666,6 +692,7 @@
   // ── ❓ Leads: the inventories, a section of the pane ───────────────────────
   function paneSection(root, section) {
     section(root, 'Inventories', true, b => {
+      if (window._pjGear) window._pjGear.row(b);
       const list = all();
       if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Right-click a station or a surface point on the map and choose Add inventory here…, or add a cache off the map (storage, a truck). The chest keeps a dated log of what was left, taken and checked there.'));
       else {
@@ -681,7 +708,7 @@
   }
 
   // ── The export (export-ui.js → caves.json `inventories`) ───────────────────
-  const payload = (inv, store) => Object.assign(FL.invPayload(FL.invMark(inv)), { kept: store.mine ? 'mine' : 'project' });
+  const payload = (inv, store) => Object.assign(inv.gear ? FL.invPayload(inv, window._pjGear.state.r.at) : FL.invPayload(FL.invMark(inv)), { kept: store.mine ? 'mine' : 'project' });
   /**
    * The inventories at the stations of one loaded cave file: the project's (cave of the open project) and My data's, once each.
    * stnByName: station name → station object (n/e/v, survey). → [{ s, station, data }]; the caller adds position and cave name.
@@ -691,7 +718,7 @@
     const caveOf = s => (pj.pid ? A.caveFor(imp, s.survey || '') : null);
     all().forEach(({ inv, store }) => {
       const t = FL.parseTarget(inv.target);
-      if (t.kind !== 'station') return;
+      if (t.kind !== 'station' || inv.noCounts) return;
       const s = stnByName.get(t.name);
       if (!s) return;
       if (store.mine ? t.cave !== mc : caveOf(s) !== t.cave) return;
@@ -704,7 +731,7 @@
     const out = [];
     all().forEach(({ inv, store }) => {
       const t = FL.parseTarget(inv.target);
-      if (t.kind !== 'feature') return;
+      if (t.kind !== 'feature' || inv.noCounts) return;
       const F = featureOf(t.feature), c = F && F.f.coords && F.f.coords[0];
       if (!c) return;
       const own = !!(F.f.hsrc && !(F.f.style && F.f.style.ct));

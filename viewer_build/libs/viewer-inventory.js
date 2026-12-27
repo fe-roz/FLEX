@@ -101,12 +101,15 @@
         v.slice(1).forEach(e => { if (!known.has(str(e.log))) { after.push(e); missing.push(str(e.log)); } });
       }
       all.push(...before, ...mine, ...after);
-      meta.set(id, { exp, placed, missing, adopt: !!exp && (!placed || missing.length > 0) });
+      meta.set(id, { exp, placed, missing, adopt: !!exp && (!placed || (missing.length > 0 && !exp.gear)) });
     });
     const recs = FL.replayInventories(all), list = [];
     meta.forEach((m, id) => {
-      const rec = recs[id];
+      let rec = recs[id];
       if (!rec || rec.deleted || !rec.target) return;
+      // Kept in a spreadsheet: its counts as a computer sent them along, with this phone's entries since. Without them only the log is known.
+      if (m.exp && m.exp.gear) { const at = o.targetOf ? o.targetOf(m.exp) : libTarget(m.exp, null); rec = FL.gearFromExport(rec, m.exp); if (at) rec.target = at; }
+      else if (rec.gear) rec = Object.assign({}, rec, { contents: [], gone: [], checked: '', stale: false, noCounts: true });          // (no map or sync file with its counts here)
       list.push(Object.assign({ id, rec }, m));
     });
     return list.sort((a, b) => str(a.rec.name).localeCompare(str(b.rec.name), undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1));
@@ -115,15 +118,17 @@
   /**
    * What to record before a change to an inventory that came in the export: [[op, data, extra], …] for ViewerInv's host
    * (ffRecordMany) — the inv.set (unless the library has it) and the exported entries the library lacks, in the export's order,
+   * (an inventory of the spreadsheet: only the inv.set, as the computer has its log; whole: the entries too, before one is changed),
    * each a millisecond after the one before so same-day entries keep their order. [] when the library has it all.
    */
-  function adoptionPlan(item, target, now) {
-    if (!item || !item.exp || !item.adopt || !target) return [];
+  function adoptionPlan(item, target, now, whole) {
+    const full = whole || !(item && item.exp && item.exp.gear);
+    if (!item || !item.exp || !(item.adopt || (whole && item.missing.length)) || !target) return [];
     const miss = new Set(item.missing), out = [];
     FL.invAdoptBodies(item.exp, target).forEach(b => {
       const { op, ...data } = b;
       if (op === 'inv.set') { if (item.placed) return; }
-      else { if (!miss.has(str(data.log))) return; data.source = 'export'; }
+      else { if (!full || !miss.has(str(data.log))) return; data.source = 'export'; }          // (a spreadsheet's inventory: the computer has its log)
       out.push([op, data, { t: new Date((now == null ? Date.now() : now) + out.length).toISOString() }]);
     });
     return out;
@@ -188,7 +193,19 @@
     stations: () => (typeof stationMap !== 'undefined' ? stationMap : null),
   };
   const NONE = [];
-  const exportedList = () => (typeof CAVES_DATA !== 'undefined' && CAVES_DATA && Array.isArray(CAVES_DATA.inventories) ? CAVES_DATA.inventories : NONE);
+  const mapList = () => (typeof CAVES_DATA !== 'undefined' && CAVES_DATA && Array.isArray(CAVES_DATA.inventories) ? CAVES_DATA.inventories : NONE);
+  let X0 = { map: null, sync: null, list: NONE };
+  /** The export's inventories, and the spreadsheet's as a sync file brought them since (viewer.html ffSheet): of the same one, what was read later. */
+  function exportedList() {
+    const map = mapList(), sync = typeof ffSheet !== 'undefined' && ffSheet && Array.isArray(ffSheet.gear) ? ffSheet.gear : null;
+    if (!sync) return map;
+    if (X0.map !== map || X0.sync !== sync) {
+      const was = new Map(map.map(x => [str(x && x.id), x])), out = new Map(was);
+      sync.forEach(x => { if (!x || !x.id || !x.gear) return; const m = was.get(str(x.id)); if (!m || !m.gear || str(x.gear.at) > str(m.gear.at)) out.set(str(x.id), Object.assign({}, m && m.target === x.target ? { station: m.station, cave: m.cave, xyz: m.xyz } : {}, x)); });
+      X0 = { map, sync, list: [...out.values()] };
+    }
+    return X0.list;
+  }
   const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {} };
   const V3 = a => (Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Number.isFinite) ? new THREE.Vector3(a[0], a[1], a[2]) : null);      // the export's xyz, if it is one
@@ -227,7 +244,7 @@
   // Where a write would go: the library target of an inventory (its own, or the one the export's record gets here).
   function targetFor(it) {
     if (!it) return '';
-    if (it.placed) return it.rec.target;
+    if (it.placed || (it.exp && it.exp.gear && !it.exp.station)) return it.rec.target;
     return libTarget(it.exp, it.exp && it.exp.station ? PG.links().byName[str(it.exp.cave)] : null);
   }
   /** Why nothing can be written for this inventory now ('' when it can). */
@@ -240,7 +257,7 @@
   // ── Writing ─────────────────────────────────────────────────────────────────────────────────────────
   // The export's record into the library, when it is not there (or not all of it). true when the library has it.
   function adopt(it) {
-    const plan = adoptionPlan(it, targetFor(it), Date.now());
+    const plan = adoptionPlan(it, targetFor(it), Date.now(), true);
     if (!plan.length) return true;
     if (typeof ffRecordMany === 'function') ffRecordMany(plan); else plan.forEach(([op, d, x]) => ffRecord(op, d, x));
     const r = PG.p() && PG.p().inventories && PG.p().inventories[it.id];
@@ -255,7 +272,7 @@
     if (!it) return false;
     const why = cannotWrite(it);
     if (why) { toast(why); return false; }
-    const plan = adoptionPlan(it, targetFor(it), Date.now());
+    const plan = adoptionPlan(it, targetFor(it), Date.now(), curId != null);
     if (curId == null) {
       const { op, ...data } = FL.invLogBody(it.id, draft);
       const list = plan.concat([[op, data, { t: new Date(Date.now() + plan.length).toISOString() }]]);
@@ -639,13 +656,13 @@
     rec.contents.forEach(c => {
       const tr = mk('tr', c.stale ? 'old' : '');
       tr.dataset.item = c.name;
-      const nm = td(c.name); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
+      const nm = td(c.name); if (c.info) nm.appendChild(mk('div', 'inv-text', c.info)); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
       const ck = td((c.stale ? '⚠ ' : '') + (c.checked || 'never'), 'ck' + (c.checked ? '' : ' never'));
       if (c.stale) ck.title = 'Possibly out of date: ' + (c.checked ? 'counted ' + c.checked : 'never counted, first seen ' + c.first);
       tr.append(nm, td(String(c.qty), 'q'), td(c.changed || '–', 'd'), ck);
       b.appendChild(tr);
     });
-    if (!rec.contents.length) { const tr = mk('tr'), c = td(rec.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'none'); c.colSpan = 4; tr.appendChild(c); b.appendChild(tr); }
+    if (!rec.contents.length) { const tr = mk('tr'), c = td(rec.noCounts ? 'Its counts are in the project’s spreadsheet. A new map or sync file from the computer brings them.' : rec.gear ? 'Nothing in it now.' : rec.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'none'); c.colSpan = 4; tr.appendChild(c); b.appendChild(tr); }
     return t;
   }
   function logTable(it, cap) {
@@ -679,13 +696,13 @@
     const xb = mk('button', 'ic-x', '✕'); xb.title = 'Close'; xb.addEventListener('click', closeCard);
     head.append(eb, xb);
     el.appendChild(head);
-    el.appendChild(mk('div', 'ic-sub', [it.where, rec.mode === 'list' ? 'a simple list' : 'a dated log', rec.desc].filter(Boolean).join(' · ')));
+    el.appendChild(mk('div', 'ic-sub', [it.where, rec.gear ? 'from the spreadsheet' + (it.exp && it.exp.gear ? ', read ' + localDay(new Date(it.exp.gear.at)) : '') : rec.mode === 'list' ? 'a simple list' : 'a dated log', rec.desc].filter(Boolean).join(' · ')));
     // state
     const chips = mk('div', 'ic-chips');
     if (rec.mode === 'list') chips.appendChild(mk('span', 'ic-chip', itemNames(rec).length + ' on the list'));
     else {
       chips.appendChild(mk('span', 'ic-chip', rec.contents.length + (rec.contents.length === 1 ? ' item' : ' items')));
-      chips.appendChild(mk('span', 'ic-chip', rec.checked ? 'checked ' + rec.checked : rec.contents.length ? 'never checked' : 'nothing recorded'));
+      chips.appendChild(mk('span', 'ic-chip', rec.checked ? 'checked ' + rec.checked : rec.noCounts ? 'counts not here' : rec.contents.length ? 'never checked' : 'nothing recorded'));
     }
     if (rec.stale) chips.appendChild(mk('span', 'ic-chip old', 'possibly out of date'));
     el.appendChild(chips);
@@ -710,7 +727,8 @@
       el.appendChild(acts);
     }
     // everything else waits behind Edit
-    if (C.edit) {
+    if (C.edit && rec.gear) el.appendChild(mk('div', 'ic-note', 'Its name and its lines are changed in the spreadsheet.'));
+    else if (C.edit) {
       const ea = mk('div', 'ic-acts ic-edit-acts');
       ea.appendChild(btn('✎ Rename…', 'ic-rename', () => renameDialog(it.id)));
       if (rec.mode === 'list') {

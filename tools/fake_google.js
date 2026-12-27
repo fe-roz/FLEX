@@ -3,6 +3,7 @@
 'use strict';
 const http = require('http'), crypto = require('crypto');
 const CLIENT = '123-made.apps.googleusercontent.com', SECRET = 'made-up-secret';
+const SERIAL = d => Date.parse(d) / 864e5 + 25569;             // a day as a spreadsheet counts it
 module.exports = function start() {
   const S = { books: {}, picks: null, deny: false, refresh: 'refresh-1', access: null, down: false, seen: [], codes: new Map(), log: [], n: 0 };
   const srv = http.createServer((q, r) => {
@@ -28,7 +29,7 @@ module.exports = function start() {
         return send(Object.assign({ access_token: S.access, expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.file' }, f.get('grant_type') === 'refresh_token' ? {} : { refresh_token: S.refresh }));
       }
       if (u.pathname === '/revoke') { S.revoked = f.get('token'); return send({}); }
-      const m = /^\/sheets\/([^/]+)(?:\/values(?:\/(.+)|:batchUpdate))?$/.exec(u.pathname);
+      const m = /^\/sheets\/([^/]+)(?:\/values(?:\/(.+)|:batch(?:Update|Get)))?$/.exec(u.pathname);
       if (!m) return send({}, 404);
       if (q.headers.authorization !== 'Bearer ' + S.access) return send({ error: { message: 'bad token' } }, 401);
       const post = q.method === 'POST', act = post && /^(.+?)(\/values)?:batchUpdate$/.exec(u.pathname.slice(8)), k = S.books[act ? act[1] : m[1]];
@@ -40,8 +41,9 @@ module.exports = function start() {
         const o = JSON.parse(b); S.wrote = (S.wrote || 0) + 1;
         if (S.before) { const f1 = S.before; S.before = null; f1(k); }                        // someone else, a moment earlier
         if (act[2]) {
-          if (o.valueInputOption !== 'RAW') return send({ error: { message: 'tests expect RAW' } }, 400);
-          const cells = o.data.map(d => { const c = /^'(.+)'!([A-Z]+)(\d+)$/.exec(d.range); return { t: k.tabs.find(x => x.title === c[1].replace(/''/g, "'")), c: [...c[2]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, r: c[3] - 1, v: d.values[0][0] }; });
+          const typed = o.valueInputOption === 'USER_ENTERED';
+          if (typed ? !o.data.every(d => /^\d{4}-\d\d-\d\d$/.test(d.values[0][0])) : o.valueInputOption !== 'RAW') return send({ error: { message: 'tests expect RAW, or days' } }, 400);
+          const cells = o.data.map(d => { const c = /^'(.+)'!([A-Z]+)(\d+)$/.exec(d.range); return { t: k.tabs.find(x => x.title === c[1].replace(/''/g, "'")), c: [...c[2]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, r: c[3] - 1, v: typed ? SERIAL(d.values[0][0]) : d.values[0][0] }; });
           if (cells.some(x => (x.t.locked || []).includes(x.c))) return send({ error: { code: 400, message: 'You are trying to edit a protected cell or object.' } }, 400);
           if (cells.some(x => x.r >= (x.t.rowCount || 1000) || x.c >= (x.t.columnCount || 26))) return send({ error: { code: 400, message: 'exceeds grid limits' } }, 400);
           cells.forEach(x => { while (x.t.rows.length <= x.r) x.t.rows.push([]); const r1 = x.t.rows[x.r]; while (r1.length <= x.c) r1.push(''); r1[x.c] = x.v; });
@@ -49,16 +51,28 @@ module.exports = function start() {
           return send({});
         }
         o.requests.forEach(x => {
-          const kind = Object.keys(x)[0], y = x[kind], tab = id => k.tabs[id - 100]; k.asked = (k.asked || []).concat(kind);
+          const kind = Object.keys(x)[0], y = x[kind], tab = id => k.tabs.find((t, i) => (t.gid === undefined ? i + 100 : t.gid) === id); k.asked = (k.asked || []).concat(kind);
           if (kind === 'appendDimension') { const f1 = y.dimension === 'ROWS' ? 'rowCount' : 'columnCount', t = tab(y.sheetId); t[f1] = (t[f1] || (f1 === 'rowCount' ? 1000 : 26)) + y.length; }
           if (kind === 'updateCells') { const r1 = tab(y.start.sheetId).rows[y.start.rowIndex]; while (r1.length < y.start.columnIndex) r1.push(''); y.rows[0].values.forEach((v, i) => { r1[y.start.columnIndex + i] = v.userEnteredValue.stringValue; }); }
+          if (kind === 'updateSheetProperties') Object.assign(tab(y.properties.sheetId), { title: y.properties.title, hidden: y.properties.hidden });
+          if (kind === 'addSheet') k.tabs.push({ gid: y.properties.sheetId, title: y.properties.title, rows: [[]] });
           if (kind === 'updateDimensionProperties') tab(y.range.sheetId).hiddenColumn = y.range.startIndex;
           if (kind === 'setBasicFilter') tab(y.filter.range.sheetId).basicFilter = y.filter;
           if (kind === 'updateFilterView') { const t = tab(y.filter.range.sheetId); t.filterViews.find(f1 => f1.filterViewId === y.filter.filterViewId).range = y.filter.range; }
         });
         return send({});
       }
-      if (!m[2]) return send({ properties: { title: k.title }, sheets: k.tabs.map((t, i) => ({ properties: { sheetId: i + 100, title: t.title, hidden: t.hidden, sheetType: 'GRID', gridProperties: { rowCount: t.rowCount || 1000, columnCount: t.columnCount || 26 } }, basicFilter: t.basicFilter, filterViews: t.filterViews })) });
+      if (/:batchGet$/.test(u.pathname)) {
+        if (u.searchParams.get('dateTimeRenderOption') !== 'SERIAL_NUMBER') return send({ error: { message: 'tests expect days as numbers' } }, 400);
+        const F = u.searchParams.get('valueRenderOption') === 'FORMULA';
+        return send({ valueRanges: u.searchParams.getAll('ranges').map(g => {
+          const c = /^'(.+?)'(?:!([A-Z]+)(\d+))?$/.exec(g), t = k.tabs.find(x => x.title === c[1].replace(/''/g, "'"));
+          if (!c[2]) return { values: t.rows };
+          const ci = [...c[2]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, v = (t.rows[c[3] - 1] || [])[ci];
+          return { values: [[F && (t.formulas || []).includes(ci) ? '=X' + ci : v === undefined ? '' : v]] };
+        }) });
+      }
+      if (!m[2]) return send({ properties: { title: k.title }, sheets: k.tabs.map((t, i) => ({ properties: { sheetId: t.gid === undefined ? i + 100 : t.gid, title: t.title, hidden: t.hidden, sheetType: 'GRID', gridProperties: { rowCount: t.rowCount || 1000, columnCount: t.columnCount || 26 } }, basicFilter: t.basicFilter, filterViews: t.filterViews })) });
       const row = /^(.*)!(\d+):\d+$/.exec(decodeURIComponent(m[2])), name = (row ? row[1] : decodeURIComponent(m[2])).replace(/^'|'$/g, '').replace(/''/g, "'"), t = k.tabs.find(x => x.title === name);
       if (t && row) return send({ values: [(t.rows[row[2] - 1] || []).map((v, i) => ((t.formulas || []).includes(i) ? '=X' + i : v))] });
       return t ? send({ values: t.rows.map(r1 => r1.map(v => (typeof v === 'number' ? String(v) : v))) }) : send({ error: { message: 'no tab' } }, 400);
@@ -80,4 +94,14 @@ module.exports.ROWS = [
   ['Open', 'Lantern Cave', '', '', '', 'Open'],
   ['Closed', 'Lantern Cave', 'Old Gallery', 'BW2', '', 'Dead end', 'Boulder choke, Sediment dig', '4', 'Closes down', '', '', '', 'about 1'],
   ['Closed', 'Lantern Cave', '', 'BW1', '', 'Given up', '', '', 'A status of their own'],
+];
+module.exports.SERIAL = SERIAL;
+const HEAD = ['Item', 'Qty', 'Cave', 'Where', 'Owner', 'Condition', 'First left', 'Last changed', 'Checked', 'By', 'Notes'], D = SERIAL;
+module.exports.GEAR = () => [
+  { title: 'Climb bag', rows: [HEAD.slice(), ['Rope, 9 mm, 30 m', 2, 'Lantern Cave', 'At BW14', 'Project', 'Good', D('2026-06-13'), D('2026-06-13'), D('2026-09-05'), 'Ana Example'],
+    ['Bolt hangers, 8 mm', 14, 'Lantern Cave', 'Front pocket', 'Project', 'Good', D('2026-06-13'), D('2026-09-05'), D('2026-09-05'), 'Ana Example', 'Took 6 for the climb.'], ['Webbing', '200 ft', 'Lantern Cave', 'At BW14', 'Project']] },
+  { title: 'Field house', rows: [HEAD.slice(), ['Drill', 1, 'Whole project', 'Shelf 1', 'Project', 'Good', '', D('2026-08-22'), D('2026-08-22'), 'Cy Placeholder'], ['Rope', 1, '', 'Shelf 1'], ['Rope', 3, '', 'Shelf 2']] },
+  { title: 'New inventory', rows: [HEAD.slice()] }, { title: 'New inventory 2', hidden: true, rows: [HEAD.slice()] },
+  { title: 'Choices', rows: [['Condition', 'Cave'], ['Good', 'Lantern Cave']] },
+  { title: 'All gear', hidden: true, rows: [['Inventory'].concat(HEAD), ['Climb bag', 'Rope, 9 mm, 30 m', 2]] },
 ];

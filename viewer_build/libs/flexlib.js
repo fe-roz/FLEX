@@ -795,12 +795,12 @@
           if (e.removed != null) s.removed = !!e.removed;
           break;
         }
-        // The project's spreadsheets (kind 'leads'): which Google Sheet and its name. What is in it is read from Google on
+        // The project's spreadsheets (kind 'leads', 'gear': the inventories): which Google Sheet and its name. What is in it is read from Google on
         // each computer (google_sheets.js), never copied into the log.
         case 'sheet.set': {
-          if (e.kind !== 'leads') break;
-          if (e.removed) delete S.sheets.leads;
-          else if (e.sheet) S.sheets.leads = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
+          if (!/^(leads|gear)$/.test(e.kind)) break;
+          if (e.removed) delete S.sheets[e.kind];
+          else if (e.sheet) S.sheets[e.kind] = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
           break;
         }
         // Area labels: names for parts of a cave ("Big Room"), on a survey
@@ -857,7 +857,7 @@
         }
         case 'lead.set': case 'lead.del': case 'lead.restore':
           (recs.lead[e.lead] || (recs.lead[e.lead] = { id: e.lead, entries: [] })).entries.push(e); break;
-        case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': invEntries.push(e); break;
+        case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': case 'inv.sheet': invEntries.push(e); break;
         default: break;                       // map.* and anything newer: history only
       }
     });
@@ -907,6 +907,11 @@
       (L.sheet || there ? S.sheetLeads : S.leads)[r.id] = L;
     });
     S.inventories = replayInventories(invEntries);
+    // In the project's spreadsheet, not one it had before: with that one taken away, an inventory first made here is FLEX's again.
+    Object.values(S.inventories).forEach(I => {
+      if (I.send && !(S.sheets.gear && String(I.sendT) >= String(S.sheets.gear.t))) I.send = false;
+      if (!inGear(S, I)) { delete I.gear; I.sent = []; }
+    });
     return S;
   }
   // The cave an export's cave name stands for (an alias, else a cave of that name).
@@ -1314,7 +1319,7 @@
     const notes = Object.values(S.notes).filter(n => !n.deleted && !n.conflict && (targetCave(n.target) === cid || (parseTarget(n.target).kind === 'lead' && leadIds.has(parseTarget(n.target).lead))));
     const labels = Object.values(S.arealabels).filter(a => !a.removed && a.text && names.includes(a.file));
     const docs = D ? Object.values(D.docs).filter(d => !d.deleted && docTargets(d).some(t => targetCave(t) === cid)) : [];
-    const inventories = Object.values(S.inventories || {}).filter(i => !i.deleted && i.target && targetCave(i.target) === cid);       // chests at its stations
+    const inventories = Object.values(S.inventories || {}).filter(i => !i.deleted && i.target && !i.fromSheet && targetCave(i.target) === cid);       // chests at its stations
     const blobs = new Map();
     names.forEach(n => { const f = S.cavefiles[n]; blobs.set(f.h + '.' + (f.ext || 'plt'), { h: f.h, ext: f.ext || 'plt' }); });
     const readable = [];
@@ -2225,12 +2230,38 @@
   }
   const invSortLog = (a, b) => (a.dk < b.dk ? -1 : a.dk > b.dk ? 1 : a.created.t < b.created.t ? -1 : a.created.t > b.created.t ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+  const invText = v => (v == null ? '' : String(v));
+  /** One entry of the log: its records in order, a field an edit leaves out stays. */
+  function invLogOf(inv, lr) {
+    const e0 = lr.entries[0], lastE = lr.entries[lr.entries.length - 1], hs = heads(lr);
+    const E = { id: lr.id, inv, date: '', by: '', action: 'note', items: [], all: false, photos: [], text: '', removed: false,
+                created: { who: e0.who, t: e0.t }, updated: { who: lastE.who, t: lastE.t }, history: lr.entries.map(e => e.id), heads: hs.map(e => e.id) };
+    lr.entries.forEach(e => {
+      INV_LOG_KEYS.forEach(k => { if (e[k] !== undefined) E[k] = clone(e[k]); });
+      if (e.removed != null) E.removed = !!e.removed;
+    });
+    E.action = INV.actions.includes(E.action) ? E.action : 'note';
+    E.items = invItems(E.items);
+    E.photos = invPhotos(E.photos);
+    E.all = E.action === 'checked' && !!E.all;
+    E.by = invText(E.by); E.text = invText(E.text); E.date = invDate(E.date);
+    // The day it happened; an entry with none (or nothing readable) counts from the day it was recorded.
+    E.dk = dateKey(E.date) || invText(e0.t).slice(0, 10);
+    if (!dateKey(E.date)) E.date = E.dk;
+    if (hs.length > 1) {
+      const by = {};
+      hs.forEach(e => INV_LOG_KEYS.concat(['removed']).forEach(k => { if (e[k] !== undefined) (by[k] || (by[k] = [])).push({ id: e.id, v: e[k], who: e.who, t: e.t }); }));
+      Object.keys(by).forEach(k => { if (by[k].length > 1 && new Set(by[k].map(x => JSON.stringify(x.v))).size > 1) (E.conflicts || (E.conflicts = {}))[k] = by[k]; });
+    }
+    return E;
+  }
   function invRecord(r) {
     const first = r.entries[0] || null;
     const I = { id: r.id, target: '', name: '', desc: '', mode: 'log', list: '', fields: {}, fieldBy: {}, deleted: false, orphan: !first,
                 created: first ? { who: first.who, t: first.t } : null, updated: null, history: r.entries.map(e => e.id), heads: [] };
     r.entries.forEach(e => {
-      if (e.target) I.target = String(e.target);
+      if (e.target) { I.target = String(e.target); I.byHand = !e.auto; }
+      if (e.gear && e.gear.id) { I.gear = { id: String(e.gear.id), gid: e.gear.gid }; if (e === first) I.fromSheet = true; }
       if (e.op === 'inv.del') { I.deleted = true; return; }
       if (e.op === 'inv.restore') { I.deleted = false; return; }
       Object.keys(e.fields || {}).forEach(k => {
@@ -2256,31 +2287,17 @@
         Object.keys(by).forEach(k => { if (by[k].length > 1 && new Set(by[k].map(x => JSON.stringify(x.v))).size > 1) (I.conflicts || (I.conflicts = {}))[k] = by[k]; });
       }
     }
-    // The log: every `log` id is one entry, edits applied in order (a field an edit leaves out stays).
+    // The log: every `log` id is one entry, edits applied in order.
     const log = [];
-    r.logs.forEach(lr => {
-      const e0 = lr.entries[0], lastE = lr.entries[lr.entries.length - 1], hs = heads(lr);
-      const E = { id: lr.id, inv: r.id, date: '', by: '', action: 'note', items: [], all: false, photos: [], text: '', removed: false,
-                  created: { who: e0.who, t: e0.t }, updated: { who: lastE.who, t: lastE.t }, history: lr.entries.map(e => e.id), heads: hs.map(e => e.id) };
-      lr.entries.forEach(e => {
-        INV_LOG_KEYS.forEach(k => { if (e[k] !== undefined) E[k] = clone(e[k]); });
-        if (e.removed != null) E.removed = !!e.removed;
-      });
-      E.action = INV.actions.includes(E.action) ? E.action : 'note';
-      E.items = invItems(E.items);
-      E.photos = invPhotos(E.photos);
-      E.all = E.action === 'checked' && !!E.all;
-      E.by = str(E.by); E.text = str(E.text); E.date = invDate(E.date);
-      // The day it happened; an entry with none (or nothing readable) counts from the day it was recorded.
-      E.dk = dateKey(E.date) || str(e0.t).slice(0, 10);
-      if (!dateKey(E.date)) E.date = E.dk;
-      if (hs.length > 1) {
-        const by = {};
-        hs.forEach(e => INV_LOG_KEYS.concat(['removed']).forEach(k => { if (e[k] !== undefined) (by[k] || (by[k] = [])).push({ id: e.id, v: e[k], who: e.who, t: e.t }); }));
-        Object.keys(by).forEach(k => { if (by[k].length > 1 && new Set(by[k].map(x => JSON.stringify(x.v))).size > 1) (E.conflicts || (E.conflicts = {}))[k] = by[k]; });
-      }
-      log.push(E);
+    r.logs.forEach(lr => { log.push(invLogOf(r.id, lr)); });
+    // In the project's Inventory spreadsheet (below): which tab, and what of the log is in its counts.
+    I.sent = [];
+    (r.marks || []).forEach(m => {
+      if (m.send) { I.send = true; I.sendT = m.t; I.keep = false; } else if (m.keep) { I.keep = true; I.send = false; }
+      if (m.sheet && m.gid != null && !I.fromSheet) I.gear = { id: String(m.sheet), gid: m.gid };
+      I.sent.push(...(m.upto || []));
     });
+    Object.defineProperty(I, 'records', { value: r.logs });
     I.log = log.filter(e => !e.removed).sort(invSortLog);
     const C = invContents(I.log);
     I.contents = C.items; I.gone = C.gone; I.checked = C.checked;
@@ -2304,15 +2321,172 @@
       if (e.op === 'inv.log') {
         const lid = String(e.log != null && e.log !== '' ? e.log : e.id);
         (rec.logs.get(lid) || rec.logs.set(lid, { id: lid, entries: [] }).get(lid)).entries.push(e);
-      } else rec.entries.push(e);
+      } else if (e.op === 'inv.sheet') (rec.marks || (rec.marks = [])).push(e);
+      else rec.entries.push(e);
     });
     const out = {};
     Object.values(recs).forEach(r => { out[r.id] = invRecord(r); });
     return out;
   }
   // Live inventories (placed, not removed), by name; those at a target; at a station / a surface point.
-  const liveInventories = S => Object.values((S && S.inventories) || {}).filter(i => !i.deleted && i.target).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1));
+  const liveInventories = S => Object.values((S && S.inventories) || {}).filter(i => !i.deleted && i.target && !(i.fromSheet && !inGear(S, i))).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1));
   const invsOn = (S, target) => liveInventories(S).filter(i => i.target === target);
+
+  // ── Inventories kept in the project's Inventory spreadsheet ───────────────
+  // sheet.set with kind 'gear' names a Google Sheet with one tab an inventory and one line an item (Item, Qty, Cave, Where,
+  // Owner, Condition, First left, Last changed, Checked, By, Notes). The spreadsheet is the main copy of what is there: its counts
+  // are read on each computer and never copied into the log. What FLEX adds is the dated log: an entry (left, took, checked,
+  // with its photos) is an inv.log as ever, and its counts go to the spreadsheet (project-gear.js, google_sheets.js).
+  //   an inventory of a tab: id gearInvId(spreadsheet, tab); it has records here only once someone placed it on the map or
+  //     added an entry: inv.set with `gear` { id: the spreadsheet, gid: the tab } (`auto`: the place its lines name, not one chosen by hand)
+  //   one first made in FLEX: inv.sheet { inv, sheet, gid, upto } says which tab it became
+  //   inv.sheet also says which entries are in the spreadsheet by now (upto: record ids); `send`: a person chose to put an older
+  //     one there; `keep`: it stays in FLEX
+  const GEAR_COLS = {
+    item: ['item', 'items', 'what', 'thing'], qty: ['qty', 'quantity', 'count', 'how many', 'number'], cave: ['cave', 'cave name'], where: ['where', 'place', 'location', 'station'], owner: ['owner', 'whose'],
+    cond: ['condition', 'state'], first: ['first left', 'left', 'left on'], changed: ['last changed', 'changed'], checked: ['checked', 'last checked'], by: ['by', 'who', 'checked by'],
+    notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'],
+  };
+  const gearInvId = (sheet, gid) => 'gs' + sheetIdMark(sheet, '') + '-' + gid;
+  /** A date cell: a spreadsheet's day number, or text. */
+  const gearDay = v => (typeof v === 'number' && v > 20000 && v < 90000 ? new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5).toISOString().slice(0, 10) : invDate(v));
+  const GEAR_MARKS = 20;
+  /** What a change leaves in the hidden column of the lines it touched, so that it is never counted twice. */
+  const gearMark = upto => sheetIdMark(String(upto[upto.length - 1] || ''), 'gear');
+  /**
+   * One tab: rows are its cells unformatted (days as numbers). null when it is not an inventory (no Item and Qty headings), else
+   * { head, cols, lines: [{ row, name, q (the count), text (a count that is not a number, as written), cave, where, owner, cond, first, changed, checked, by, notes, recent, marks }] }.
+   */
+  function readGearTab(rows) {
+    const cell = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+    const title = v => cell(v).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[?:*]/g, '').trim();
+    let head = -1, col = null;
+    for (let i = 0; i < Math.min((rows || []).length, 15) && head < 0; i++) {
+      const c = {};
+      (rows[i] || []).forEach((v, k) => { const t = title(v), key = t && Object.keys(GEAR_COLS).find(x => GEAR_COLS[x].includes(t)); if (key && c[key] === undefined) c[key] = k; });
+      if (c.item !== undefined && c.qty !== undefined) { head = i; col = c; }
+    }
+    if (head < 0 || (rows[head] || []).some(v => /^inventory$/.test(title(v)))) return null;          // (with an Inventory column: a list of several, joined by the spreadsheet)
+    const lines = [];
+    rows.slice(head + 1).forEach((r, i) => {
+      const raw = k => (col[k] === undefined ? '' : (r || [])[col[k]]), at = k => cell(raw(k)), name = at('item');
+      if (!name) return;
+      const n = typeof raw('qty') === 'number' ? raw('qty') : /^\d+([.,]\d+)?$/.test(at('qty')) ? Number(at('qty').replace(',', '.')) : at('qty') ? NaN : 1;
+      const o = { row: head + 2 + i, name, q: Number.isFinite(n) && n >= 0 ? round3(n) : 1, text: Number.isFinite(n) && n >= 0 ? '' : at('qty') };
+      ['cave', 'where', 'owner', 'cond', 'by', 'notes'].forEach(k => { o[k] = at(k); });
+      ['first', 'changed', 'checked'].forEach(k => { o[k] = gearDay(raw(k)); });
+      if (at('recent') && !recentIsOld(at('recent'))) o.recent = at('recent');
+      const m = /^x:([a-z0-9,]*)$/.exec(at('id'));
+      o.marks = m ? m[1].split(',').filter(Boolean) : [];
+      lines.push(o);
+    });
+    return { head: head + 1, cols: col, lines };
+  }
+  /** The lines as FLEX names them: a name used on two lines says where each is, a count in words is part of the name. */
+  function gearNames(lines) {
+    const n = new Map();
+    lines.forEach(l => n.set(invKey(l.name), (n.get(invKey(l.name)) || 0) + 1));
+    const used = new Set();
+    return lines.map(l => {
+      let t = l.name + (l.text ? ` (${l.text})` : '');
+      if (n.get(invKey(l.name)) > 1) {
+        const k = ['where', 'owner', 'cond'].find(x => l[x] && !lines.some(o => o !== l && invKey(o.name) === invKey(l.name) && invKey(o[x]) === invKey(l[x])));
+        t += ` (${k ? l[k] : 'line ' + l.row})`;
+      }
+      if (used.has(invKey(t))) t += ` (line ${l.row})`;
+      used.add(invKey(t));
+      return t;
+    });
+  }
+  /**
+   * One change of FLEX's log on a tab's lines, which are changed in place: { upto, was (the entry as the spreadsheet has it, null: none), now (null: taken out) }.
+   * left adds, took subtracts, checked sets. Counted in the spreadsheet since: a left or took from before is in that count already. What FLEX can't be
+   * sure of changes no count and goes in Notes as "check this". about: { cave, where, today } for a new line. → the lines touched (new ones have no row).
+   */
+  function gearStep(lines, todo, about) {
+    const { was, now } = todo, E = now || was, out = new Set(), shown = gearNames(lines), who = E.by || E.who || 'someone', day = E.dk;
+    const find = name => { const k = invKey(name), a = lines.filter((l, i) => shown[i] && invKey(shown[i]) === k); if (a.length === 1) return a[0]; const b = lines.filter(l => invKey(l.name) === k); return b.length > 1 ? b : b[0] || null; };
+    const say = (l, t) => { const s = `check this: ${t} (${who}, ${day})`; if (!String(l.notes || '').includes(s)) { l.notes = [l.notes, s].filter(Boolean).join(' · '); out.add(l); } };
+    const add = (name, q) => { const l = { row: 0, name, q, text: '', cave: about.cave || '', where: about.where || '', owner: '', cond: '', first: day, changed: day, checked: '', by: who, notes: '', recent: `${who}, ${about.today || day}`, marks: [], fresh: true }; lines.push(l); out.add(l); return l; };
+    const set = (l, q) => { if (l.q !== q) { l.q = q; if (!(l.changed > day)) l.changed = day; } l.by = who; out.add(l); };
+    const moves = new Map(), move = (e, k) => { if (e && (e.action === 'left' || e.action === 'took')) e.items.forEach(i => { const m = moves.get(invKey(i.name)) || { name: i.name, d: 0 }; m.d = round3(m.d + (e.action === 'left' ? k : -k) * i.qty); moves.set(invKey(i.name), m); }); };
+    move(was, -1); move(now, 1);
+    moves.forEach(({ name, d }) => {
+      if (!d) return;
+      const l = find(name), did = `${d > 0 ? 'left' : 'took'} ${Math.abs(d)}`;
+      if (Array.isArray(l)) return say(l[0], did + ', there are ' + l.length + ' lines');
+      if (!l) { if (d > 0) add(name, d); else say(add(name, 0), did + ', it was not listed'); return; }
+      if (l.checked && dateKey(l.checked) > day) return;
+      if (l.text) return say(l, did);
+      const had = l.q;
+      set(l, Math.max(0, round3(had + d)));
+      if (had + d < 0) say(l, `${did}, ${had} ${had === 1 ? 'was' : 'were'} listed`);
+    });
+    if (now && now.action === 'checked') {
+      const seen = new Set();
+      const count = (l, q) => {
+        if (l.text ? l.q !== q : (dateKey(l.checked) || '') > day || (dateKey(l.changed) || '') > day) { if (l.q !== q) say(l, `counted ${q}`); return; }
+        set(l, q); l.checked = day;
+      };
+      now.items.forEach(i => {
+        const l = find(i.name);
+        if (Array.isArray(l)) { l.forEach(x => seen.add(x)); return say(l[0], `counted ${i.qty}, there are ${l.length} lines`); }
+        if (l) { seen.add(l); return count(l, i.qty); }
+        const n = add(i.name, i.qty); n.checked = day; seen.add(n);
+      });
+      if (now.all) lines.forEach(l => { if (!seen.has(l) && l.q) count(l, 0); });
+    } else if (was && was.action === 'checked') { const l = was.items.length && find(was.items[0].name); if (l) say(Array.isArray(l) ? l[0] : l, 'a count was taken back'); }
+    if (now && now.text && now.text !== (was && was.text) && now.items.length) {
+      const l = [...out][0], t = now.text.replace(/\s+/g, ' ').slice(0, 300);
+      if (l && !String(l.notes || '').includes(t)) l.notes = [l.notes, t].filter(Boolean).join(' · ');
+    }
+    return [...out];
+  }
+  /** What of an inventory's log is not in the spreadsheet yet, oldest first: [{ log, upto, was, now }]. sent: the record ids that are. */
+  function gearTodos(I, sent) {
+    const out = [];
+    ((I && I.records) || new Map()).forEach(r => {
+      // (a phone's copy of an entry the computer has anyway is not another one)
+      const own = r.entries.some(e => e.source !== 'export' && e.prev === null), left = r.entries.filter(e => !sent.has(e.id) && !(e.source === 'export' && (own || I.fromSheet)));
+      if (!left.length) return;
+      const state = es => { if (!es.length) return null; const E = invLogOf(I.id, { id: r.id, entries: es }); return E.removed ? null : { action: E.action, items: E.items, all: E.all, text: E.text, by: E.by, who: E.created.who, dk: E.dk }; };
+      const was = state(r.entries.filter(e => !left.includes(e))), now = state(r.entries), o = { log: r.id, upto: left.map(e => e.id), was, now, t: left[0].t };
+      o.none = same(was, now) || ![was, now].some(e => e && e.action !== 'note');          // nothing for the spreadsheet: a note, photos
+      out.push(o);
+    });
+    return out.sort((a, b) => { const x = (a.now || a.was || {}).dk || '', y = (b.now || b.was || {}).dk || ''; return x < y ? -1 : x > y ? 1 : a.t < b.t ? -1 : a.t > b.t ? 1 : 0; });
+  }
+  /**
+   * An inventory of the spreadsheet as FLEX shows it: the tab's counts with FLEX's unsent entries on top, and FLEX's log.
+   * tab: { gid, name, lines }; rec: its record here (or null); sent: the record ids already in these counts.
+   */
+  function gearRecord(rec, tab, sheet, sent, now) {
+    const lines = clone(tab.lines), todo = rec ? gearTodos(rec, sent).filter(t => !t.none) : [];
+    todo.forEach(t => gearStep(lines, t, {}));
+    const names = gearNames(lines), I = rec ? Object.assign({}, rec) : invRecord({ id: gearInvId(sheet, tab.gid), entries: [], logs: new Map() });
+    if (rec) Object.defineProperty(I, 'records', { value: rec.records });
+    const items = lines.map((l, i) => ({ key: invKey(names[i]), name: names[i], qty: l.q, first: l.first || l.changed || l.checked, changed: l.changed, checked: l.checked, short: 0, info: [l.where, l.owner, l.cond, l.notes].filter(Boolean).join(' · ') }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    Object.assign(I, { name: tab.name, mode: 'log', deleted: false, orphan: false, conflicts: undefined, gear: { id: sheet, gid: tab.gid }, waiting: todo.length, contents: items.filter(c => c.qty > 0), gone: items.filter(c => c.qty <= 0),
+      checked: items.reduce((m, c) => (c.checked > m ? c.checked : m), '') });
+    return invMarkStale(I, now || Date.now(), INV.staleDays);
+  }
+  /** The same on a phone, from what a computer sent along (invPayload with gear). entries: the phone's own records are the ones it does not name. */
+  function gearFromExport(rec, exp, now) {
+    const tab = { gid: exp.gear.gid, name: String(exp.name || ''), lines: (exp.contents || []).map((c, i) => ({ row: i + 1, name: c.name, q: c.qty, text: '', first: c.since || '', changed: c.changed || '', checked: c.checked || '', notes: c.info || '', marks: [] })) };
+    const sent = new Set(exp.gear.sent || []);
+    if (rec) rec.records.forEach(r => r.entries.forEach(e => { if (e.dev === 'export') sent.add(e.id); }));
+    return gearRecord(rec, tab, exp.gear.id, sent, now);
+  }
+  /** Is this inventory's main copy the project's Inventory spreadsheet? */
+  const inGear = (S, I) => !!(I && I.gear && S && S.sheets && S.sheets.gear && I.gear.id === S.sheets.gear.id);
+  /** Inventories kept in FLEX that could go in the spreadsheet: a dated log (a simple list has no counts). late: made since the project has its spreadsheet. */
+  const gearCouldGo = I => !I.deleted && !!I.target && I.mode !== 'list' && !I.fromSheet;
+  /** Those that go now: [inventory]. */
+  function gearNew(S) {
+    const sh = S.sheets.gear;
+    return sh ? Object.values(S.inventories).filter(I => !inGear(S, I) && gearCouldGo(I) && !I.keep && (I.send || (String(I.created.t) >= String(sh.t) && !I.source))) : [];
+  }
 
   // The body of the inv.set that turns inventory `cur` (null: a new one) into `next` ({ target, name, desc, mode, list },
   // any subset); null when nothing changes. The host adds `inv` (a new id for a new one) and records it.
@@ -2392,7 +2566,7 @@
   // same export have equal values, so they merge into one inventory without a conflict. `target`: the place in this library
   // (the export's `target` names the writer's own cave key, so the host maps it to the project's cave).
   function invAdoptBodies(exp, target) {
-    const out = [Object.assign({ op: 'inv.set', inv: String(exp.id), target: String(target), fields: { name: invName(exp.name), desc: String(exp.desc || ''), mode: exp.mode === 'list' ? 'list' : 'log', list: String(exp.list || '') }, prev: null, source: 'export' })];
+    const out = [Object.assign({ op: 'inv.set', inv: String(exp.id), target: String(target), fields: { name: invName(exp.name), desc: String(exp.desc || ''), mode: exp.mode === 'list' ? 'list' : 'log', list: String(exp.list || '') }, prev: null, source: 'export' }, exp.gear ? { gear: { id: String(exp.gear.id), gid: exp.gear.gid } } : {}, exp.gear && exp.gear.auto ? { auto: true } : {})];
     (Array.isArray(exp.log) ? exp.log : []).forEach(e => {
       if (!e || !e.id) return;
       const action = INV.actions.includes(e.action) ? e.action : 'note';
@@ -2438,7 +2612,7 @@
   // The chests at a surface point that moves between a project and My data (it has a new id there: `toId`):
   // { put: entries for the destination, clear: entries that let them go at the source, photos: [{ h, ext }] }.
   function featureInvMove(S, fromId, destS, toId) {
-    const list = invsOn(S, T.feature(fromId)), target = T.feature(toId);
+    const list = invsOn(S, T.feature(fromId)).filter(i => !i.fromSheet), target = T.feature(toId);
     return { put: invMoveEntries(list, destS, () => target), clear: invMoveClear(list, S), photos: invPhotoBlobs(list) };
   }
 
@@ -2449,11 +2623,13 @@
     const all = I.contents.map(c => c.name + q(c));
     return max && all.length > max ? all.slice(0, max).join(', ') + ` +${all.length - max}` : all.join(', ');
   }
-  // The inventory as the export carries it (caves.json `inventories`): the host adds where it is.
-  function invPayload(I) {
-    return {
+  // The inventory as the export carries it (caves.json `inventories`): the host adds where it is. gear: when the spreadsheet it is
+  // kept in was read; its contents then are the counts, and `sent` the log's records those have in them already.
+  function invPayload(I, gear) {
+    const recs = gear && I.records ? [...I.records.values()].flatMap(r => r.entries.map(e => e.id)) : [];
+    return Object.assign(gear ? { gear: { id: I.gear.id, gid: I.gear.gid, at: gear, auto: !I.byHand, sent: recs } } : {}, {
       id: I.id, target: I.target, name: I.name, desc: I.desc, mode: I.mode, list: I.list,
-      contents: I.contents.map(c => ({ name: c.name, qty: c.qty, changed: c.changed, checked: c.checked, since: c.since, stale: !!c.stale })),      // since: counted, else first seen (a viewer works out `stale` on its own clock from it)
+      contents: I.contents.map(c => ({ name: c.name, qty: c.qty, changed: c.changed, checked: c.checked, since: c.since, stale: !!c.stale, info: c.info || undefined })),      // since: counted, else first seen (a viewer works out `stale` on its own clock from it)
       checked: I.checked, stale: !!I.stale,
       log: I.log.map(e => {
         const o = { id: e.id, date: e.date, by: e.by || e.created.who || '', action: e.action, items: e.items.map(x => ({ name: x.name, qty: x.qty })), text: e.text };
@@ -2461,7 +2637,7 @@
         if (e.photos.length) o.photos = e.photos.map(p => ({ h: p.h, ext: p.ext }));
         return o;
       }),
-    };
+    });
   }
 
   // ── Ridgewalking marks: what somebody found at a ridgewalking feature ─────
@@ -2637,7 +2813,8 @@
 
   return {
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
-    INV, invKey, invQty, invItems, invPhotos, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
+    INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
+    GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
     T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
