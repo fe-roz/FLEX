@@ -92,6 +92,7 @@
     leadSrc.entities.removeAll();
     if (window._flexLeads) window._flexLeads.syncFile();
     if (window._inventory) window._inventory.redraw();          // the chests (inventory.js) follow the same events: project opened / changed, caves loaded
+    X.drawRigs();                                               // the rope at each drop (project-rigging.js)
     if (window._ridgeMarks) window._ridgeMarks.redraw();        // marks on ridgewalking features (ridge-marks.js): the same events
     if (!pj.pid) return;
     const FX = window._flexLeads;

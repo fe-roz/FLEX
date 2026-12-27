@@ -1,4 +1,4 @@
-// The Leads spreadsheet: Google sign-in, reading a project's Google Sheet, and sending lead changes back to it.
+// The Leads and Rigging spreadsheets: Google sign-in, reading a project's Google Sheets, and sending changes back to them.
 //
 // Who signs in: each person, once per computer, in their own browser. FLEX asks Google for one permission,
 // drive.file: only the files the person picks on Google's own page. It cannot see the rest of their Drive.
@@ -10,6 +10,7 @@
 //                                   put in a project folder or in git.
 //   user_files/sheets/<id>.json     the leads as last read, shown when Google can't be reached
 //   user_files/sheets/<id>.waiting.json   changes made here that are not in the spreadsheet yet
+//   user_files/sheets/<id>.rigging.…      the same for a Rigging spreadsheet (one file can hold both lists, each in its tab)
 //
 // API, only from the computer FLEX runs on (/api/google/<rest>):
 //   GET  status                → { app, signedIn }
@@ -22,6 +23,7 @@
 //                                waiting: the changes not sent yet (see "Sending changes")
 //   POST change    {sheet, who, fields, base, was} a lead's changed fields; {sheet, who, fields, add: {cave, station}} a
 //                              new one. Kept on disk first, then sent → as GET leads
+//   leads, change and drop take kind=rigging (in the address, or in what is posted) for the Rigging spreadsheet
 //   GET gear, POST gear-change, POST gear-drop: the Inventory spreadsheet, in google_gear.js
 //   POST drop      {sheet, qid} forgets a change that could not be sent; {…, again: true} tries it once more → as GET leads
 'use strict';
@@ -176,37 +178,41 @@ async function get(address, send) {
   throw bad('Google said ' + r.status + (e.message ? ': ' + e.message : ''), 'sheet');
 }
 const quoted = t => `'${String(t).replace(/'/g, "''")}'`;
-/** The tab with the leads: { title, tab: its properties and filters, rows, L: flexlib readLeadSheet }. */
-async function openSheet(id) {
+// The two lists read and written line by line (flexlib LISTS). ext: in the names of their files here.
+const LEADS = Object.assign({ ext: '', tab: 'leads', word: /lead/i, none: 'No list of leads in that spreadsheet. FLEX looks for a line of headings with Cave, Station and Status' }, FL.LISTS.leads);
+const RIGS = Object.assign({ ext: '.rigging', tab: 'rigging', word: /rig/i, none: 'No rigging notes in that spreadsheet. FLEX looks for a line of headings with Cave, Station and Rope or Drop' }, FL.LISTS.rigging);
+[LEADS, RIGS].forEach(K => { K.keys = K.fields.map(f => f.k); K.label = Object.fromEntries(K.fields.map(f => [f.k, f.label.replace(/(,| \().*$/, '')])); });
+/** The tab with the list: { title, tab: its properties and filters, rows, L: flexlib readSheet }. */
+async function openSheet(K, id) {
   const o = await get(`${SHEETS}/${id}?fields=${encodeURIComponent('properties.title,sheets(properties(sheetId,title,hidden,sheetType,gridProperties),basicFilter,filterViews,tables(tableId,range))')}`);
   const tabs = (o.sheets || []).map(s => Object.assign({ s }, s.properties)).filter(s => !s.hidden && (!s.sheetType || s.sheetType === 'GRID'));
-  const rank = s => (/^\s*leads\s*$/i.test(s.title) ? 0 : /lead/i.test(s.title) ? 1 : 2);
+  const rank = s => (s.title.trim().toLowerCase() === K.tab ? 0 : K.word.test(s.title) ? 1 : 2);
   tabs.sort((a, b) => rank(a) - rank(b));
   for (const t of tabs.slice(0, 5)) {
     const v = await get(`${SHEETS}/${id}/values/${encodeURIComponent(quoted(t.title))}`);
-    const L = FL.readLeadSheet(v.values || []);
+    const L = FL.readSheet(v.values || [], K);
     if (L) return { title: (o.properties || {}).title || 'Spreadsheet', tab: t, rows: v.values, L };
   }
-  throw bad('No list of leads in that spreadsheet. FLEX looks for a line of headings with Cave, Station and Status', 'sheet');
+  throw bad(K.none, 'sheet');
 }
 const answer = (id, B) => Object.assign({ sheet: id, title: B.title, tab: B.tab.title, gid: B.tab.sheetId, at: new Date().toISOString() }, B.L);
 const running = new Map(), last = new Map();
-async function leads(id, fresh) {
-  const file = path.join(CACHE, id + '.json'), was = last.get(id);
-  if (!fresh && was && Date.now() - was.t < REUSE_MS) return withWaiting(was.o);
-  if (running.has(id)) return running.get(id);
+async function leads(id, fresh, K = LEADS) {
+  const key = id + K.ext, file = path.join(CACHE, key + '.json'), was = last.get(key);
+  if (!fresh && was && Date.now() - was.t < REUSE_MS) return withWaiting(K, was.o);
+  if (running.has(key)) return running.get(key);
   const go = (async () => {
     let o;
-    try { o = answer(id, await inTurn(id, () => flush(id))); writeJson(file, o); }
+    try { o = answer(id, await inTurn(id, () => flush(K, id))); writeJson(file, o); }
     catch (e) {
       if (!e.code || !/^(signin|access|app|sheet|offline)$/.test(e.code)) throw e;
       o = Object.assign({ sheet: id, leads: [] }, readJson(file), { old: true, error: e.message, code: e.code });
     }
-    last.set(id, { t: Date.now(), o });
-    return withWaiting(o);
+    last.set(key, { t: Date.now(), o });
+    return withWaiting(K, o);
   })();
-  running.set(id, go);
-  try { return await go; } finally { running.delete(id); }
+  running.set(key, go);
+  try { return await go; } finally { running.delete(key); }
 }
 
 // ── Sending changes ──────────────────────────────────────────────────────────
@@ -219,35 +225,34 @@ async function leads(id, fresh) {
 // The first change adds three columns after the last heading: Recently added, Notes, FLEX ID (hidden). The tab's filters are
 // widened over them, so sorting with a filter keeps each line together.
 const NEW_COLS = [['recent', 'Recently added'], ['notes', 'Notes'], ['id', 'FLEX ID']];
-const waitFile = id => path.join(CACHE, id + '.waiting.json');
-const waiting = id => { const w = readJson(waitFile(id)); return Array.isArray(w) ? w : []; };
-const saveWaiting = (id, w) => (w.length ? writeJson(waitFile(id), w) : forget(waitFile(id)));
+const waitFile = (K, id) => path.join(CACHE, id + K.ext + '.waiting.json');
+const waiting = (K, id) => { const w = readJson(waitFile(K, id)); return Array.isArray(w) ? w : []; };
+const saveWaiting = (K, id, w) => (w.length ? writeJson(waitFile(K, id), w) : forget(waitFile(K, id)));
 // Leads and changes that came from the project's log (a phone's) carry `from`: { lead, upto }. held: the ones still here;
 // sent: those done, kept a while so the page can note it in the log even if it was closed meanwhile.
-const sentFile = id => path.join(CACHE, id + '.sent.json');
-const sent = id => { const s = readJson(sentFile(id)); return Array.isArray(s) ? s : []; };
-const saveSent = (id, c) => { if (c.from) writeJson(sentFile(id), sent(id).concat(c.from).slice(-500)); };
-const withWaiting = o => { const w = waiting(o.sheet); return Object.assign({}, o, { waiting: w.filter(c => c.state !== 'check'), held: w.filter(c => c.from).map(c => c.from.lead), sent: sent(o.sheet) }); };
+const sentFile = (K, id) => path.join(CACHE, id + K.ext + '.sent.json');
+const sent = (K, id) => { const s = readJson(sentFile(K, id)); return Array.isArray(s) ? s : []; };
+const saveSent = (K, id, c) => { if (c.from) writeJson(sentFile(K, id), sent(K, id).concat(c.from).slice(-500)); };
+const withWaiting = (K, o) => { const w = waiting(K, o.sheet); return Object.assign({}, o, { waiting: w.filter(c => c.state !== 'check'), held: w.filter(c => c.from).map(c => c.from.lead), sent: sent(K, o.sheet) }); };
 const turns = new Map();               // one at a time for each spreadsheet
 function inTurn(id, f) { const p = (turns.get(id) || Promise.resolve()).then(f, f); turns.set(id, p.catch(() => {})); return p; }
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 const letters = n => { let s = ''; for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 const same = (a, b) => { const n = v => (v == null || v === '' || (Array.isArray(v) && !v.length) ? null : Array.isArray(v) ? v.map(String).sort() : String(v)); return JSON.stringify(n(a)) === JSON.stringify(n(b)); };
 const lower = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
-const KEYS = FL.LEAD_FIELDS.map(f => f.k), LABEL = Object.fromEntries(FL.LEAD_FIELDS.map(f => [f.k, f.label.replace(/ \(.*$/, '')]));
 
-function cleanFields(o) {
+function cleanFields(K, o) {
   const out = {};
-  KEYS.forEach(k => {
+  K.keys.forEach(k => {
     if (!o || !(k in o)) return;
     const v = o[k], t = x => String(x).replace(/\s+/g, ' ').trim().slice(0, 2000);
     out[k] = v == null ? null : Array.isArray(v) ? v.slice(0, 30).map(t).filter(Boolean) : typeof v === 'number' && isFinite(v) ? v : t(v);
   });
   return out;
 }
-function keepChange(o) {
-  const t = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), w = waiting(o.sheet);
-  const c = { qid: crypto.randomBytes(8).toString('hex'), t: new Date().toISOString(), day: today(), who: t(o.who, 60) || 'someone', state: 'waiting', fields: cleanFields(o.fields) };
+function keepChange(K, o) {
+  const t = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), w = waiting(K, o.sheet);
+  const c = { qid: crypto.randomBytes(8).toString('hex'), t: new Date().toISOString(), day: today(), who: t(o.who, 60) || 'someone', state: 'waiting', fields: cleanFields(K, o.fields) };
   if (o.from) {
     const f = o.from;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f.lead || '') || !Array.isArray(f.upto) || f.upto.length > 500) throw bad('not a lead of the project');
@@ -259,26 +264,26 @@ function keepChange(o) {
     if (!c.add.cave) throw bad('Which cave is it in?');
   } else {
     const was = o.was || {}, mine = was.id && w.find(x => x.add && x.id === was.id && x.state === 'waiting');
-    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); return saveWaiting(o.sheet, w); }          // its new line isn't sent yet: it goes with these
-    c.base = cleanFields(o.base); c.was = { id: was.id ? t(was.id, 80) : undefined, row: was.row | 0, cave: t(was.cave, 200), station: t(was.station, 200), fields: cleanFields(was.fields) };
+    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); return saveWaiting(K, o.sheet, w); }          // its new line isn't sent yet: it goes with these
+    c.base = cleanFields(K, o.base); c.was = { id: was.id ? t(was.id, 80) : undefined, row: was.row | 0, cave: t(was.cave, 200), station: t(was.station, 200), fields: cleanFields(K, was.fields) };
   }
-  w.push(c); saveWaiting(o.sheet, w);
+  w.push(c); saveWaiting(K, o.sheet, w);
 }
 
 /** The line a change is about, or null when there is none or more than one. */
-function lineOf(leads, was) {
+function lineOf(K, leads, was) {
   if (was.id) { const x = leads.find(l => l.id === was.id); if (x) return x; }
   const place = leads.filter(l => lower(l.cave) === lower(was.cave) && lower(l.station) === lower(was.station) && !(was.id && l.id));
-  const all = place.filter(l => KEYS.every(k => same(l.fields[k], was.fields[k])));
+  const all = place.filter(l => K.keys.every(k => same(l.fields[k], was.fields[k])));
   if (all.length) return all.find(l => l.row === was.row) || (all.length === 1 ? all[0] : null);
-  const desc = place.filter(l => same(l.fields.desc, was.fields.desc));
+  const named = K === RIGS ? 'where' : 'desc', desc = place.filter(l => same(l.fields[named], was.fields[named]));
   if (desc.length) return desc.length === 1 ? desc[0] : null;
   // Reworded since (a phone's change can be days old): the only one at that station, and most of the rest still as it was.
-  const had = KEYS.filter(k => k !== 'status' && k !== 'desc' && !same(was.fields[k], null)), still = place.length === 1 && lower(was.station) ? had.filter(k => same(place[0].fields[k], was.fields[k])) : [];
+  const had = K.keys.filter(k => k !== 'status' && k !== named && !same(was.fields[k], null)), still = place.length === 1 && lower(was.station) ? had.filter(k => same(place[0].fields[k], was.fields[k])) : [];
   return still.length >= 2 && still.length * 2 > had.length ? place[0] : null;
 }
-/** FLEX's columns (three for the leads), where they are missing. again: how the spreadsheet is read once more. */
-async function addColumns(id, B, cols = NEW_COLS, again = () => openSheet(id)) {
+/** FLEX's columns (three in a list), where they are missing. again: how the spreadsheet is read once more. */
+async function addColumns(id, B, cols, again) {
   const need = cols.filter(([k]) => B.L.cols[k] === undefined);
   if (!need.length) return B;
   const g = B.tab.gridProperties || {}, gid = B.tab.sheetId, head = B.L.head - 1, from = B.rows.reduce((m, r) => Math.max(m, (r || []).length), 0), end = from + need.length;
@@ -298,8 +303,10 @@ async function addColumns(id, B, cols = NEW_COLS, again = () => openSheet(id)) {
   return again();
 }
 async function writeCells(id, B, row, cells) {
-  const data = Object.keys(cells).map(k => ({ range: `${quoted(B.tab.title)}!${letters(B.L.cols[k])}${row}`, values: [[cells[k]]] }));
-  if (data.length) await get(`${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data });
+  // A day goes in as if typed, so it becomes a date there; everything else as it is, never read as a formula.
+  const day = k => k === 'rigged' && /^\d{4}-\d\d-\d\d$/.test(cells[k]);
+  for (const [as, keys] of [['USER_ENTERED', Object.keys(cells).filter(day)], ['RAW', Object.keys(cells).filter(k => !day(k))]])
+    if (keys.length) await get(`${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: as, data: keys.map(k => ({ range: `${quoted(B.tab.title)}!${letters(B.L.cols[k])}${row}`, values: [[cells[k]]] })) });
 }
 /** The cells for these fields; `found` is two columns in some spreadsheets (who, and the day). */
 function cellsFor(L, fields, now) {
@@ -316,7 +323,7 @@ function cellsFor(L, fields, now) {
   });
   return { cells: out, left };
 }
-const said = (L, k, v) => `${LABEL[k]} ${FL.leadSheetCell({ feet: [] }, k, v) || '(empty)'}`;
+const said = (K, L, k, v) => `${K.label[k]} ${FL.leadSheetCell({ feet: [] }, k, v) || '(empty)'}`;
 const plus = (old, more) => (!more || String(old || '').includes(more) ? null : [old, more].filter(Boolean).join(' · '));
 /** A cell that is calculated is never overwritten. */
 async function noFormulas(id, B, row, cells) {
@@ -324,16 +331,16 @@ async function noFormulas(id, B, row, cells) {
   if (Object.keys(cells).some(k => /^=/.test(String(r[B.L.cols[k]] === undefined ? '' : r[B.L.cols[k]])))) throw bad('That cell is calculated in the spreadsheet', 'line');
 }
 /** One change, on the spreadsheet as just read. → the state it is in now ('done', or 'check': a new line to look at once more). */
-async function sendOne(id, B, c) {
+async function sendOne(K, id, B, c) {
   const L = B.L, by = `${c.who}, ${c.day}`;
   if (c.add) {
     if (L.leads.some(l => l.id === c.id)) return 'done';                       // sent before, the answer got lost
-    const here = L.leads.find(l => l.open && lower(l.cave) === lower(c.add.cave) && lower(l.station) === lower(c.add.station));
-    const { cells, left } = cellsFor(L, c.fields), used = B.rows.reduce((m, r, i) => (Object.keys(L.cols).some(k => k !== 'open' && String((r || [])[L.cols[k]] || '').trim()) ? i + 1 : m), L.head), row = used + 1;
+    const here = L.leads.find(l => l.open && lower(l.cave) === lower(c.add.cave) && lower(l.station) === lower(c.add.station) && (K === LEADS || same(l.fields.where, c.fields.where)));      // (two drops can start at one station)
+    const { cells, left } = cellsFor(L, c.fields), used = B.rows.reduce((m, r, i) => (Object.keys(L.cols).some(k => k !== 'open' && k !== 'no' && String((r || [])[L.cols[k]] || '').trim()) ? i + 1 : m), L.head), row = used + 1;
     Object.assign(cells, { cave: c.add.cave, recent: by, id: FL.sheetIdCell(c.id, c.add.cave, L.cols.station === undefined ? '' : c.add.station) });
     if (L.cols.station !== undefined) cells.station = c.add.station; else left.unshift('station');
-    if (!cells.status && L.cols.status !== undefined) cells.status = 'Open';
-    const notes = [here && 'maybe the same lead as another one here', left.length && left.map(k => (k === 'station' ? 'Station ' + c.add.station : said(L, k, c.fields[k]))).join(', ')].filter(Boolean).join(' · ');
+    if (K === LEADS && !cells.status && L.cols.status !== undefined) cells.status = 'Open';
+    const notes = [cells.notes, here && `maybe the same ${K === RIGS ? 'drop' : 'lead'} as another one here`, left.length && left.map(k => (k === 'station' ? 'Station ' + c.add.station : said(K, L, k, c.fields[k]))).join(', ')].filter(Boolean).join(' · ');
     if (notes) cells.notes = notes;
     Object.keys(cells).forEach(k => { if (cells[k] === '') delete cells[k]; });
     const have = (B.tab.gridProperties || {}).rowCount || 0;
@@ -343,7 +350,7 @@ async function sendOne(id, B, c) {
     c.row = row; c.sent = Date.now();
     return 'check';
   }
-  const x = lineOf(L.leads, c.was);
+  const x = lineOf(K, L.leads, c.was);
   if (!x) throw bad('FLEX can’t find that line in the spreadsheet any more. It may have been deleted or changed a lot', 'line');
   const put = {}, clash = [];
   Object.keys(c.fields).forEach(k => {
@@ -352,7 +359,7 @@ async function sendOne(id, B, c) {
     if (same(now, c.base[k])) put[k] = mine; else clash.push(k);
   });
   const { cells, left } = cellsFor(L, put, x), odd = clash.concat(left);
-  if (odd.length) { const n = plus(x.notes, `check this: ${odd.map(k => said(L, k, c.fields[k])).join(', ')} (${by})`); if (n) cells.notes = n; }
+  if (odd.length) { const n = plus(cells.notes !== undefined ? cells.notes : x.notes, `check this: ${odd.map(k => said(K, L, k, c.fields[k])).join(', ')} (${by})`); if (n) cells.notes = n; }
   if (Object.keys(cells).length) {
     if (!x.id) cells.id = FL.sheetIdCell('f' + crypto.randomBytes(6).toString('hex'), x.cave, x.station);
     await noFormulas(id, B, x.row, cells);
@@ -361,28 +368,28 @@ async function sendOne(id, B, c) {
   return 'done';
 }
 /** Send what is waiting, oldest first; → the spreadsheet as it is then. Throws (nothing lost) when Google can't be reached. */
-async function flush(id) {
-  let B = await openSheet(id), w = waiting(id);
+async function flush(K, id) {
+  let B = await openSheet(K, id), w = waiting(K, id);
   if (!w.length) return B;
-  const keepAll = () => saveWaiting(id, w);
+  const keepAll = () => saveWaiting(K, id, w);
   // New lines sent a while ago: two computers can pick the same empty line in the same second. If another lead of FLEX's sits
   // where ours went, ours goes again; if it is simply gone, someone deleted it.
   w = w.filter(c => {
     if (c.state !== 'check' || Date.now() - c.sent < CHECK_MS) return true;
-    if (B.L.leads.some(l => l.id === c.id)) { saveSent(id, c); return false; }
+    if (B.L.leads.some(l => l.id === c.id)) { saveSent(K, id, c); return false; }
     const there = B.L.leads.find(l => l.row === c.row);
     if (there && there.id) { c.state = 'waiting'; return true; }
-    saveSent(id, c); return false;
+    saveSent(K, id, c); return false;
   });
   keepAll();
   for (const c of w.slice()) {
     if (c.state !== 'waiting') continue;
     try {
-      B = await addColumns(id, B);
-      c.state = await sendOne(id, B, c);
-      if (c.state === 'done') { saveSent(id, c); w = w.filter(x => x !== c); }
+      B = await addColumns(id, B, NEW_COLS, () => openSheet(K, id));
+      c.state = await sendOne(K, id, B, c);
+      if (c.state === 'done') { saveSent(K, id, c); w = w.filter(x => x !== c); }
       keepAll();
-      B = await openSheet(id);
+      B = await openSheet(K, id);
     } catch (e) {
       if (!/^(line|look|sheet)$/.test(e.code || '')) { keepAll(); throw e; }
       c.state = 'stuck'; c.why = e.message; keepAll();
@@ -400,7 +407,7 @@ async function tidy(id, B) {
 }
 const retry = setInterval(() => {
   let names = []; try { names = fs.readdirSync(CACHE); } catch (_) {}
-  names.forEach(n => { const m = /^(.+)\.waiting\.json$/.exec(n); if (m && ID_RE.test(m[1]) && signedIn() && waiting(m[1]).some(c => c.state !== 'stuck')) leads(m[1], true).catch(e => console.warn('[sheets]', e.message)); });
+  names.forEach(n => { const m = /^([^.]+)(\.rigging)?\.waiting\.json$/.exec(n), K = m && m[2] ? RIGS : LEADS; if (m && ID_RE.test(m[1]) && signedIn() && waiting(K, m[1]).some(c => c.state !== 'stuck')) leads(m[1], true, K).catch(e => console.warn('[sheets]', e.message)); });
 }, RETRY_MS);
 if (retry.unref) retry.unref();
 
@@ -438,16 +445,16 @@ async function handle(req, res, rest, q = {}) {
     if (at === 'POST start') { const o = await body(req); if (o.sheet && !ID_RE.test(o.sheet)) throw bad('not a spreadsheet id'); return json(await start(o.sheet || null)); }
     if (at === 'GET picked') { const p = picks.get(q.state); return json(p ? { state: p.state, sheet: p.sheet, error: p.error } : { state: 'failed', error: 'Start again' }); }
     if (at === 'POST signout') { await signOut(); return json(status()); }
-    if (at === 'GET leads') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await leads(q.sheet, q.fresh === '1')); }
+    if (at === 'GET leads') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await leads(q.sheet, q.fresh === '1', q.kind === 'rigging' ? RIGS : LEADS)); }
     if (at === 'GET gear') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.read(q.sheet, q.fresh === '1')); }
     if (at === 'POST gear-change' || at === 'POST gear-drop') { const o = await body(req, 4 << 20); if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.change(o, rest === 'gear-drop')); }
     if (at === 'POST change' || at === 'POST drop') {
-      const o = await body(req, 4 << 20);
+      const o = await body(req, 4 << 20), K = o.kind === 'rigging' ? RIGS : LEADS;
       if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id');
-      if (rest === 'drop') await inTurn(o.sheet, () => saveWaiting(o.sheet, waiting(o.sheet).filter(c => c.qid !== o.qid || (o.again && Object.assign(c, { state: 'waiting', why: undefined })))));
-      else await inTurn(o.sheet, () => (Array.isArray(o.list) ? o.list.slice(0, 1000).forEach(x => keepChange(Object.assign({}, x, { sheet: o.sheet }))) : keepChange(o)));
-      while (running.has(o.sheet)) await running.get(o.sheet).catch(() => {});       // a read under way began before this change
-      return json(await leads(o.sheet, true));
+      if (rest === 'drop') await inTurn(o.sheet, () => saveWaiting(K, o.sheet, waiting(K, o.sheet).filter(c => c.qid !== o.qid || (o.again && Object.assign(c, { state: 'waiting', why: undefined })))));
+      else await inTurn(o.sheet, () => (Array.isArray(o.list) ? o.list.slice(0, 1000).forEach(x => keepChange(K, Object.assign({}, x, { sheet: o.sheet }))) : keepChange(K, o)));
+      while (running.has(o.sheet + K.ext)) await running.get(o.sheet + K.ext).catch(() => {});       // a read under way began before this change
+      return json(await leads(o.sheet, true, K));
     }
     return json({ error: 'not found' }, 404);
   } catch (e) { return json({ error: e.message, code: e.code }, 400); }

@@ -500,7 +500,7 @@
         .concat((window._pjSheet ? window._pjSheet.leads() : []).filter(x => x.active && FL.parseTarget(x.target).cave === c.cid).map(x => ({ item: x, label: x.where })));      // and the spreadsheet's
       return { key: t, kind: 'cave', icon: '🕳', title: cave, line: 'Cave', facts: [['Open leads', String(listed.length)]], desc: (pj.P.caves[c.cid] || {}).desc || '', target: t,
         cave: cv, related: () => caveRelated(c),
-        notes: FL.notesOn(pj.P, t), leads: listed.slice(0, 30), docsFor: dfc, docs: dfc ? dfc.docs : docsOn(t), canAdd: true };
+        notes: FL.notesOn(pj.P, t), leads: listed.slice(0, 30), rigs: window._pjRig ? window._pjRig.ofCave(c.cid).slice(0, 60) : [], docsFor: dfc, docs: dfc ? dfc.docs : docsOn(t), canAdd: true };
     }
     if (c.survey) {
       const t = FL.T.survey(c.cid, c.code), dfs = A.docsForCard ? A.docsForCard(c) : null;
@@ -519,7 +519,7 @@
     const leadDocs = uniq([].concat(...leads.filter(x => x.rec).map(x => docsOn(FL.T.lead(x.id))))).filter(d => !dfst || !dfst.docs.includes(d));
     return { key: t, kind: 'station', icon: '📍', title: c.name, line: 'Station · ' + cave, facts, desc: '', target: t,
       cave: cv, pos, self: { station: (c.imp ? c.imp.name : '') + '|' + c.name, target: t }, related: () => stationRelated(c),
-      notes: FL.notesOn(pj.P, t), leads: leads.map(x => ({ item: x, label: c.name, cid: c.cid, name: c.name })),
+      notes: FL.notesOn(pj.P, t), leads: leads.map(x => ({ item: x, label: c.name, cid: c.cid, name: c.name })), rigs: window._pjRig ? window._pjRig.at(t) : [],
       docsFor: dfst, leadDocs, docs: uniq((dfst ? dfst.docs : []).concat(leadDocs)), canAdd: true };
   }
   // Anything else on the map: a CalTopo or data-file feature, a My data point.
@@ -917,6 +917,7 @@
     if (nb.length) { sec(body, 'Nearby'); body.appendChild(table(nb, 'inf-near')); }
     if (s.notes.length) { sec(body, 'Notes', s.notes.length); s.notes.forEach(n => body.appendChild(A.noteEl(n))); }
     if (s.leads.length) { sec(body, 'Leads', s.leads.length); s.leads.forEach(L => body.appendChild(A.leadEl(L.cid || null, L.label, L.item))); }
+    if (s.rigs && s.rigs.length) { sec(body, 'Rigging', s.rigs.length); s.rigs.forEach(x => body.appendChild(window._pjRig.rowEl(x, s.kind === 'cave'))); }
     docSections(body, s);
     if (!s.docs.length && s.target && pj.pid) body.appendChild(el('div', 'inf-none', 'No survey notes, sketches, media or other documents for it yet.'));
     const r = el('div', 'inf-acts');

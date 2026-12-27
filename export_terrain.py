@@ -1670,6 +1670,23 @@ def get_viewer_libs(progress=print):
 INV_PHOTO_EXT = ('jpg', 'jpeg', 'png', 'webp')       # the page images an export can carry (viewer_inline.DOCS_IMAGE_EXT)
 
 
+def convert_rigging(raw):
+    """The rigging notes at the exported stations (viewer.html ffRigIndex): checked, passed on as they are. sheet: which line of the
+    project's Rigging spreadsheet; heads: for a note of the project's own, the log entries it stands on."""
+    out = []
+    for r in (raw or [])[:5000]:
+        if not isinstance(r, dict) or not r.get("id") or not r.get("target") or not isinstance(r.get("fields"), dict):
+            continue
+        entry = {"id": str(r["id"])[:90], "target": str(r["target"])[:200],
+                 "fields": {str(k)[:20]: (v if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)[:2000]) for k, v in r["fields"].items() if v is not None}}
+        if isinstance(r.get("sheet"), dict):
+            entry["sheet"] = {k: r["sheet"][k] for k in ("id", "row", "cave", "station", "at") if r["sheet"].get(k) is not None}
+        if isinstance(r.get("heads"), list):
+            entry["heads"] = [str(h)[:80] for h in r["heads"][:50]]
+        out.append(entry)
+    return out
+
+
 def convert_inventories(raw, utm_center_e, utm_center_n, zone):
     """
     Inventories as FLEX sends them (lon/lat/elev of the station or surface point, plus the record: name, mode,
@@ -1855,6 +1872,9 @@ def convert_caves(caves_path, utm_center_e, utm_center_n, progress=print, zone=N
     invs_out = convert_inventories(raw.get("inventories"), utm_center_e, utm_center_n, zone)
     if invs_out:
         out["inventories"] = invs_out
+    rigs_out = convert_rigging(raw.get("rigging"))
+    if rigs_out:
+        out["rigging"] = rigs_out
     # The FLEX project these caves belong to, and each cave's id (doc 11): the
     # phone links them without asking. Ids are random, names as the user typed.
     proj = raw.get("project")

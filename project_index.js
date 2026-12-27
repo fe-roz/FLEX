@@ -20,7 +20,7 @@ const fieldText = v => (Array.isArray(v) ? v.join(', ') : v == null ? '' : Strin
 /** What the page shows, from a replayed project P and documents D: plain data (tests read it). */
 function model(FL, P, D) {
   const caves = FL.liveCaves(P).filter(c => !c.movedTo);
-  const byCave = new Map(caves.map(c => [c.id, { id: c.id, name: c.name || c.id, files: [], noFile: [], leads: [] }]));
+  const byCave = new Map(caves.map(c => [c.id, { id: c.id, name: c.name || c.id, files: [], noFile: [], leads: [], rigs: [] }]));
   const other = { files: [], noFile: [] };
   const fieldsOf = L => FL.LEAD_FIELDS.filter(f => f.k !== 'status' && fieldText(L.fields[f.k]).trim()).map(f => [f.label, fieldText(L.fields[f.k])]);
   // Documents: each under every cave it (or one of its pages) is tagged to.
@@ -48,6 +48,10 @@ function model(FL, P, D) {
       open: FL.leadActive(L), fields: fieldsOf(L), updated: (L.updated && L.updated.t) || '' };
     if (p.cave && byCave.has(p.cave)) byCave.get(p.cave).leads.push(it); else surface.push(it);
   });
+  FL.liveRigs(P).forEach(R => {
+    const p = FL.parseTarget(R.target), c = p.cave && byCave.get(p.cave);
+    if (c) c.rigs.push({ where: p.name || '', name: R.fields.where || '', fields: FL.RIG_FIELDS.filter(f => f.k !== 'where' && R.fields[f.k] != null && R.fields[f.k] !== '').map(f => [f.label, String(R.fields[f.k])]) });
+  });
   const cmpLead = (a, b) => (b.open - a.open) || String(a.where).localeCompare(String(b.where), undefined, { numeric: true });
   const cmpFile = (a, b) => String(a.path || a.title).localeCompare(String(b.path || b.title), undefined, { numeric: true });
   const list = [...byCave.values()];
@@ -74,13 +78,15 @@ function html(M, last, updated) {
     return (o.length ? `<h4>Open leads (${o.length})</h4><ul class="leads">${o.map(leadLi).join('')}</ul>` : '<p class="none">No open leads.</p>') +
       (c.length ? `<details><summary>Closed leads (${c.length})</summary><ul class="leads">${c.map(leadLi).join('')}</ul></details>` : '');
   };
+  const rigsBlock = rs => (rs.length ? `<h4>Rigging (${rs.length})</h4><ul class="leads">` + rs.map(R => `<li data-s="${escH(('rigging ' + R.name + ' ' + R.where + ' ' + R.fields.map(x => x[1]).join(' ')).toLowerCase())}"><b>${escH(R.name || 'Drop')}</b> ${escH(R.where)}` +
+    '<dl>' + R.fields.map(([k, v]) => `<dt>${escH(k)}</dt><dd>${escH(v)}</dd>`).join('') + '</dl></li>').join('') + '</ul>' : '');
   const filesBlock = (fs, nf) => (fs.length ? `<h4>Files (${fs.length})</h4><ul class="files">${fs.map(fileLi).join('')}</ul>` : '<p class="none">No files tagged to it.</p>') +
     (nf.length ? `<details><summary>Kept in FLEX only (${nf.length})</summary><ul class="files">${nf.map(fileLi).join('')}</ul></details>` : '');
   const caveSec = c => {
     const open = c.leads.filter(L => L.open).length;
     return `<section class="cave" data-s="${escH(c.name.toLowerCase())}"><details><summary><span class="cn">${escH(c.name)}</span>` +
       `<span class="cc">${plural(open, 'open lead')} · ${plural(c.files.length, 'file')}</span></summary>` +
-      leadsBlock(c.leads) + filesBlock(c.files, c.noFile) + '</details></section>';
+      leadsBlock(c.leads) + rigsBlock(c.rigs) + filesBlock(c.files, c.noFile) + '</details></section>';
   };
   const title = M.name ? M.name + ' — project index' : 'Project index';
   return `<!DOCTYPE html>

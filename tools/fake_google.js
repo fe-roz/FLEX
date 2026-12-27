@@ -105,3 +105,7 @@ module.exports.GEAR = () => [
   { title: 'Choices', rows: [['Condition', 'Cave'], ['Good', 'Lantern Cave']] },
   { title: 'All gear', hidden: true, rows: [['Inventory'].concat(HEAD), ['Climb bag', 'Rope, 9 mm, 30 m', 2]] },
 ];
+const RIG = ['Cave', '#', 'Where', 'Station', 'Type', 'Drop (m)', 'Rope (m)', 'Anchors', 'Rebelays', 'In place', 'Last rigged', 'By', 'Notes'];
+module.exports.RIG = () => [RIG.slice(), ['Lantern Cave', '1', 'First step', 'BW1', 'Handline', '3', '9', 'Natural', '', 'Yes', '2026-06-13', 'Ana Example', ''],
+  ['Lantern Cave', '2', 'Bell pitch', 'BW14', 'Pit', '21,5', '30', '2 bolts', '1', 'No', '2026-06-13', 'Ana Example', 'Rub at the lip'],
+  ['Lantern Cave', '', '', 'BW2', '', '', '9.2'], ['Lantern Cave', '3'], ['Somewhere Else Cave', '1', 'Old shaft', 'A1', 'Pit', '12', '20']];
