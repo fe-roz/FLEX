@@ -317,6 +317,29 @@
     })));
     return out.concat(X.sheetLeads());
   }
+  /** What the open project has at these stations of a loaded file (and at no other loaded file's): [{ station, what }]. */
+  function tiedToStations(imp, names) {
+    if (!pj.pid || !names.length) return [];
+    const gone = new Set(names), out = [];
+    const cids = new Set(FL.liveCaves(pj.P).filter(c => partsOf(c.id).some(p => p.imp === imp)).map(c => c.id));
+    const at = (target, what) => {
+      const t = FL.parseTarget(target);
+      if (t.kind !== 'station' || !cids.has(t.cave) || !gone.has(t.name)) return;
+      if (partsOf(t.cave).some(p => p.imp !== imp && stationsOf(p.imp, t.name).length)) return;
+      out.push({ station: t.name, what });
+    };
+    Object.values(pj.P.leads || {}).forEach(l => { if (!l.deleted && FL.leadActive(l)) at(l.target, 'a lead'); });
+    Object.values(pj.P.sheetLeads || {}).forEach(l => { if (!l.deleted && FL.leadActive(l)) at(l.target, 'a lead'); });
+    Object.values(pj.P.notes || {}).forEach(n => { if (!n.deleted && n.text) at(n.target, 'a note'); });
+    Object.values(pj.P.rigs || {}).concat(Object.values(pj.P.sheetRigs || {})).forEach(r => { if (!r.deleted) at(r.target, 'a rigging note'); });
+    Object.values(pj.P.inventories || {}).forEach(i => { if (!i.deleted) at(i.target, 'an inventory'); });
+    Object.values((pj.D && pj.D.docs) || {}).forEach(d => {
+      if (d.deleted) return;
+      const ts = new Set(Object.keys(d.tags || {}).concat(...(d.pages || []).map(p => p.targets || [])));
+      ts.forEach(t => at(t, 'a document tag'));
+    });
+    return out;
+  }
   function leadSummary(f) {
     return [FL.statusLabel(f.status || 'open'), ...(f.types || []).slice(0, 2), f.priority ? 'P' + f.priority : '',
             f.w || f.h ? `${f.w ?? '?'}×${f.h ?? '?'} m` : '', f.confidence != null ? Math.round(f.confidence * 100) + '% sure' : ''].filter(Boolean).join(' · ');
@@ -479,6 +502,6 @@
 
   Object.assign(X, {
     multiCave, editSystem, caveSystems, systemsDialog,
-    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
+    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, tiedToStations, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
   });
 })();

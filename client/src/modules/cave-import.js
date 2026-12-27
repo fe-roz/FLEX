@@ -11,6 +11,7 @@
 
 import { parsePLT } from './compass-plt.js';
 import { isCompassDat, datToPlt } from './compass-dat.js';
+import { keepSurveyCodes, fileShift, shiftText, leadChanges, spread, stationMap } from './survey-replace.js';
 
 // ── Pure helpers (no DOM, no Cesium) ─────────────────────────────────────────
 
@@ -345,12 +346,14 @@ export function setupCaveImport({
     if (georef.mode === 'anchor') {
       entry = renderCaveSurveyAnchored(r.name, parsed, georef.station, georef.lat, georef.lon, georef.elev, georef.survey || '', georef.declination ?? null);
       if (entry) {
+        if (georef.heights) entry.georef.heights = georef.heights;
         if (georef.controlPoints && georef.controlPoints.length) entry.georef.controlPoints = georef.controlPoints;
         if (dopt) entry.displayOptions = dopt;
         if (dopt || entry.georef.controlPoints) window._rerenderCave(_caveImports.indexOf(entry));
       }
     } else {
       entry = renderCaveSurveyUTM(r.name, parsed, georef.zone, georef.south, dopt, georef.controlPoints || null);
+      if (entry && georef.heights) { entry.georef.heights = georef.heights; window._rerenderCave(_caveImports.indexOf(entry)); }   // "as in the file" (Rectify)
     }
     if (!entry) return { entry: null, why: 'georef' };
     _finishCaveLoad(entry, { recent });
@@ -395,27 +398,37 @@ export function setupCaveImport({
 
   // Survey text from a file selection: a .plt, a Breakout .json, or a Walls
   // shapefile set. Several caves in one file: the one named like this cave.
-  async function _surveyTextFromFiles(files, caveName) {
+  // → { text, breakout: its stats when it is a Breakout file }
+  async function _surveyTextFromFiles(files, imp) {
+    const caveName = imp.name;
     const pickNamed = list => list.find(c => c.name === caveName) || (list.length === 1 ? list[0] : null);
     if (isWallsSelection(files)) {
       const sets = await readWallsShapefileSets(files);
       const cs = sets.map(s => wallsToPlt(s, window.proj4));
       const c = pickNamed(cs);
       if (!c) throw new Error(`these Walls files hold ${cs.length} caves and none is named “${caveName}”`);
-      return c.plt;
+      return { text: c.plt };
     }
     const f = files[0];
     const text = await f.text();
     if (/^\s*\{/.test(text)) {
       let data; try { data = JSON.parse(text); } catch (e) { throw new Error('not valid JSON'); }
       if (!isBreakoutFile(data)) throw new Error('this JSON is not a Breakout file');
-      const cs = [...breakoutToPlt(data)];
+      const cs = [...breakoutToPlt(data, { seedFor: _seedFor })];
       const c = pickNamed(cs);
       if (!c) throw new Error(`this file holds ${cs.length} caves and none is named “${caveName}”`);
-      return c.plt;
+      return { text: c.plt, breakout: c.stats };
     }
-    if (isCompassDat(text)) return datToPlt(text).plt;     // Compass .dat: readings reduced to PLT text (compass-dat.js)
-    return text;
+    if (isCompassDat(text)) return { text: datToPlt(text).plt };     // Compass .dat: readings reduced to PLT text (compass-dat.js)
+    return { text };
+  }
+  // Where the stations of a loaded cave of this name are, for a Breakout file that doesn't place them itself.
+  function _seedFor(name) {
+    const imp = _caveImports.find(c => c.name === name && c.parsed);
+    if (!imp) return null;
+    const m = new Map();
+    stationMap(imp.parsed).forEach((s, n) => m.set(n, [s.e, s.n, s.v]));
+    return m;
   }
 
   window._replaceCaveSurvey = function(i) {
@@ -437,18 +450,32 @@ export function setupCaveImport({
     inp.click();
   };
 
-  async function _replaceCaveSurveyWith(imp, files) {
-    let text, parsed;
+  // `ready`: the survey text itself ({ text, breakout }) instead of files (an import that holds a cave already loaded).
+  // → true when it was replaced.
+  async function _replaceCaveSurveyWith(imp, files, ready = null) {
+    let text, parsed, codes = null, stats = null;
     try {
-      text = await _surveyTextFromFiles(files, imp.name);
+      const src = ready || await _surveyTextFromFiles(files, imp);
+      text = src.text; stats = src.breakout || null;
       parsed = parsePLT(text);
       if (!parsed.segments.length) throw new Error('no survey lines in it');
+      if (stats) {                         // a Breakout file's trips have no codes of their own: the old ones stay
+        codes = keepSurveyCodes(imp.parsed, parsed, text);
+        text = codes.text;
+        parsed = parsePLT(text);
+      }
     } catch (e) {
       await _flexDialog({ title: 'Can’t use that file', html: _escH(e.message || String(e)) });
       return;
     }
     const g = imp.georef;
     if (!g) { await _flexDialog({ title: 'No placement stored', html: 'This cave has no stored placement to keep.' }); return; }
+    // The whole file somewhere else than the old one (a new fix, another origin): put back on the old one, so the cave,
+    // its area labels (kept in the file's coordinates) and what was matched to the LiDAR stay together. A cave placed by
+    // the file's own coordinates alone can take the new place instead: asked below.
+    const shift = fileShift(imp.parsed, parsed), byFile = g.mode !== 'anchor' && !(g.controlPoints && g.controlPoints.length);
+    const farOff = shift.n0 > 0 && shift.d > 0.3, asFile = { text, parsed };
+    if (farOff) { text = shiftText(text, shift); parsed = parsePLT(text); }
     const plan = _replaceSurveyPlan(imp.parsed, parsed, g);
     const list = (arr, f, max = 12) => arr.slice(0, max).map(f).join(', ') + (arr.length > max ? `, … (${arr.length - max} more)` : '');
     const moveTxt = plan.moved.length
@@ -459,6 +486,25 @@ export function setupCaveImport({
       `${plan.removed.length} gone${plan.removed.length ? ' (' + list(plan.removed, _escH, 6) + ')' : ''}; ${moveTxt}.<br>` +
       `The cave keeps its placement (${g.mode === 'anchor' ? 'anchored at ' + _escH(g.station) : 'UTM zone ' + _escH(g.zone ?? parsed.utmZone ?? '?')}` +
       `${g.controlPoints && g.controlPoints.length ? ', ' + g.controlPoints.length + ' control point' + (g.controlPoints.length > 1 ? 's' : '') : ''}) and its style.`;
+    const m1 = d => (d < 10 ? d.toFixed(1) : d.toFixed(0)) + ' m';
+    if (!shift.n0) html += `<br><b style="color:#ffc266">None of the old stations are in the new file.</b> Is it the right cave?`;
+    if (codes) html += `<br>Trips: ${codes.kept} as before` + (codes.added.length ? `, ${codes.added.length} new (${list(codes.added, s => _escH(s.desc || s.code), 4)})` : '') +
+      (codes.gone.length ? `, ${codes.gone.length} no longer in the file (${list(codes.gone, s => _escH(s.desc || s.code), 4)})` : '') + '.';
+    if (stats && stats.unplaced) html += `<br><b style="color:#ffc266">${stats.unplaced} station${stats.unplaced > 1 ? 's are' : ' is'} not connected to the rest and left out.</b>`;
+    if (stats && stats.seeded) html += `<br>The file doesn’t say where its stations are: the ones you have keep their places, the new ones are worked out from their shots.`;
+    const lc = leadChanges(imp.parsed, parsed);
+    if (lc.added.length || lc.done.length || lc.gone.length) html += `<br>Leads in the file: ${lc.added.length} new, ${lc.done.length} now done, ${lc.gone.length} no longer there.`;
+    const lost = ((stats && stats.lostLeads) || []).filter(l => !l.done);
+    if (lost.length) html += `<br><b style="color:#ffc266">${lost.length} open lead${lost.length > 1 ? 's name stations' : ' names a station'} the survey doesn’t have, so ${lost.length > 1 ? 'they are' : 'it is'} not on the map:</b> ` +
+      `${list(lost, l => _escH(l.station + (l.d ? ' (' + (l.d.length > 40 ? l.d.slice(0, 40) + '…' : l.d) + ')' : '')), 20)}.`;
+    // What hangs on stations the new file doesn't have: it stays in the project but shows nowhere, on the phone neither.
+    const tied = window._pjApi && window._pjApi.tiedToStations ? window._pjApi.tiedToStations(imp, plan.removed) : [];
+    if (tied.length) html += `<div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(255,143,0,.12);color:#ffc266"><b>${tied.length} thing${tied.length > 1 ? 's are' : ' is'} tied to stations the new file doesn’t have.</b> ` +
+      `They stay in the project but won’t show on the map or the phone until they are moved to another station: ${list(tied, t => _escH(t.what + ' at ' + t.station), 8)}.</div>`;
+    if (farOff && byFile) html += `<div style="margin-top:8px;padding:8px;border-radius:6px;background:rgba(33,150,243,.14)">The new file puts the whole cave <b>${m1(shift.d)}</b> from where it is now (${m1(Math.hypot(shift.n, shift.e))} sideways, ${m1(Math.abs(shift.v))} in height).<br>` +
+      `<label><input type="radio" name="cave-replace-at" value="keep" checked> Keep the cave where it is now</label><br><label><input type="radio" name="cave-replace-at" value="file"> Use the new file’s place (area labels stay where they were)</label></div>`;
+    const wantsFile = r => { const x = r && r.box.querySelector('input[name="cave-replace-at"]:checked'); return !!(x && x.value === 'file'); };
+    let fromFile = false;
     const anchorMissing = plan.missing.some(m => m.role === 'anchor');
     let picks = [];
     if (plan.missing.length) {
@@ -472,6 +518,7 @@ export function setupCaveImport({
         { label: 'Cancel', value: null }, { label: 'Proceed', value: 'proceed', disabled: anchorMissing, danger: true },
         { label: 'Re-pick…', value: 'repick', primary: true }] });
       if (!r || !r.button) return;
+      fromFile = wantsFile(r);
       if (r.button === 'repick') {
         const names = parsed.stations.map(s => s.name).filter(Boolean);
         const dl = `<datalist id="cave-replace-names">${names.slice(0, 5000).map(n => `<option value="${_escH(n)}">`).join('')}</datalist>`;
@@ -489,20 +536,51 @@ export function setupCaveImport({
       const r = await _flexDialog({ title: 'Replace the survey of ' + _escH(imp.name) + '?', html, wide: true,
         buttons: [{ label: 'Cancel', value: null }, { label: 'Replace', value: 'ok', primary: true }] });
       if (!r || r.button !== 'ok') return;
+      fromFile = wantsFile(r);
     }
+    if (fromFile) ({ text, parsed } = asFile);
     const georef = _replaceGeoref(g, parsed, picks);
     if (!georef) { await _flexDialog({ title: 'Not replaced', html: 'The anchor station has to be one of the new file’s stations.' }); return; }
     // Place the new one first; the old one goes only once that worked. Recent
     // (and the cached text) then hold the new file with the same placement.
     const rec = { name: imp.name, georef, displayOptions: _jsonCopy(imp.displayOptions) };
+    const col = rec.displayOptions && rec.displayOptions.surveyColors;       // new trips get colours of their own
+    if (col) { const fresh = _defaultDisplayOptions(parsed).surveyColors; Object.keys(fresh).forEach(c => { if (!col[c]) col[c] = fresh[c]; }); }
     const res = await _placeCaveRecord(rec, { recent: true, rawText: text });
     if (!res.entry) {
       await _flexDialog({ title: 'Couldn’t place the new survey', html: `(${_escH(res.why)}) Nothing was changed.` });
       return;
     }
-    const at = _caveImports.indexOf(imp);
-    if (at >= 0) window._removeCaveImport(at);
+    const now = res.entry, moved = [];
+    if (typeof imp._convertFn === 'function' && typeof now._convertFn === 'function') {     // where each station is on the globe, before and after
+      const B = stationMap(now.parsed);
+      stationMap(imp.parsed).forEach((a, n) => {
+        const b = B.get(n), p = b && imp._convertFn(a.n, a.e, a.v), q = p && now._convertFn(b.n, b.e, b.v);
+        if (q) moved.push({ name: n, d: Cesium.Cartesian3.distance(p, q) });
+      });
+    }
+    if (imp.visible === false && window._toggleCaveImport) window._toggleCaveImport(_caveImports.indexOf(now), false);
+    _dropCave(imp);
     _renderCaveList();
+    const sp = spread(moved);
+    const r = await _flexDialog({ title: _escH(imp.name) + ' has its new survey', wide: true,
+      html: (sp.n ? `Checked on the map: of the ${sp.n} stations it had before, the middle one moved <b>${sp.mid.toFixed(2)} m</b>` +
+              (sp.max > 0.05 ? ` and the farthest, ${_escH(sp.at)}, ${sp.max.toFixed(2)} m.` : ' and none more than 5 cm.') : 'No station is in both files, so its place could not be checked.') +
+            (window._pjWs && window._pjWs.owns && window._pjWs.owns(imp.name) ? '<br>Press <b>Save</b> at the top to put it into the project.' : ''),
+      buttons: [{ label: 'Put the old survey back', value: 'undo' }, { label: 'Keep the new one', value: 'ok', primary: true }] });
+    if (r && r.button === 'undo') {
+      const back = await _placeCaveRecord({ name: imp.name, georef: g, displayOptions: _jsonCopy(imp.displayOptions) }, { recent: true, rawText: imp.parsed._rawText });
+      if (back.entry) { _dropCave(now); _renderCaveList(); return false; }
+      await _flexDialog({ title: 'Couldn’t put it back', html: 'The new survey is still loaded. In a project, <b>Save › Discard</b> brings the saved one back.' });
+    }
+    return true;
+  }
+  // Out of the list because another version of it took its place (no "Unloaded" message).
+  function _dropCave(imp) {
+    const at = _caveImports.indexOf(imp), w = window._ws, was = w && w.switching;
+    if (at < 0) return;
+    if (w) w.switching = true;
+    try { window._removeCaveImport(at); } finally { if (w) w.switching = was; }
   }
 
   // Load several records; caves already loaded (by name) are skipped.
@@ -1220,7 +1298,12 @@ export function setupCaveImport({
     catch (e) { throw new Error('not valid JSON (' + e.message + ')'); }
     if (!isBreakoutFile(data)) throw new Error('this JSON is not a Breakout file');
     let placed = 0;
-    for (const c of breakoutToPlt(data)) {
+    // A cave already loaded is updated, keeping its placement (it asks first); a second copy of it, placed by the file,
+    // would take the first one's place in the project.
+    const again = [];
+    for (const c of breakoutToPlt(data, { seedFor: _seedFor })) {
+      const have = _caveImports.find(i => i.name === c.name && i.parsed && i.georef);
+      if (have) { again.push([have, c]); placed++; continue; }
       if (!c.zone) { console.warn('[breakout] no UTM zone for', c.name, '- skipped'); continue; }
       const parsed = parsePLT(c.plt);
       parsed._fileName = c.name;
@@ -1231,8 +1314,16 @@ export function setupCaveImport({
       placed++;
       const st = c.stats;
       console.log(`[breakout] "${c.name}": ${st.trips} trips, ${st.shots} shots, ${st.stations} stations, ` +
-                  `${st.leads} leads` + (st.unplaced ? `, ${st.unplaced} stations not connected (left out)` : ''));
+                  `${st.leads} leads` + (st.unplaced ? `, ${st.unplaced} stations not connected (left out)` : '') + (st.lostLeads.length ? `, ${st.lostLeads.length} leads at stations the survey doesn't have (left out)` : ''));
     }
+    if (again.length) setTimeout(async () => {
+      const same = [];
+      for (const [have, c] of again) {
+        if (keepSurveyCodes(have.parsed, parsePLT(c.plt), c.plt).text === have.parsed._rawText) { same.push(c.name); continue; }
+        await _replaceCaveSurveyWith(have, null, { text: c.plt, breakout: c.stats });
+      }
+      if (same.length) await _flexDialog({ title: 'Nothing new in ' + (same.length > 1 ? same.length + ' caves' : 'one cave'), html: `The same survey as the one loaded, left as it is: ${same.map(_escH).join(', ')}.` });
+    }, 0);
     return placed;
   }
 
