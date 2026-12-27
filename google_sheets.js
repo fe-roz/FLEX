@@ -199,6 +199,13 @@ async function openSheet(K, id) {
   }
   throw bad(K.none, 'sheet');
 }
+/** The caves an Overview spreadsheet lists (its "Caves" tab), for a project that hasn't got them yet: names, or none. */
+async function cavesOf(id) {
+  const o = await get(`${SHEETS}/${id}?fields=${encodeURIComponent('sheets(properties(title,hidden,sheetType))')}`);
+  const t = (o.sheets || []).map(s => s.properties).find(p => !p.hidden && (!p.sheetType || p.sheetType === 'GRID') && /^(caves|cave list)$/i.test(p.title.trim()));
+  if (!t) return [];
+  return FL.readCaveSheet((await get(`${SHEETS}/${id}/values/${encodeURIComponent(quoted(t.title))}`)).values || []) || [];
+}
 const answer = (id, B) => Object.assign({ sheet: id, title: B.title, tab: B.tab.title, gid: B.tab.sheetId, at: new Date().toISOString() }, B.L);
 const running = new Map(), last = new Map();
 async function leads(id, fresh, K = LEADS) {
@@ -342,7 +349,9 @@ async function sendOne(K, id, B, c) {
     const here = L.leads.find(l => l.open && lower(l.cave) === lower(c.add.cave) && lower(l.station) === lower(c.add.station) && (K === LEADS || same(l.fields.where, c.fields.where)));      // (two drops can start at one station)
     if (K === FILES) {
       // Somebody listed that file already: the line gets what it has nothing about, and keeps the rest.
-      const all = L.leads.filter(l => FL.sameFile(l.station, c.add.station)), x = all.length === 1 && !all[0].id && all[0];
+      let all = L.leads.filter(l => FL.sameFile(l.station, c.add.station));
+      if (all.length > 1 && c.fields.dir) all = all.filter(l => FL.inFolder(`${c.fields.dir}/x`, l.fields.dir));      // several of that name: the one in its folder
+      const x = all.length === 1 && !all[0].id && all[0];
       if (x) {
         const { cells } = cellsFor(L, Object.fromEntries(Object.entries(c.fields).filter(([k, v]) => same(x.fields[k], null) || (k === 'notes' && /^In [^,;.·]+$/i.test(x.fields.notes) && /^In /.test(v)))));       // ("In Inbox": it isn't any more)
         cells.id = FL.sheetIdCell(c.id, x.cave, x.station);
@@ -461,6 +470,7 @@ async function handle(req, res, rest, q = {}) {
     if (at === 'GET picked') { const p = picks.get(q.state); return json(p ? { state: p.state, sheet: p.sheet, error: p.error } : { state: 'failed', error: 'Start again' }); }
     if (at === 'POST signout') { await signOut(); return json(status()); }
     if (at === 'GET leads') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await leads(q.sheet, q.fresh === '1', kindOf(q.kind))); }
+    if (at === 'GET caves') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json({ caves: await cavesOf(q.sheet) }); }
     if (at === 'GET gear') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.read(q.sheet, q.fresh === '1')); }
     if (at === 'POST gear-change' || at === 'POST gear-drop') { const o = await body(req, 4 << 20); if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.change(o, rest === 'gear-drop')); }
     if (at === 'POST change' || at === 'POST drop') {

@@ -432,7 +432,7 @@
   // what is about a file in FLEX is the tags of its document. (Its `station` is the file's name, and it has no cave of its own.)
   const FILE_LIST = { kind: 'files', op: 'file', fields: [
     { k: 'type', label: 'Type', kind: 'text' }, { k: 'caves', label: 'Caves', kind: 'many' }, { k: 'about', label: 'About', kind: 'text' },
-    { k: 'date', label: 'Date', kind: 'day' }, { k: 'by', label: 'By', kind: 'text' }, { k: 'notes', label: 'Notes', kind: 'text' }, { k: 'link', label: 'Link', kind: 'text' }] };
+    { k: 'date', label: 'Date', kind: 'day' }, { k: 'by', label: 'By', kind: 'text' }, { k: 'notes', label: 'Notes', kind: 'text' }, { k: 'link', label: 'Link', kind: 'text' }, { k: 'dir', label: 'Folder', kind: 'text' }] };
   const ropeLine = (f, len = v => v + ' m') => [f.type, f.drop != null ? (typeof f.drop === 'number' ? len(f.drop) : f.drop) : '', f.rope != null ? 'rope ' + (typeof f.rope === 'number' ? len(f.rope) : f.rope) : '', f.inplace ? (f.inplace === 'Yes' ? 'rope in place' : f.inplace === 'No' ? 'no rope in place' : 'rope partly in place') : ''].filter(Boolean).join(' · ');
   // (len: a length in metres in the units shown.) A project's rigging notes go in order from the entrance.
   const byDrop = (a, b) => (Number(a.fields.no) || 1e9) - (Number(b.fields.no) || 1e9) || String(a.fields.where || '').localeCompare(String(b.fields.where || ''), undefined, { numeric: true });
@@ -473,7 +473,7 @@
     by: ['by', 'rigged by', 'who'], notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'],
   };
   const FILE_COLS = {
-    station: ['file', 'file name'], type: ['type', 'kind'], caves: ['caves', 'cave'], about: ['about', 'what it is about'], date: ['date'], by: ['by', 'made by', 'author'],
+    station: ['file', 'file name'], type: ['type', 'kind'], caves: ['caves', 'cave'], about: ['about', 'what it is about'], date: ['date'], by: ['by', 'made by', 'author', 'authors', 'author / team'], dir: ['folder', 'in folder'],
     notes: ['notes', 'note', 'comments'], link: ['link', 'url'], recent: ['recently added'], id: ['flex id'],
   };
   const RECENT_DAYS = 30;
@@ -489,10 +489,13 @@
   function leadSheetCell(L, k, v) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
     if (k === 'status') return statusLabel(v);
-    if (Array.isArray(v)) return v.join(', ');
+    if (Array.isArray(v)) return v.join((L.sep && L.sep[k]) || ', ');
     if (typeof v === 'number') return L.feet.includes(k) ? +(v / FT).toFixed(1) : v;
     return k === 'priority' && /^\d+$/.test(v) ? Number(v) : String(v);
   }
+  // Several names in one cell: "Lantern Cave, Paper Moon Cave", or with ";" (then a comma is part of a name). A comma in brackets
+  // is part of what is said there: "rope (30, 15), dig".
+  const cellList = (v, sep) => String(v == null ? '' : v).split(/;/.test(sep || '') ? /;/ : /[,;](?![^(]*\))/).map(x => x.trim()).filter(Boolean);
   const readLeadSheet = rows => readSheet(rows, LISTS.leads), readRigSheet = rows => readSheet(rows, LISTS.rigging), readFileSheet = rows => readSheet(rows, FILE_LIST);
   /** (`leads` in the answer: the lines, whichever list it is.) */
   function readSheet(rows, K) {
@@ -509,6 +512,13 @@
     if (head < 0) return null;
     const feet = k => /\((ft|feet|foot|')\)/i.test(cell(rows[head][col[k]]));
     const pickOf = (list, v) => { const l = v.toLowerCase(); const hit = list.find(x => (Array.isArray(x) ? x[1] : x).toLowerCase() === l || (Array.isArray(x) && x[0] === l)); return hit ? (Array.isArray(hit) ? hit[0] : hit) : v; };
+    // How people part names in each of those columns: FLEX reads and writes them the same way.
+    const sep = {};
+    K.fields.filter(fd => fd.kind === 'many' && COLS[fd.k] && col[fd.k] !== undefined).forEach(fd => {
+      let semi = 0, comma = 0;
+      for (let i = head + 1; i < rows.length; i++) { const v = cell((rows[i] || [])[col[fd.k]]).replace(/\([^)]*\)/g, ''); if (v.includes(';')) semi++; else if (v.includes(',')) comma++; }
+      if (semi > comma) sep[fd.k] = '; ';
+    });
     const leads = [], ids = new Set();
     rows.slice(head + 1).forEach((r, i) => {
       const at = k => (col[k] === undefined ? '' : cell((r || [])[col[k]])), f = {};
@@ -517,7 +527,7 @@
         const v = at(fd.k);
         if (!v || !COLS[fd.k]) return;
         const list = fd.list ? LEAD[fd.list] : fd.choices || [];
-        if (fd.kind === 'many') f[fd.k] = v.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => pickOf(list, x));
+        if (fd.kind === 'many') f[fd.k] = cellList(v, sep[fd.k]).map(x => pickOf(list, x));
         else if (fd.kind === 'one') f[fd.k] = pickOf(list, v);
         else if (fd.kind === 'num') {
           const m = /^(-?\d+(?:[.,]\d+)?)\s*(m|ft|feet|')?$/i.exec(v);
@@ -537,7 +547,7 @@
       if (at('foundOn')) o.foundOn = at('foundOn');
       leads.push(o);
     });
-    return { head: head + 1, leads, cols: col, feet: (rig ? ['drop', 'rope'] : files ? [] : ['w', 'h', 'seen']).filter(k => col[k] !== undefined && feet(k)), no: (rig ? ['station', 'where', 'drop', 'rope'] : files ? ['type', 'caves', 'about', 'link'] : ['station', 'status', 'desc']).filter(k => col[k] === undefined) };
+    return { head: head + 1, leads, cols: col, sep, feet: (rig ? ['drop', 'rope'] : files ? [] : ['w', 'h', 'seen']).filter(k => col[k] !== undefined && feet(k)), no: (rig ? ['station', 'where', 'drop', 'rope'] : files ? ['type', 'caves', 'about', 'link'] : ['station', 'status', 'desc']).filter(k => col[k] === undefined) };
   }
 
   // ── What a file is about, in words and in tags ───────────────────────────
@@ -562,8 +572,9 @@
     return { ids: out, left: left.trim() };                                                     // left: the words that are no cave's name
   };
   const cavesIn = (text, names) => caveScan(text, names).ids;
-  /** The surveys, stations and ranges of stations a text names, in these caves, as tags. */
-  function placesIn(text, names, cids) {
+  /** The surveys, stations and ranges of stations a text names, in these caves, as tags. prose: longer notes, where a survey's
+   *  code counts only beside the word survey ("US" is mostly not survey US). */
+  function placesIn(text, names, cids, { prose = false } = {}) {
     const out = [], put = t => { if (!out.includes(t)) out.push(t); }, s = String(text || '').replace(/_/g, ' ');
     cids.forEach(cid => {
       const st = n => names.station(cid, n), codes = names.codes(cid) || [];
@@ -575,7 +586,7 @@
       const words = rest.split(/[^\p{L}\p{N}.'-]+/u).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
       words.forEach((w, i) => {
         if (/\d/.test(w) && /\p{L}/u.test(w)) { const n = st(w); if (n) { put(T.station(cid, n)); return; } }
-        if (codes.includes(w) && (w.length > 1 || /^surveys?$/i.test(words[i - 1] || ''))) put(T.survey(cid, w));
+        if (codes.includes(w) && ((w.length > 1 && !prose) || /^surveys?$/i.test(words[i - 1] || '') || (w.length > 1 && /^surveys?$/i.test(words[i + 1] || '')))) put(T.survey(cid, w));
       });
     });
     return out;
@@ -595,6 +606,11 @@
   const baseName = n => String(n || '').split('/').pop(), noExt = n => baseName(n).replace(/\.[a-z][a-z0-9]{0,9}$/i, '');
   /** Is it the same file by name? (People leave the ending out.) */
   const sameFile = (a, b) => { const x = plainWords(baseName(a)), y = plainWords(baseName(b)); return !!x && (x === y || x === plainWords(noExt(b)) || plainWords(noExt(a)) === y); };
+  /** Is the file (its path) in the folder a line names? The line may leave out the folders above it. */
+  function inFolder(p, dir) {
+    const f = String(p || '').replace(/^@[^/]+\//, '').split('/').slice(0, -1).map(plainWords), d = String(dir || '').replace(/\\/g, '/').split('/').filter(x => x.trim() && x !== '.').map(plainWords);
+    return d.length > 0 && d.length <= f.length && d.every((x, i) => x === f[f.length - d.length + i]);
+  }
   const KIND_TYPE = { 'sketch-plan': 'Survey scan', 'sketch-profile': 'Survey scan', 'cross-sections': 'Survey scan', 'shot-table': 'Survey scan', notes: 'Survey scan', topodroid: 'Survey data', 'trip-report': 'Trip report',
     map: 'Finished map', photo: 'Photo', video: 'Video', letter: 'Article', other: 'Other' };
   const fileType = d => (d.folder && docMedia(d) ? 'Photo album' : KIND_TYPE[d.kind] || d.kind || 'Other');
@@ -2156,6 +2172,40 @@
     return { caves: out, surface: [...surfaceSurveys].filter(s => !votes[s]).sort() };
   }
 
+  // Caves by the names people gave the surveys. A big survey file (a valley in one Compass project) often has a survey a cave,
+  // with the cave's name as its description: "Lantern Cave", "Side leads -Lantern", "Ridge surface survey".
+  //   list: [{ code, desc }] · known: the names the project and its lists already have
+  // → { caves: [{ name, surveys, known }], surface: [codes], rest: [codes without a description] }
+  // known false: a name nobody's list has, so a person should look at it.
+  function namedCaves(list, known) {
+    const K = { caves: [...new Set((known || []).map(n => String(n || '').trim()).filter(Boolean))].map((n, i) => ({ id: i, name: n, names: [n] })) };
+    const caves = new Map(), surface = [], rest = [], put = (key, name, code, is) => { const c = caves.get(key) || caves.set(key, { name, surveys: [], known: is }).get(key); c.surveys.push(code); };
+    list.forEach(({ code, desc }) => {
+      const text = String(desc || '').replace(/\s+/g, ' ').trim(), whole = plainWords(text);
+      if (!whole) { rest.push(code); return; }
+      if (/\bsurface\b/i.test(text) && !K.caves.some(c => plainWords(c.name) === whole)) { surface.push(code); return; }
+      // The whole of it, else the part after a dash ("Side leads -Lantern"), else the one before. Without "Cave" at the end only
+      // if one cave can be meant. A cave it is only near does not count: "small pit near Lantern Cave".
+      const parts = [text].concat(text.replace(/\b(near|above|below|under|behind|beside|by|next to|close to)\b.*$/i, '').split(/\s+-\s*|-\s+|[–—]/).reverse()).filter(t => plainWords(t));
+      let hit = [];
+      for (const f of [plainWords, s => plainWords(s).replace(/ (cave|caves|pit)$/, '')]) for (const t of parts) if (!hit.length) { const l = K.caves.filter(c => f(c.name) === f(t)); if (l.length === 1) hit = l; }
+      if (hit.length) put('k' + hit[0].id, hit[0].name, code, true);
+      else put('n' + whole, text.replace(/^[?\s-]+|[?\s-]+$/g, '').slice(0, 60) || text.slice(0, 60), code, false);
+    });
+    return { caves: [...caves.values()], surface, rest };
+  }
+  /** The project's caves as its Overview spreadsheet lists them (the "Caves" tab: a line of headings with Cave): their names, or null. */
+  function readCaveSheet(rows) {
+    const cell = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    for (let i = 0; i < Math.min((rows || []).length, 15); i++) {
+      const k = (rows[i] || []).findIndex(v => /^(cave|cave name|name of the cave)$/i.test(cell(v)));
+      if (k < 0) continue;
+      const seen = new Set();
+      return rows.slice(i + 1).map(r => cell((r || [])[k]).slice(0, 60)).filter(n => { const w = plainWords(n); return w && !/^(the )?(whole|all of the|entire) (project|area)$/.test(w) && !seen.has(w) && seen.add(w); });
+    }
+    return null;
+  }
+
   // ── Systems and multi-cave survey files (doc 14, rule 3) ───────────────────
   // Totals of a system: length adds up; depth is the deepest cave's, or — when statsOf gives the heights (lo / hi, m) —
   // the span of all of them together (caves of one system are connected, so the system is as deep as its extremes).
@@ -2984,7 +3034,7 @@
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

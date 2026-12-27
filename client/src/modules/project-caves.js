@@ -6,7 +6,7 @@
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js
-  const { pj, FL, toast, $, choose, record, dialog, el, esc, fnv, when, ensureAuthor, btn } = X;
+  const { pj, FL, toast, $, choose, record, recordMany, dialog, el, esc, fnv, when, ensureAuthor, btn } = X;
   // defined in a later part: called only after every part has loaded
   const docByPage = (...a) => X.docByPage(...a);
   const docOpen = (...a) => X.docOpen(...a);
@@ -36,6 +36,7 @@
     });
     return out;
   }
+  const plainName = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const surfaceMarked = (file, code) => { const f = pj.P && pj.P.cavefiles[file]; return !!(f && !f.removed && (f.surface || []).includes(code)); };
   function suggest(imp) {
     const dopt = imp.displayOptions || {};
@@ -51,7 +52,8 @@
     const opts = FL.liveCaves(pj.P).map(c => ({ label: (c.id === cur ? '✓ ' : '') + c.name, sub: 'this file is part of it', value: 'c:' + c.id }));
     opts.push({ label: ['plus', `A new cave “${imp.name}”`], sub: 'the whole file', value: 'new', primary: !opts.length });
     const multiNow = !!(pj.P.cavefiles[imp.name] && pj.P.cavefiles[imp.name].multi);
-    if (sug.caves.length > 1 || multiNow) opts.push({ label: ['scissors', multiNow ? 'Caves in this multi-cave file…' : `${sug.caves.length} caves in this file`], sub: multiNow ? 'change which survey belongs to which cave' : 'a multi-cave file: surveys joined underground form a cave: ' +
+    const named = FL.namedCaves(codesOf(imp), FL.liveCaves(pj.P).map(c => c.name).concat(X.listCaves ? X.listCaves() : [])).caves.filter(c => c.known).length;
+    if (sug.caves.length > 1 || multiNow || named > 1) opts.push({ label: ['scissors', multiNow ? 'Caves in this multi-cave file…' : sug.caves.length > 1 ? `${sug.caves.length} caves in this file` : 'Several caves in this file…'], sub: multiNow ? 'change which survey belongs to which cave' : 'a multi-cave file: surveys joined underground form a cave: ' +
       sug.caves.map(c => c.surveys.slice(0, 3).join(', ') + (c.surveys.length > 3 ? '…' : '')).join(' · '), value: 'split' });
     if (cur) opts.push({ label: 'Unlink this file', value: 'unlink' });
     const r = await choose(`“${imp.name}” is…`, 'Notes, leads and documents hang on project caves, so a renamed or re-versioned file stays the same cave.', opts);
@@ -98,6 +100,8 @@
     const list = codesOf(imp), codes = list.map(x => x.code);
     const g = FL.fileGroups(pj.P, imp.name, codes);
     const base = imp.name.replace(/\.(plt|json)$/i, '');
+    const mine = FL.liveCaves(pj.P), sheet = X.sheetCaves ? await X.sheetCaves() : [];              // names the project and its spreadsheet have
+    const named = FL.namedCaves(list, mine.map(c => c.name).concat(sheet));
     const caves = [], assign = {};
     let seq = 0;
     const addCave = (id, name) => { const c = { key: 'k' + (++seq), id: id || FL.uid(10), name, isNew: !id }; caves.push(c); return c; };
@@ -111,17 +115,26 @@
       });
       codes.forEach(sv => { if (!assign[sv]) assign[sv] = sug.surface.includes(sv) || surfaceMarked(imp.name, sv) ? 'surface' : 'unsorted'; });
     };
+    // A cave for each name the surveys have as their description; those no list knows come first, to be looked at.
+    const fromNames = () => {
+      const ids = new Map(mine.map(c => [plainName(c.name), c.id]));
+      caves.length = 0; Object.keys(assign).forEach(k => delete assign[k]);
+      named.caves.slice().sort((a, b) => a.known - b.known).forEach(c => { const k = addCave(ids.get(plainName(c.name)), c.name); k.unsure = !c.known; c.surveys.forEach(sv => { assign[sv] = k.key; }); });
+      codes.forEach(sv => { if (!assign[sv]) assign[sv] = named.surface.includes(sv) || surfaceMarked(imp.name, sv) ? 'surface' : 'unsorted'; });
+    };
     if (g.multi || g.caves.length > 1) {
       g.caves.forEach(c => { const k = addCave(c.id, c.name); k.isNew = false; c.surveys.forEach(sv => { assign[sv] = k.key; }); });
       g.surface.forEach(sv => { assign[sv] = 'surface'; });
       codes.forEach(sv => { if (!assign[sv]) assign[sv] = 'unsorted'; });
-    } else fromSuggestion();
+    } else if (named.caves.filter(c => c.known).length > 1) fromNames(); else fromSuggestion();
     const body = el('div', 'pj-form'), top = el('div', 'pj-f'), tbl = el('div', 'pj-f');
     body.append(top, tbl);
     const label = c => c.name || '(unnamed cave)';
     function paint() {
       top.textContent = '';
-      top.appendChild(el('div', 'pj-f-l', 'Caves in this file'));
+      top.appendChild(el('div', 'pj-f-l', `Caves in this file (${caves.length})`));
+      const odd = caves.filter(c => c.unsure).length;
+      if (odd) top.appendChild(el('div', 'pj-sub', `The first ${odd === 1 ? 'name is' : odd + ' names are'} from the survey file only, not in the project or its spreadsheet. Look at ${odd === 1 ? 'it' : 'them'} before saving: a passage of another cave can be given to that cave below.`));
       caves.forEach(c => {
         const row = el('div', 'pj-row'), inp = el('input', 'pj-input'); inp.value = c.name; inp.placeholder = 'Cave name';
         inp.addEventListener('input', () => { c.name = inp.value; tbl.querySelectorAll(`option[value="${c.key}"]`).forEach(o => { o.textContent = label(c); }); });
@@ -131,6 +144,7 @@
       });
       const row = el('div', 'pj-row');
       row.append(btn(['plus', 'Add a cave'], () => { addCave(null, ''); paint(); }, 'small'), btn('Start from the caves FLEX finds', () => { fromSuggestion(); paint(); }, 'small'));
+      if (named.caves.length > 1) row.append(Object.assign(btn('Name them by their surveys', () => { fromNames(); paint(); }, 'small'), { title: 'A cave for each name in the surveys’ descriptions' }));
       top.appendChild(row);
       tbl.textContent = '';
       tbl.appendChild(el('div', 'pj-f-l', 'Surveys: which cave, or not part of one'));
@@ -160,7 +174,7 @@
       map[sv] = a === 'surface' ? 'surface' : c ? { cave: c.id, name: (c.name || '').trim().slice(0, 60) || base } : 'unsorted';
     });
     const plan = FL.planMulti(pj.P, imp.name, codes, map, () => FL.uid(10));
-    for (const o of plan.ops) { const d = Object.assign({}, o); delete d.op; await record(o.op, d); }
+    if (plan.ops.length) { if (!(await recordMany(plan.ops))) return; X.refresh('cave.set'); }                 // (a valley can be a hundred caves: saved together)
     const empty = g.caves.filter(c => !plan.caves[c.id]);
     toast(plan.ops.length ? `${imp.name}: ${Object.keys(plan.caves).length} cave${Object.keys(plan.caves).length === 1 ? '' : 's'}` + (empty.length ? `; “${empty[0].name}” has no survey here now` : '') : 'Nothing changed');
   }
