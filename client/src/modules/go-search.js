@@ -204,10 +204,12 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
     Object.keys(caves).forEach(cid => {
       const c = caves[cid]; if (!c || c.removed) return;
       out.push({ type: 'Cave', label: c.name || 'Cave', sub: 'cave', run: () => goCave(cid) });
-      let n = 0;
+      const seen = new Set();                              // a station is listed again wherever a chain of shots starts
       try {
-        A.partsOf(cid).forEach(({ imp }) => (imp.parsed.stations || []).forEach(s => {
-          if (n++ < 4000) out.push({ type: 'Station', label: s.name, sub: (c.name || '') + (s.survey ? ' › ' + s.survey : ''), rank: -1, run: () => A.flyTo(cid, s.name) });
+        A.partsOf(cid).forEach(({ imp, codes }) => (imp.parsed.stations || []).forEach(s => {
+          if (!s.name || seen.has(s.name) || (codes && !codes.has(s.survey || ''))) return;
+          seen.add(s.name);
+          out.push({ type: 'Station', label: s.name, sub: (c.name || '') + (s.survey ? ' › ' + s.survey : ''), rank: -1, run: () => A.flyTo(cid, s.name) });
         }));
       } catch (_) {}
     });

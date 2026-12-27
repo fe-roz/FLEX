@@ -190,5 +190,21 @@ const L4 = (l, r, u, d) => ({ l, r, u, d });
   ok('fitColourRange: positive depth untouched, none -> null', X.fitColourRange([2, 40], 'depth', pr).lo === 2 && X.fitColourRange([], 'depth', pr) === null);
 }
 
+// ── Where on a shot a click is (cave-layers.js) ──────────────────────────────
+{
+  const CL = require(path.join(__dirname, '..', 'client', 'src', 'modules', 'cave-layers.js'));
+  const e = (x, y, depth = 10) => ({ x, y, depth }), line = [e(0, 0), e(300, 0), e(300, 30)];
+  const h = CL.shotAt(line, { x: 20, y: 3 });
+  ok('shotAt: the first shot, near its start', h.k === 0 && near(h.t, 20 / 300, 1e-9) && CL.endAt(h) === 0, h);
+  ok('endAt: the middle is no station', CL.endAt(CL.shotAt(line, { x: 150, y: 0 })) === -1 && CL.endAt(CL.shotAt(line, { x: 60, y: 0 })) === -1);
+  ok('endAt: the far end', CL.endAt(CL.shotAt(line, { x: 280, y: -2 })) === 1);
+  ok('endAt: a short shot keeps its middle', CL.endAt(CL.shotAt(line, { x: 300, y: 15 })) === -1 && CL.endAt(CL.shotAt(line, { x: 303, y: 28 })) === 1);
+  const p = CL.shotAt([e(0, 0, 2), e(100, 0, 18)], { x: 50, y: 0 });
+  ok('shotAt: how far along is in the cave, not on the screen', near(p.t, 0.1, 1e-9), p);
+  const c = CL.shotAt([e(100, 100, 9), null, null], { x: 110, y: 100 }, (k, d) => (k === 0 ? { x: 900, y: 100, depth: d, t: 0.6 } : null));
+  ok('shotAt: the other end behind the camera', c.k === 0 && c.t < 0.6 && c.px[1] === Infinity && CL.endAt(c) === 0, c);
+  ok('shotAt: nothing in view', CL.shotAt([null, null], { x: 0, y: 0 }, () => null) === null && CL.endAt(null) === -1);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
