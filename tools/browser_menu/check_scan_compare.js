@@ -70,7 +70,7 @@ const parsed = { surveys: [{ code: 'B' }], stations: ['B1', 'B2', 'B3', 'B4', 'B
   await p.waitForSelector('.pjo-dir.pjo-proj');
   await p.click('.pjo-dir.pjo-proj');
   await p.click('.pj-modal button:has-text("Open this folder")');
-  await p.waitForFunction(() => window._pj.pid === 'pp1');
+  await p.waitForFunction(() => window._pj.pid === 'pp1' && window._pj.D && window._pj.D.docs.d1);      // its records are read too
   for (const buf of [P1, P2]) {
     const r = await fetch(`http://127.0.0.1:${PORT}/api/lib/blob?ext=png&project=pp1`, { method: 'POST', body: buf });
     ok('page image stored', r.ok);

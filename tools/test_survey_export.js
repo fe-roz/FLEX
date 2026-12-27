@@ -155,7 +155,7 @@ ok('plt: and again: written twice, same text', SE.plt(SE.model(Q, { name: 'Cave 
   // A FLEX/Survey exports folder that is a link out of the project.
   const out2 = path.join(dir, 'outside'); fs.mkdirSync(out2);
   lib.setProject('sx2', 'Linked');
-  const pd2 = lib.projDir('sx2'); fs.symlinkSync(out2, path.join(pd2, 'FLEX', 'Survey exports'));
+  const pd2 = lib.projDir('sx2'); fs.mkdirSync(path.join(pd2, 'FLEX')); fs.symlinkSync(out2, path.join(pd2, 'FLEX', 'Survey exports'));
   bad('a folder that leads out of the project', 'Cave Ridge', [{ name: 'a.svx', text: 'x' }], 'sx2');
   ok('…and wrote nothing there', fs.readdirSync(out2).length === 0, fs.readdirSync(out2));
   let threw = false; try { lib.surveyExport('nope', 'Cave Ridge', [{ name: 'a.svx', text: '' }]); } catch (_) { threw = true; }

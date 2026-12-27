@@ -89,6 +89,8 @@ async function openApp(phone, url) {
 
 /** Imports a zip (a path, or bytes) and waits for the outcome message. */
 async function importZip(page, zip, outcome = 'ready to use offline') {
+  // The last import's message goes first: "Import failed" from that one would end the wait before this one is done.
+  await page.evaluate(() => { document.getElementById('status').textContent = ''; });
   await page.setInputFiles('#zip', Buffer.isBuffer(zip) ? { name: 'map.zip', mimeType: 'application/zip', buffer: zip } : zip);
   await waitForStatus(page, outcome);
 }

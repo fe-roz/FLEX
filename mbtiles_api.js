@@ -167,6 +167,7 @@ module.exports = function ({ library, mineDir, python }) {
     const dir = mapsDir(scope);
     const name = library.safeName(String(q.name || 'Map').replace(/\.mbtiles$/i, ''));
     const file = path.join(dir, name + '.mbtiles'), part = file + '.part';
+    if (library.guardWrite) library.guardWrite(dir);   // never into a look-only folder
     fs.mkdirSync(dir, { recursive: true });
     const bytes = await receive(req, part);
     try {

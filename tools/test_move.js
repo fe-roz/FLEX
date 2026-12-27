@@ -18,7 +18,8 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
 (async () => {
-  lib.setProject('mv1', 'Test Hills');
+  fs.mkdirSync(path.join(dir, 'Test Hills'));
+  lib.setProject('mv1', 'Test Hills', path.join(dir, 'Test Hills'));
   const pd = lib.projDir('mv1');
   const P = (...a) => path.join(pd, ...a);
   ok('new folder: the locked layout', lib.LAYOUT.every(d => fs.existsSync(P(d))) && !fs.existsSync(P('To sort')) && fs.existsSync(P('Read me.txt')));

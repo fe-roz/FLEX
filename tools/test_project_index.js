@@ -17,7 +17,8 @@ const ok = (label, cond, info) => { if (cond) pass++; else { fail++; console.err
 const H = '0'.repeat(63);
 
 (async () => {
-  lib.setProject('px1', 'Test Basin');
+  lib.setProject('px1', 'Test Basin', path.join(process.env.FLEX_PROJECTS_DIR, 'Test Basin'));
+  fs.mkdirSync(path.join(process.env.FLEX_PROJECTS_DIR, 'Test Basin', 'Inventory'));      // as an older project has it
   const pd = lib.projDir('px1'), sc = 'p-px1', w = { who: 'Tester' };
   const add = (op, x) => lib.append(sc, Object.assign({ op }, w, x));
   const doc = (op, x) => lib.append('docs', Object.assign({ op }, w, x), 'px1');

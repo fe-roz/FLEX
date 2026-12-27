@@ -119,6 +119,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   /** Where a tiles folder of a project is: FLEX/Maps/<folder>, or FLEX maps/<folder> from before. */
   const mapsDir = (pd, folder) => { const o = path.join(pd, OLD_MAPS, folder); return !fs.existsSync(path.join(pd, ...MAPS.split('/'), folder)) && fs.existsSync(o) ? o : path.join(pd, ...MAPS.split('/'), folder); };
   function moveDir(src, dest) {
+    if (library.guardWrite) library.guardWrite(dest);                          // never into a look-only folder (a link could lead there)
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     try { fs.renameSync(src, dest); }
     catch (e) { if (e.code !== 'EXDEV' && e.code !== 'EPERM') throw e; fs.cpSync(src, dest, { recursive: true }); fs.rmSync(src, { recursive: true, force: true }); }   // another drive

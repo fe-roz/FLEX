@@ -347,6 +347,7 @@
         b.appendChild(fr);
       }
       b.appendChild(live.folder);
+      if (window._pjFiles) window._pjFiles.filesRows(b);       // shared folder, look-only folders, moved files (project-setup.js)
     });
     section(root, 'Connected', false, b => b.appendChild(live.conn));
     X.manageEl = manage(p);                              // into Share and more (project-panel.js)

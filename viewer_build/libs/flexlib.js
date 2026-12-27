@@ -434,7 +434,7 @@
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -666,6 +666,15 @@
           if (e.order != null) l.order = Number(e.order);
           if (e.removed != null) l.removed = !!e.removed;
           l.updated = { t: e.t, who: e.who };
+          break;
+        }
+        // A look-only folder of the project (a Drive FLEX never writes in): its id and name. Where the copy is on a
+        // computer is kept on that computer (library.js projects.json); files in it are "@<id>/<path>".
+        case 'source.set': {
+          if (!e.source) break;
+          const s = S.sources[e.source] || (S.sources[e.source] = { id: String(e.source), name: '', t: e.t, who: e.who });
+          if (e.name != null) s.name = String(e.name);
+          if (e.removed != null) s.removed = !!e.removed;
           break;
         }
         // Area labels: names for parts of a cave ("Big Room"), on a survey

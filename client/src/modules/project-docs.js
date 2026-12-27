@@ -339,7 +339,7 @@
   }
   function galleryFile(g, path) {
     const url = API + 'file?project=' + encodeURIComponent(pj.pid) + '&path=' + encodeURIComponent(path), name = path.split('/').pop(), vid = isVideoName(name);
-    g.querySelector('.pjg-title').innerHTML = `<b>${esc(name)}</b> <span>${esc(path)}</span>`;
+    g.querySelector('.pjg-title').innerHTML = `<b>${esc(name)}</b> <span>${esc(path.replace(/^@[^/]+\//, ''))}</span>`;
     const bb = g.querySelector('.pjg-btns'); bb.textContent = '';
     const a = el('a', 'pj-btn'); window.iconLabel(a, ['download', 'Original']); a.href = url; a.download = name; bb.appendChild(a);
     bb.appendChild(btn('✕', galleryClose));
