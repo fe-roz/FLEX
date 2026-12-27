@@ -428,6 +428,11 @@
     leads: { kind: 'leads', op: 'lead', own: 'leads', theirs: 'sheetLeads', fields: LEAD_FIELDS },
     rigging: { kind: 'rigging', op: 'rig', own: 'rigs', theirs: 'sheetRigs', fields: RIG_FIELDS },
   };
+  // The list of a project's files, one line a file (the "All files" tab of its Overview spreadsheet). Only in a spreadsheet;
+  // what is about a file in FLEX is the tags of its document. (Its `station` is the file's name, and it has no cave of its own.)
+  const FILE_LIST = { kind: 'files', op: 'file', fields: [
+    { k: 'type', label: 'Type', kind: 'text' }, { k: 'caves', label: 'Caves', kind: 'many' }, { k: 'about', label: 'About', kind: 'text' },
+    { k: 'date', label: 'Date', kind: 'day' }, { k: 'by', label: 'By', kind: 'text' }, { k: 'notes', label: 'Notes', kind: 'text' }, { k: 'link', label: 'Link', kind: 'text' }] };
   const ropeLine = (f, len = v => v + ' m') => [f.type, f.drop != null ? (typeof f.drop === 'number' ? len(f.drop) : f.drop) : '', f.rope != null ? 'rope ' + (typeof f.rope === 'number' ? len(f.rope) : f.rope) : '', f.inplace ? (f.inplace === 'Yes' ? 'rope in place' : f.inplace === 'No' ? 'no rope in place' : 'rope partly in place') : ''].filter(Boolean).join(' · ');
   // (len: a length in metres in the units shown.) A project's rigging notes go in order from the entrance.
   const byDrop = (a, b) => (Number(a.fields.no) || 1e9) - (Number(b.fields.no) || 1e9) || String(a.fields.where || '').localeCompare(String(b.fields.where || ''), undefined, { numeric: true });
@@ -467,6 +472,10 @@
     drop: ['drop', 'depth'], rope: ['rope', 'rope length'], anchors: ['anchors', 'anchor'], rebelays: ['rebelays', 'rebelay'], inplace: ['in place', 'rope in place'], rigged: ['last rigged', 'rigged', 'rigged on'],
     by: ['by', 'rigged by', 'who'], notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'],
   };
+  const FILE_COLS = {
+    station: ['file', 'file name'], type: ['type', 'kind'], caves: ['caves', 'cave'], about: ['about', 'what it is about'], date: ['date'], by: ['by', 'made by', 'author'],
+    notes: ['notes', 'note', 'comments'], link: ['link', 'url'], recent: ['recently added'], id: ['flex id'],
+  };
   const RECENT_DAYS = 30;
   function sheetIdMark(cave, station) {
     let h = 0x811c9dc5;
@@ -484,17 +493,17 @@
     if (typeof v === 'number') return L.feet.includes(k) ? +(v / FT).toFixed(1) : v;
     return k === 'priority' && /^\d+$/.test(v) ? Number(v) : String(v);
   }
-  const readLeadSheet = rows => readSheet(rows, LISTS.leads), readRigSheet = rows => readSheet(rows, LISTS.rigging);
+  const readLeadSheet = rows => readSheet(rows, LISTS.leads), readRigSheet = rows => readSheet(rows, LISTS.rigging), readFileSheet = rows => readSheet(rows, FILE_LIST);
   /** (`leads` in the answer: the lines, whichever list it is.) */
   function readSheet(rows, K) {
-    const rig = K.kind === 'rigging', COLS = rig ? RIG_COLS : SHEET_COLS;
+    const rig = K.kind === 'rigging', files = K.kind === 'files', COLS = rig ? RIG_COLS : files ? FILE_COLS : SHEET_COLS;
     const cell = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
     const title = v => cell(v).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[?:*]/g, '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
     let head = -1, col = null;
     for (let i = 0; i < Math.min(rows.length, 15) && head < 0; i++) {
       const c = {};
       (rows[i] || []).forEach((v, k) => { const t = title(v), key = t && Object.keys(COLS).find(x => COLS[x].includes(t)); if (key && c[key] === undefined) c[key] = k; });
-      if (c.cave !== undefined && (rig ? (c.station !== undefined || c.where !== undefined) && (c.rope !== undefined || c.drop !== undefined || c.anchors !== undefined)
+      if (files ? c.station !== undefined && (c.caves !== undefined || c.about !== undefined) : c.cave !== undefined && (rig ? (c.station !== undefined || c.where !== undefined) && (c.rope !== undefined || c.drop !== undefined || c.anchors !== undefined)
         : (c.station !== undefined || c.desc !== undefined) && (c.status !== undefined || c.open !== undefined))) { head = i; col = c; }
     }
     if (head < 0) return null;
@@ -517,10 +526,10 @@
       });
       if (at('foundOn')) f.found = [f.found, at('foundOn')].filter(Boolean).join(', ');
       // A line only prepared (a status, the Open? formula, a cave picked, a number) says nothing yet.
-      if (!o.station && !o.area && !o.scan && !Object.keys(f).some(k => k !== 'status' && k !== 'no')) return;
+      if (files ? !o.station : !o.station && !o.area && !o.scan && !Object.keys(f).some(k => k !== 'status' && k !== 'no')) return;
       const known = LEAD.status.find(s => s[0] === (f.status || 'open'));
       o.open = known && (f.status || !at('open')) ? known[2] : !/^(closed|no|false)$/i.test(at('open'));
-      if (rig) o.open = true; else if (!f.status) f.status = 'open';
+      if (rig || files) o.open = true; else if (!f.status) f.status = 'open';
       const m = /^([A-Za-z0-9_-]+)\.([a-z0-9]+)$/.exec(at('id'));
       if (m && m[2] === sheetIdMark(o.cave, o.station) && !ids.has(m[1])) { o.id = m[1]; ids.add(m[1]); }
       if (at('notes')) o.notes = at('notes');
@@ -528,7 +537,119 @@
       if (at('foundOn')) o.foundOn = at('foundOn');
       leads.push(o);
     });
-    return { head: head + 1, leads, cols: col, feet: (rig ? ['drop', 'rope'] : ['w', 'h', 'seen']).filter(k => col[k] !== undefined && feet(k)), no: (rig ? ['station', 'where', 'drop', 'rope'] : ['station', 'status', 'desc']).filter(k => col[k] === undefined) };
+    return { head: head + 1, leads, cols: col, feet: (rig ? ['drop', 'rope'] : files ? [] : ['w', 'h', 'seen']).filter(k => col[k] !== undefined && feet(k)), no: (rig ? ['station', 'where', 'drop', 'rope'] : files ? ['type', 'caves', 'about', 'link'] : ['station', 'status', 'desc']).filter(k => col[k] === undefined) };
+  }
+
+  // ── What a file is about, in words and in tags ───────────────────────────
+  // The list of files says it in plain words (Caves: "Lantern Cave, Paper Moon Cave", About: "Old Gallery, OG1 to OG12"). The
+  // names FLEX knows in them are read as tags; the rest is only shown. names: what a project has:
+  //   { caves: [{ id, names: [] }], codes: cave → its survey codes, station: (cave, name) → the station's own spelling, or null }
+  const plainWords = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const caveScan = (text, names) => {
+    let left = ' ' + plainWords(text) + ' ';
+    const out = [], all = [], short = new Map();
+    names.caves.forEach(c => c.names.forEach(n => {
+      const w = plainWords(n), s = w.replace(/ (cave|caves|pit)$/, '');
+      if (w) all.push([w, c.id]);
+      if (s !== w && s.length > 3) (short.get(s) || short.set(s, new Set()).get(s)).add(c.id);
+    }));
+    short.forEach((ids, s) => { if (ids.size === 1) all.push([s, [...ids][0]]); });            // "Lantern" for Lantern Cave, if only one cave can be meant
+    all.sort((a, b) => b[0].length - a[0].length).forEach(([w, id]) => {                        // the longest first: a cave's name inside another's is not that cave
+      if (!left.includes(' ' + w + ' ')) return;
+      left = left.split(' ' + w + ' ').join(' | ');
+      if (!out.includes(id)) out.push(id);
+    });
+    return { ids: out, left: left.trim() };                                                     // left: the words that are no cave's name
+  };
+  const cavesIn = (text, names) => caveScan(text, names).ids;
+  /** The surveys, stations and ranges of stations a text names, in these caves, as tags. */
+  function placesIn(text, names, cids) {
+    const out = [], put = t => { if (!out.includes(t)) out.push(t); }, s = String(text || '').replace(/_/g, ' ');
+    cids.forEach(cid => {
+      const st = n => names.station(cid, n), codes = names.codes(cid) || [];
+      const rest = s.replace(/([\p{L}][\p{L}-]*\d+[a-z]?)\s*(?:\bto\b|-|–|~|\bthrough\b)\s*(\p{L}[\p{L}-]*)?(\d+[a-z]?)(?![\p{L}\d])/giu, (m, a, pre, b) => {
+        const A = st(a), B = st((pre || a.replace(/\d+[a-z]?$/i, '')) + b);
+        if (!A || !B) return m;
+        put(T.area(cid, A + '~' + B)); return ' ';
+      });
+      const words = rest.split(/[^\p{L}\p{N}.'-]+/u).map(w => w.replace(/^[.'-]+|[.'-]+$/g, '')).filter(Boolean);
+      words.forEach((w, i) => {
+        if (/\d/.test(w) && /\p{L}/u.test(w)) { const n = st(w); if (n) { put(T.station(cid, n)); return; } }
+        if (codes.includes(w) && (w.length > 1 || /^surveys?$/i.test(words[i - 1] || ''))) put(T.survey(cid, w));
+      });
+    });
+    return out;
+  }
+  /** Tags as the two cells of the list: { caves: [names], about: [words] }. cave: id → how it is spelled there; label: any other tag. */
+  function fileWords(tags, cave, label) {
+    const P = tags.map(parseTarget), caves = [], about = [], put = (l, v) => { if (v && !l.includes(v)) l.push(v); };
+    P.forEach(t => { if (t.cave) put(caves, cave(t.cave)); });
+    const many = new Set(P.filter(t => t.cave).map(t => t.cave)).size > 1;
+    P.forEach((t, i) => {
+      if (/^(project|cave|)$/.test(t.kind)) return;
+      const what = t.kind === 'survey' ? 'Survey ' + t.code : t.kind === 'station' ? t.name : t.kind === 'area' ? t.spec.replace(/\s*~\s*/g, ' to ').replace(/\s*,\s*/g, ', ') : label(tags[i]);
+      put(about, what && many && /^(survey|station|area)$/.test(t.kind) ? `${what} in ${cave(t.cave)}` : what);
+    });
+    return { caves, about };
+  }
+  const baseName = n => String(n || '').split('/').pop(), noExt = n => baseName(n).replace(/\.[a-z][a-z0-9]{0,9}$/i, '');
+  /** Is it the same file by name? (People leave the ending out.) */
+  const sameFile = (a, b) => { const x = plainWords(baseName(a)), y = plainWords(baseName(b)); return !!x && (x === y || x === plainWords(noExt(b)) || plainWords(noExt(a)) === y); };
+  const KIND_TYPE = { 'sketch-plan': 'Survey scan', 'sketch-profile': 'Survey scan', 'cross-sections': 'Survey scan', 'shot-table': 'Survey scan', notes: 'Survey scan', topodroid: 'Survey data', 'trip-report': 'Trip report',
+    map: 'Finished map', photo: 'Photo', video: 'Video', letter: 'Article', other: 'Other' };
+  const fileType = d => (d.folder && docMedia(d) ? 'Photo album' : KIND_TYPE[d.kind] || d.kind || 'Other');
+  /**
+   * The project's documents that the list of files has nothing about yet, or that have tags since: { doc, upto, who, file, d } (a
+   * new line) or with { more: the new tags }. Those whose file is in the project's folder, added since the project has the list;
+   * photos and videos only as an album. A line somebody deleted there is not made again.
+   */
+  function fileOutbox(D, P) {
+    const sh = P.sheets.files;
+    if (!sh) return [];
+    return docsOf(D, P).map(d => {
+      const p = (d.file && d.file.path) || '', tags = docTargets(d);
+      if (!p || p[0] === '@' || !d.created) return null;
+      const o = { doc: d.id, upto: ['*'].concat(tags), who: d.created.who, d, file: baseName(d.folder ? p.split('/').slice(0, -1).join('/') : p), dir: p.split('/').slice(0, d.folder ? -2 : -1).join('/') };
+      if (d.listed && d.listed.id === sh.id) { const more = tags.filter(t => !d.listed.upto.includes(t)); return more.length ? Object.assign(o, { more, upto: more }) : null; }
+      return String(d.created.t) >= String(sh.t) && (d.folder || !docMedia(d)) ? o : null;
+    }).filter(Boolean);
+  }
+  // ── Where a new file goes ─────────────────────────────────────────────────
+  const HOMES = [                                                     // by the file's ending: kind, folder
+    [/^(dat|plt|mak|clp|cwp|svx|3d|srv|wpj|wrl|th|th2|thconfig|top|tdr|tro|trox)$/, 'Survey data', 'Survey Data'], [/^(kml|kmz|gpx|geojson|shp|shx|dbf|prj|gpkg|qgz|qgs|las|laz)$/, 'GIS', 'GIS'],
+    [/^(ai|psd|svg|dwg|dxf|cdr|afdesign|xvi|xtherion|indd|eps)$/, 'Working carto', 'Carto/Working Carto']];
+  /**
+   * What an Inbox file looks to be, and where it would go: { kind, date, tags, to }. to '': FLEX can't tell. By its name and ending
+   * only (camera: the picture carries camera data; inside: a folder's file names), so a person says yes first. dirs: the project's folders.
+   */
+  function suggestFile(name, { names, dirs = [], camera = false, inside = null } = {}) {
+    const title = inside ? baseName(name) : noExt(name), text = title.replace(/_/g, ' '), extOf = n => (/\.([a-z0-9]+)$/i.exec(n) || [0, ''])[1].toLowerCase();
+    const { ids: cids, left } = caveScan(text, names), places = placesIn(text, names, cids), tags = cids.filter(c => !places.some(t => parseTarget(t).cave === c)).map(T.cave).concat(places);
+    const day = /(?:^|[^\d])((?:19|20)\d\d)[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d)/.exec(title), date = day ? day.slice(1, 4).join('-') : '';
+    const has = re => re.test(left), files = inside || [name], home = files.map(extOf).map(x => HOMES.find(h => h[0].test(x))), papers = files.every(n => /^(pdf|tiff?|jpe?g|png|webp|heic)$/i.test(extOf(n)));
+    let kind = '', top = '';
+    const set = (k, t) => { kind = k; top = t; };
+    if (home[0] && (!inside || home.filter(Boolean).length > files.length / 2)) set(home[0][1], home[0][2]);
+    else if (inside && home.some(h => h && h[2] === 'Survey Data')) set('Survey data', 'Survey Data');
+    else if (has(/topodroid|\btdr\b/i)) set('Survey data', 'Survey Data');
+    else if (has(/\b(trip|field) ?(report|notes)\b|\breport\b/i) && !has(/\b(geolog|science|study)/i)) set('trip-report', 'Trip Reports');
+    else if (has(/\b(leads?|gear|inventory|rigging)\b/i) && !papers) set('other', 'Leads, Inventory and Rigging');
+    else if (has(/\b(topo|geolog\w*|surface|contours?|aerial|hillshade|lidar)\b/i) && has(/\bmap\b/i)) set('GIS', 'GIS');
+    else if (papers && has(/\bmap\b/i)) set('map', 'Carto/Finished Maps');
+    else if (has(/\b(article|newsletter|journal|bulletin|paper|thesis|geology|hydrology|biology|dye trace|history)\b/i)) set('letter', 'Library');
+    else if (has(/\b(permit|waiver|budget|packing|agenda|minutes)\b/i)) set('other', 'Misc');
+    else {
+      const k = inside ? (files.every(n => PHOTO_EXT.test(extOf(n)) || VIDEO_EXT.test(extOf(n))) ? (has(/scan|sketch|notes?\b/i) || (places.length && !has(/photo|pic|album/i)) ? 'notes' : 'photo') : '') : suggestKind({ name: (/^(IMG|DSC|PXL|MVIMG|DJI|GOPR|P\d{6})/i.test(title) ? title : left) + '.' + extOf(name), camera });
+      if (/^(photo|video)$/.test(k) && !(places.length && !camera && k === 'photo' && !inside && !has(/photo|pic/i))) set(k, 'Media');
+      else if (/^(sketch-plan|shot-table|notes)$/.test(k) || (papers && places.length)) set(/^(sketch-plan|shot-table)$/.test(k) ? k : 'notes', 'Sketches');
+    }
+    const tops = new Set(dirs.map(d => d.split('/')[0]));
+    let to = top && tops.has(top.split('/')[0]) ? top : '';
+    if (to && /^(Survey Data|Sketches|Carto\/Working Carto)$/.test(to) && cids.length === 1) {       // in the cave's own folder: the one there is, else one of its name
+      const c = names.caves.find(x => x.id === cids[0]), have = dirs.find(d => d.startsWith(to + '/') && !d.slice(to.length + 1).includes('/') && c.names.some(n => plainWords(n) === plainWords(d.slice(to.length + 1))));
+      to = have || to + '/' + c.names[0].replace(/[<>:"/\\|?*]/g, '-').trim();
+    }
+    return { kind: kind || 'other', date, tags, to, title: title.slice(0, 80) };
   }
 
   // ── Leads on their way between FLEX and the spreadsheet ───────────────────
@@ -833,7 +954,7 @@
         // The project's spreadsheets (kind 'leads', 'gear': the inventories): which Google Sheet and its name. What is in it is read from Google on
         // each computer (google_sheets.js), never copied into the log.
         case 'sheet.set': {
-          if (!/^(leads|gear|rigging)$/.test(e.kind)) break;
+          if (!/^(leads|gear|rigging|files)$/.test(e.kind)) break;
           if (e.removed) delete S.sheets[e.kind];
           else if (e.sheet) S.sheets[e.kind] = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
           break;
@@ -1002,6 +1123,7 @@
             if (!d.created) d.created = { who: e.who, t: e.t };
             ['title', 'kind', 'date', 'desc'].forEach(k => { if (e[k] != null) d[k] = String(e[k]); });
             if (e.has_coordinates != null) d.has_coordinates = !!e.has_coordinates;
+            if (e.folder) d.folder = true;                             // the document is the whole folder its original is in (an album)
             (e.pages || []).forEach(p => { if (!d.pages.some(q => q.h === p.h)) d.pages.push(putPage(p)); });
             (e.tags || []).forEach(t => { d.tags[t] = true; });
             break;
@@ -1051,6 +1173,8 @@
           case 'doc.restore': d.deleted = false; break;
           // The original file the page images were made from (they are renderings for viewing).
           case 'doc.file': if (e.file && /^[0-9a-f]{64}$/.test(e.file.h || '')) d.file = { h: e.file.h, ext: String(e.file.ext || ''), name: String(e.file.name || ''), path: String(e.file.path || ''), size: Number(e.file.size) || 0 }; break;
+          // Its line in the project's list of files (FILE_LIST): in which spreadsheet, and the tags that line has words for.
+          case 'doc.sheet': if (e.sheet) { if (!d.listed || d.listed.id !== e.sheet) d.listed = { id: String(e.sheet), upto: [] }; (e.upto || []).forEach(t => { if (!d.listed.upto.includes(t)) d.listed.upto.push(t); }); } return;
           default: break;
         }
         d.updated = { who: e.who, t: e.t };
@@ -2860,7 +2984,7 @@
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

@@ -241,5 +241,5 @@
   .pjd-doc { font-size: 9px; color: #6fd39a; border: 1px solid rgba(111,211,154,.5); border-radius: 6px; padding: 0 4px; margin-left: 3px; }`;
   document.head.appendChild(st);
 
-  window._pjDocs = { tree, load, move };
+  window._pjDocs = { tree, load, move, open };
 })();
