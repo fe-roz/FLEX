@@ -1,32 +1,32 @@
 // Browser check of the rigging notes in the real page (index.html): kept in FLEX in a project without a spreadsheet (adding,
-// changing, undo, the list, the station's card, the map, a map for a phone), then with a Rigging spreadsheet (a stand-in for
-// Google). Made-up data, no CDN. Not part of tools/test_*.js: it needs Playwright and Chromium.
+// changing, undo, the list, the station's card, the map, a map for a phone), then with a Rigging spreadsheet (a made-up
+// workbook). Made-up data, no CDN. Not part of tools/test_*.js: it needs Playwright and Chromium.
 //
 //   node tools/browser_menu/check_rigging.js          (SHOT=folder also saves pictures)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flexrg-')));
-Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(T, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(T, 'user', 'projects'), FLEX_GOOGLE_DIR: path.join(T, 'google'), FLEX_GOOGLE_CHECK_MS: '1' });
+Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(T, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(T, 'user', 'projects'), FLEX_SHEETS_DIR: path.join(T, 'sheets'), FLEX_SHEETS_CHECK_MS: '1' });
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8751;
-const { chromium } = require('playwright'), fake = require('../fake_google.js');
+const { chromium } = require('playwright'), SB = require('../sample_book.js');
 const TYPES = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', svg: 'image/svg+xml', png: 'image/png' };
 let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL', l, i === undefined ? '' : JSON.stringify(i)); } };
 
 (async () => {
-  const G = await fake(), BOOK = 'madeUpSpreadsheet03', rows = fake.RIG();
-  G.state.books[BOOK] = { title: 'Sample Ridge - Rigging Notes', tabs: [{ title: 'Rigging', rows }] }; G.state.picks = BOOK;
-  Object.assign(process.env, G.env);
-  const lib = require(path.join(ROOT, 'library.js')), gs = require(path.join(ROOT, 'google_sheets.js'));
+  const lib = require(path.join(ROOT, 'library.js')), gs = require(path.join(ROOT, 'sheet_files.js'));
   const srv = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x');
     if (u.pathname.startsWith('/api/lib/')) return lib.handle(q, r, u.pathname.slice(9), Object.fromEntries(u.searchParams));
-    if (u.pathname.startsWith('/api/google/')) return gs.handle(q, r, u.pathname.slice(12), Object.fromEntries(u.searchParams));
+    if (u.pathname.startsWith('/api/sheets/')) return gs.handle(q, r, u.pathname.slice(12), Object.fromEntries(u.searchParams));
     if (u.pathname.startsWith('/api/')) { r.writeHead(404, { 'Content-Type': 'application/json' }); return r.end('{"error":"not here"}'); }
     const f = path.join(ROOT, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
     if (!f.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
     fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': TYPES[path.extname(f).slice(1)] || 'application/octet-stream' }); r.end(b); });
   }).listen(PORT, '127.0.0.1');
   lib.setProject('p1', 'Sample Ridge');
+  const BOOK = path.join(lib.projDir('p1'), 'Sample Ridge - Overview.xlsx');
+  await SB.write(BOOK, [{ title: 'Rigging', rows: SB.RIG() }]);
+  let rows = []; const now = async () => (rows = (await SB.read(BOOK)).tabs['Rigging']), wrote = () => fs.statSync(BOOK).mtimeMs, wrote0 = wrote(); await now();
   const rec = o => lib.append('p-p1', Object.assign({ who: 'Tester', t: '2026-01-01T00:00:00Z' }, o));
   rec({ op: 'project.set', name: 'Sample Ridge' }); rec({ op: 'cave.set', cave: 'c1', name: 'Lantern Cave', sources: [{ file: 'LC.plt' }] });
 
@@ -82,33 +82,32 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
 
   // 2. With a spreadsheet
   await press('button', 'Rigging spreadsheet…');
-  await p.waitForSelector('[data-f=googleapp]');
-  await p.setInputFiles('[data-f=googleapp]', { name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(G.app) }); await press('.pj-modal button', 'Use this file');
+  await p.waitForSelector('text=Use “Sample Ridge - Overview”?'); await press('.pj-modal button', 'Use it');
   await p.waitForFunction(() => window._pj.P.sheets.rigging && window._pjRigSheet.lines().length === 4);
   s = await section();
   ok('its lines beside FLEX\'s own; one not on the map says why', s.items.length === 6 && s.items.some(t => /Old shaft · A1 · Somewhere Else Cave.*no cave of that name/.test(t)) && s.items.some(t => /rope 9.2 m.*from the spreadsheet/.test(t)), s.items);
-  ok('nothing written yet, the leads left alone', !G.state.wrote && !(await p.evaluate(() => window._pj.P.sheets.leads)));
+  ok('nothing written yet, the leads left alone', wrote() === wrote0 && !(await p.evaluate(() => window._pj.P.sheets.leads)));
   const nth = await p.evaluate(() => window._pjRig.at('station:c1:BW14').findIndex(x => x.sheet));
   await edit('BW14', nth);
   ok('its window: which line', /line 3/.test(await p.textContent('.pj-modal-box')));
   await chip('Yes'); await press('.pj-modal button', 'Save');
   await p.waitForSelector('text=three columns'); await press('.pj-modal button', 'Add them and save');
   await p.waitForFunction(() => window._pjRig.at('station:c1:BW14').some(x => x.sheet && x.fields.inplace === 'Yes'));
-  ok('changed there, only that cell', rows[2][9] === 'Yes' && rows[2][6] === '30' && rows[2][12] === 'Rub at the lip', rows[2]);
+  await now(); ok('changed there, only that cell', rows[2][9] === 'Yes' && rows[2][6] === '30' && rows[2][12] === 'Rub at the lip', rows[2]);
   await edit('BW2'); await put('where', 'Far drop'); await put('rope', '18'); await press('.pj-modal button', 'Save');
   await p.waitForFunction(() => window._pjRigSheet.lines().length === 5);
-  ok('a new one goes there, not in the log', rows[6][2] === 'Far drop' && !/Far drop/.test(lib.read('p-p1')), rows[6]);
+  await now(); ok('a new one goes there, not in the log', rows[6][2] === 'Far drop' && !/Far drop/.test(lib.read('p-p1')), rows[6]);
   if (process.env.SHOT) {                              // the section on its own, copied (its pane is closed here)
     await p.evaluate(() => { const s = [...document.querySelectorAll('.lp-section')].find(x => x.querySelector('[data-f=rigsheet]') && !x.querySelector('.lp-section')), w = document.createElement('div'); w.id = 'shotbox'; w.style.cssText = 'position:fixed;left:0;top:0;width:340px;z-index:99999;background:#1c2022;padding:8px'; [...s.children].forEach(c => { const k = c.cloneNode(true); k.classList.add('open'); w.appendChild(k); }); document.body.appendChild(w); });
     await shot('rigging list', '#shotbox'); await p.evaluate(() => document.getElementById('shotbox').remove());
   }
   await press('[data-f=rigsheet] button', '⋯'); await press('.pj-modal button', 'Put the 2 rigging notes kept in FLEX');
-  await p.waitForFunction(() => (window._pjRigSheet.state.r.held || []).length === 2 && !window._pjRigSheet.state.busy);
+  await p.waitForFunction(() => (window._pjRigSheet.state.r.held || []).length >= 2 && !window._pjRigSheet.state.busy);
   await p.waitForTimeout(100); await press('[data-f=rigsheet] button', 'Read again');                 // looked at once more, then the log notes it
   await p.waitForFunction(() => window._pjRigSheet.lines().length === 7 && !Object.keys(window._pj.P.rigs).length);
-  ok('FLEX\'s own go in when asked; then only the spreadsheet\'s are shown', rows.some(r => r[2] === 'Bell pitch' && r[6] === 35) && await p.evaluate(() => window._pjRig.all().length) === 7, rows);
+  await now(); ok('FLEX\'s own go in when asked; then only the spreadsheet\'s are shown', rows.some(r => r[2] === 'Bell pitch' && r[6] === 35) && await p.evaluate(() => window._pjRig.all().length) === 7, rows);
   ok('a phone\'s map has the spreadsheet\'s lines', (await ex()).filter(x => x[2]).length === 6, await ex());
   ok('no errors on the page', !errs.length, errs);
-  await b.close(); srv.close(); G.close(); fs.rmSync(T, { recursive: true, force: true });
+  await b.close(); srv.close(); fs.rmSync(T, { recursive: true, force: true });
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

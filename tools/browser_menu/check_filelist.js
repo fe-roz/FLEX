@@ -1,4 +1,4 @@
-// Browser check of the list of files and of filing from the Inbox in the real page (index.html), with a stand-in for Google:
+// Browser check of the list of files and of filing from the Inbox in the real page (index.html), with a made-up workbook:
 // connecting it, the files on a cave's and a station's card, in search, opening and changing one; suggestions for what is in the
 // Inbox, OK and Choose…, and the new file's own line in the spreadsheet. Made-up data, no CDN. Not part of tools/test_*.js: it
 // needs Playwright and Chromium.
@@ -7,22 +7,19 @@
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flexfi-')));
-Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(T, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(T, 'user', 'projects'), FLEX_GOOGLE_DIR: path.join(T, 'google'), FLEX_GOOGLE_CHECK_MS: '1' });
+Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(T, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(T, 'user', 'projects'), FLEX_SHEETS_DIR: path.join(T, 'sheets'), FLEX_SHEETS_CHECK_MS: '1' });
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8752;
-const { chromium } = require('playwright'), fake = require('../fake_google.js');
+const { chromium } = require('playwright'), SB = require('../sample_book.js');
 const TYPES = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', json: 'application/json', svg: 'image/svg+xml', png: 'image/png' };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL', l, i === undefined ? '' : JSON.stringify(i)); } };
 
 (async () => {
-  const G = await fake(), BOOK = 'madeUpSpreadsheet05', rows = fake.FILES();
-  G.state.books[BOOK] = { title: 'Sample Ridge - Overview', tabs: [{ title: 'Caves', rows: [['Cave', 'Status'], ['Lantern Cave'], ['Bell Pit'], ['Paper Moon Cave']] }, { title: 'All files', rows }] }; G.state.picks = BOOK;
-  Object.assign(process.env, G.env);
-  const lib = require(path.join(ROOT, 'library.js')), gs = require(path.join(ROOT, 'google_sheets.js'));
+  const lib = require(path.join(ROOT, 'library.js')), gs = require(path.join(ROOT, 'sheet_files.js'));
   const srv = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x');
     if (u.pathname.startsWith('/api/lib/')) return lib.handle(q, r, u.pathname.slice(9), Object.fromEntries(u.searchParams));
-    if (u.pathname.startsWith('/api/google/')) return gs.handle(q, r, u.pathname.slice(12), Object.fromEntries(u.searchParams));
+    if (u.pathname.startsWith('/api/sheets/')) return gs.handle(q, r, u.pathname.slice(12), Object.fromEntries(u.searchParams));
     if (u.pathname.startsWith('/api/')) { r.writeHead(404, { 'Content-Type': 'application/json' }); return r.end('{"error":"not here"}'); }
     const f = path.join(ROOT, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
     if (!f.startsWith(ROOT)) { r.writeHead(403); return r.end(); }
@@ -30,6 +27,9 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   }).listen(PORT, '127.0.0.1');
   const pd = path.join(T, 'Sample Ridge'), put = (rel, b) => { const f = path.join(pd, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); }, is = rel => fs.existsSync(path.join(pd, ...rel.split('/')));
   lib.setProject('p1', 'Sample Ridge', pd);
+  const BOOK = path.join(pd, 'Sample Ridge - Overview.xlsx');
+  await SB.write(BOOK, [{ title: 'Caves', rows: [['Cave', 'Status'], ['Lantern Cave'], ['Bell Pit'], ['Paper Moon Cave']] }, { title: 'All files', rows: SB.FILES() }]);
+  let rows = []; const now = async () => (rows = (await SB.read(BOOK)).tabs['All files']), wrote = () => fs.statSync(BOOK).mtimeMs, wrote0 = wrote(); await now();
   const rec = o => lib.append('p-p1', Object.assign({ who: 'Tester', t: '2026-01-01T00:00:00Z' }, o));
   rec({ op: 'project.set', name: 'Sample Ridge' }); rec({ op: 'cave.set', cave: 'c1', name: 'Lantern Cave', sources: [{ file: 'LC.plt' }] });
   put('Inbox/Lantern BW1-BW14 2026-08-22 sketch.png', PNG); put('Inbox/stuff.docx', 'made up'); put('Inbox/Lantern Cave photos/a.png', PNG); put('Inbox/Lantern Cave photos/b.png', PNG); put('Sketches/Bell pitch drawing.pdf', '%PDF');
@@ -66,9 +66,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
 
   // 2. The list of files
   await press('button', 'List of files…');
-  await p.locator('[data-f=googleapp]').setInputFiles({ name: 'app.json', mimeType: 'application/json', buffer: Buffer.from(G.app) }); await press('.pj-modal button', 'Use this file');
-  await p.waitForFunction(() => window.__opened.some(u => /\/auth\?/.test(u)));
-  await fetch(await p.evaluate(() => window.__opened.pop()));
+  await p.waitForSelector('text=Use “Sample Ridge - Overview”?'); await shot('use it', '.pj-modal-box'); await press('.pj-modal button', 'Use it');
   await p.waitForFunction(() => window._pjFileList.all().length === 4); await idle();
   s = await lines();
   ok('the words are tags', s[1][1] === 'cave:c1 area:c1:OG1~OG12 survey:c1:BW' && s[3][1] === 'cave:c1 station:c1:BW14 survey:c1:BW' && s[0][1] === '', s);
@@ -86,9 +84,9 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.evaluate(() => { window._pjFileList.edit(window._pjFileList.all()[0]); });
   await p.locator('.pj-modal-box [data-k=about]').fill('Contours, trails and springs'); await shot('a file', '.pj-modal-box'); await press('.pj-modal button', 'Save');
   await p.waitForFunction(() => [...document.querySelectorAll('.pj-modal button')].some(e => /Add them and save/.test(e.textContent)));
-  ok('asked before the first change', rows[1][3] === 'Contours and trails'); await press('.pj-modal button', 'Add them and save');
+  ok('asked before the first change', wrote() === wrote0); await press('.pj-modal button', 'Add them and save');
   await p.waitForFunction(() => window._pjFileList.all()[0].fields.about === 'Contours, trails and springs'); await idle();
-  ok('changed in the spreadsheet', rows[1][3] === 'Contours, trails and springs' && rows[0].includes('FLEX ID'), rows[1]);
+  await now(); ok('changed in the spreadsheet', rows[1][3] === 'Contours, trails and springs' && rows[0].includes('FLEX ID'), rows[1]);
 
   // 3. OK, and Choose…
   await p.evaluate(() => [...document.querySelectorAll('.pjx-sort-list [data-inbox]')].find(e => /sketch\.png/.test(e.textContent)).querySelectorAll('button')[0].click());
@@ -96,12 +94,12 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   const d = await p.evaluate(() => Object.values(window._pj.D.docs)[0]);
   ok('OK: moved, a document with its page and tags', is('Sketches/Lantern Cave/Lantern BW1-BW14 2026-08-22 sketch.png') && !is('Inbox/Lantern BW1-BW14 2026-08-22 sketch.png') && d.pages.length === 1 && d.tagList.join() === 'area:c1:BW1~BW14' && d.date === '2026-08-22', d);
   await p.waitForFunction(() => window._pjFileList.all().length === 5, null, { timeout: 20000 });
-  ok('and it has a line in the spreadsheet by itself', rows[5][0] === 'Lantern BW1-BW14 2026-08-22 sketch.png' && rows[5][1] === 'Survey scan' && rows[5][2] === 'Lantern Cave' && rows[5][3] === 'BW1 to BW14' && rows[5][6] === 'In Sketches/Lantern Cave' && /^Tester, /.test(rows[5][8]), rows[5]);
+  await now(); ok('and it has a line in the spreadsheet by itself', rows[5][0] === 'Lantern BW1-BW14 2026-08-22 sketch.png' && rows[5][1] === 'Survey scan' && rows[5][2] === 'Lantern Cave' && rows[5][3] === 'BW1 to BW14' && rows[5][6] === 'In Sketches/Lantern Cave' && /^Tester, /.test(rows[5][8]), rows[5]);
   await p.waitForTimeout(50); await p.evaluate(() => window._pjFileList.read(true));      // (looked at once more, then noted in the log)
   await p.waitForFunction(() => Object.values(window._pj.D.docs)[0].listed);
   await p.evaluate(() => window._pjApi.record('doc.tag', { doc: Object.keys(window._pj.D.docs)[0], target: 'station:c1:OG7' }, 'docs') && 0);
   await p.waitForFunction(() => window._pjFileList.all().some(x => /OG7/.test(x.fields.about || '')), null, { timeout: 20000 });
-  ok('a tag given later is added to its line', rows[5][3] === 'BW1 to BW14, OG7' && rows.length === 6, rows[5]);
+  await now(); ok('a tag given later is added to its line', rows[5][3] === 'BW1 to BW14, OG7' && rows.length === 6, rows[5]);
   ok('not twice on a card', !(await card({ code: 'BW', name: 'BW14' })).some(n => /sketch/.test(n)));
   await p.evaluate(() => document.getElementById('projectCollapsible').classList.add('show'));
   await p.waitForFunction(() => document.querySelectorAll('.pjx-sort-list [data-inbox]').length === 2, null, { timeout: 20000 });
@@ -115,7 +113,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.waitForFunction(() => document.querySelectorAll('.pjx-sort-list [data-inbox]').length === 1, null, { timeout: 20000 });
   await p.evaluate(() => document.querySelector('.pjx-sort-list [data-inbox] button').click());
   await p.waitForFunction(() => window._pjFileList.all().some(x => x.name === 'Lantern Cave photos'), null, { timeout: 20000 });
-  ok('a folder of photos: one album, one line', is('Media/Lantern Cave photos/b.png') && rows[7][0] === 'Lantern Cave photos' && rows[7][1] === 'Photo album' && await p.evaluate(() => Object.values(window._pj.D.docs).find(x => x.folder).pages.length) === 1, rows.slice(6));
+  await now(); ok('a folder of photos: one album, one line', is('Media/Lantern Cave photos/b.png') && rows[7][0] === 'Lantern Cave photos' && rows[7][1] === 'Photo album' && await p.evaluate(() => Object.values(window._pj.D.docs).find(x => x.folder).pages.length) === 1, rows.slice(6));
 
   // 4. Caves the spreadsheet names, and a valley's survey file sorted by its surveys' names
   await p.evaluate(() => { window._rail.open('#docsCollapsible'); window._pjApi.render(); });
@@ -144,5 +142,5 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('history says it in words', h.some(t => /in the list of files now/.test(t)) && !h.some(t => /doc\.|undefined/.test(t)), h);
   ok('no errors on the page', !errs.length, errs);
   console.log(`${pass} passed, ${fail} failed`);
-  await b.close(); srv.close(); G.close(); process.exit(fail ? 1 : 0);
+  await b.close(); srv.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

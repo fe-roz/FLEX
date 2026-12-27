@@ -12,7 +12,7 @@ const PROXY_TIMEOUT_MS = 20000;
 const settings = require('./settings');
 const library = require('./library');
 const caltopoApi = require('./caltopo_api');
-const googleSheets = require('./google_sheets');   // the Leads spreadsheet: Google sign-in and reading (keys in user_files)
+const sheetFiles = require('./sheet_files');   // the project's workbook (.xlsx): leads, rigging, inventories, the list of files
 const mine = require('./mine');                 // My data: the Recent list and survey cache once moved in   // private CalTopo maps (signed requests; key in user_files)
 
 // ── CalTopo session cookie (stored in memory + persisted to file) ─────────────
@@ -141,8 +141,8 @@ const server = http.createServer((req, res) => {
     // ── Project library (notes, leads, documents; library.js) ────────────────
     } else if (sanitizedPath.startsWith('/api/caltopo/')) {
         caltopoApi.handle(req, res, sanitizedPath.slice('/api/caltopo/'.length), parsedUrl.query);
-    } else if (sanitizedPath.startsWith('/api/google/')) {
-        googleSheets.handle(req, res, sanitizedPath.slice('/api/google/'.length), parsedUrl.query);
+    } else if (sanitizedPath.startsWith('/api/sheets/')) {
+        sheetFiles.handle(req, res, sanitizedPath.slice('/api/sheets/'.length), parsedUrl.query);
     } else if (sanitizedPath.startsWith('/api/mine/')) {
         mine.handle(req, res, sanitizedPath.slice('/api/mine/'.length), parsedUrl.query);
     } else if (sanitizedPath.startsWith('/api/lib/')) {

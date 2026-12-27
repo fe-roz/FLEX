@@ -7,7 +7,7 @@
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
-const root = path.join(__dirname, '..'), JSZip = require(path.join(root, 'viewer_build/libs/jszip.min.js')), FL = require(path.join(root, 'viewer_build/libs/flexlib.js')), fake = require('./fake_google.js');
+const root = path.join(__dirname, '..'), JSZip = require(path.join(root, 'viewer_build/libs/jszip.min.js')), FL = require(path.join(root, 'viewer_build/libs/flexlib.js')), SB = require('./sample_book.js');
 let pass = 0, fail = 0;
 const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL ' + l + (i !== undefined ? ' ' + JSON.stringify(i).slice(0, 600) : '')); } };
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'flexvg-')), out = path.join(work, 'export');
@@ -21,7 +21,7 @@ const srv = http.createServer((q, r) => {
   r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
   return r.end(fs.readFileSync(f));
 });
-const BOOK = 'madeUpSpreadsheet07', ID = FL.gearInvId(BOOK, 100), LINES = () => FL.readGearTab(fake.GEAR()[0].rows).lines;
+const BOOK = 'madeUpSpreadsheet07', ID = FL.gearInvId(BOOK, 100), LINES = () => FL.readGearTab(SB.seen(SB.GEAR()[0].rows)).lines;
 const reading = (lines, at, target, name = 'Climb bag', gid = 100) => Object.assign(FL.invPayload(FL.gearRecord(null, { gid, name, lines }, BOOK, new Set()), at), { target });
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -57,7 +57,7 @@ const reading = (lines, at, target, name = 'Climb bag', gid = 100) => Object.ass
   // A later reading: the entry is in it, someone added rope, and there is one more inventory, off the map
   const L2 = LINES(); FL.gearStep(L2, go[0], {}); L2[0].q = 5;
   const cid = Object.keys(S.caves)[0], later = '2026-02-02T00:00:00.000Z', bag = reading(L2, later, FL.T.station(cid, 'A10')); bag.gear.sent = go[0].upto;
-  const back = new JSZip(); back.file('manifest.json', JSON.stringify(Object.assign({}, man, { from: { dev: 'pc', who: 'Tester' }, sheet: { at: '', leads: [], gear: [bag, reading(FL.readGearTab(fake.GEAR()[1].rows).lines, later, 'place:Field house', 'Field house', 101)] } })));
+  const back = new JSZip(); back.file('manifest.json', JSON.stringify(Object.assign({}, man, { from: { dev: 'pc', who: 'Tester' }, sheet: { at: '', leads: [], gear: [bag, reading(FL.readGearTab(SB.seen(SB.GEAR()[1].rows)).lines, later, 'place:Field house', 'Field house', 101)] } })));
   const f = path.join(work, 'back.zip'); fs.writeFileSync(f, await back.generateAsync({ type: 'nodebuffer' }));
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.evaluate(() => { ffHost.syncImport(); })]); await fc.setFiles(f); await p.waitForSelector('text=Sync file imported'); await modal('OK');
   await p.waitForFunction(() => ffSheet && ffSheet.gear); await p.waitForTimeout(300);

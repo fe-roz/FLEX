@@ -1,17 +1,17 @@
-// FLEX project (the Inventory spreadsheet: a Google Sheet with one tab an inventory, shown among the project's inventories).
+// FLEX project (the Inventory spreadsheet: an Excel file with one tab an inventory, shown among the project's inventories).
 // Part of project.js, split into classic scripts that load in order (index.html);
 // they share their functions through window._pjParts until project.js has loaded.
 //
-// The spreadsheet is the main copy of what is there: its counts are read from Google (google_gear.js on this computer) and
+// The spreadsheet is the main copy of what is there: its counts are read from the file (sheet_gear.js on this computer) and
 // never written into the project's log. What was left, taken and counted in FLEX, or on a phone, is an entry of the log as ever
-// (with its photos); its counts are then put in the spreadsheet, at once or when Google can be reached. The rules are in
+// (with its photos); its counts are then put in the spreadsheet, at once or when nobody has the file open in Excel. The rules are in
 // flexlib.js ("Inventories kept in the project's Inventory spreadsheet"); inventory.js draws and edits.
 // Where it is on the map: chosen by hand (inv.set), else the station most of its lines name under Where.
 (function () {
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js
-  const { el, pj, FL, btn, choose, record, recordMany, dialog, toast, when } = X, { google, askApp, pick, caveOf, stationIn } = X.gs;
+  const { el, pj, FL, btn, choose, record, recordMany, dialog, toast, when } = X, { ask, connectFile, openFile, trouble, caveOf, stationIn } = X.gs;
   const EVERY = 5 * 60000;
   const G = { id: null, pid: null, r: null, t: 0, busy: false };      // the open project's Inventory spreadsheet as last read
   const sheet = () => (pj.pid && pj.P.sheets && pj.P.sheets.gear) || null;
@@ -67,12 +67,11 @@
     kept = { from, list: out };
     return out;
   }
-  const tabUrl = gid => `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet().id)}/edit` + (gid == null ? '' : '#gid=' + gid);
-  const openTab = gid => window.open(tabUrl(gid), '_blank', 'noopener');
+  const openTab = gid => { const t = gid != null && G.r && G.r.tabs.find(x => x.gid === gid); if (t) toast(`It is the tab “${t.name}”`); openFile(sheet()); };
 
   // ── Reading ────────────────────────────────────────────────────────────────
   const redraw = () => { X.render(); X.refreshCard(); if (window._inventory) window._inventory.redraw(); if (window._info && window._info.changed) window._info.changed({ op: 'inv.set' }); };
-  const sig = o => o && JSON.stringify([o.tabs, o.error, o.title, o.waiting, o.held]);
+  const sig = o => o && JSON.stringify([o.tabs, o.error, o.title, o.waiting, o.held, o.hold, o.copies]);
   function took(pid, id, r) { if (pj.pid !== pid || !sheet() || sheet().id !== id) return; const ch = sig(r) !== sig(G.r); Object.assign(G, { r, id, pid, t: Date.now() }); if (ch) redraw(); }
   async function read(byHand) {
     const s = sheet();
@@ -82,7 +81,7 @@
     G.busy = true; G.t = Date.now();
     if (byHand) X.render();
     let r;
-    try { r = await google('gear?sheet=' + encodeURIComponent(s.id) + (byHand ? '&fresh=1' : '')); }
+    try { r = await ask('gear', s); }
     catch (e) { r = Object.assign({ tabs: [] }, G.r, { old: true, error: e.message, code: e.code }); }
     G.busy = false;
     const now = sheet();
@@ -100,7 +99,7 @@
 
   // ── The log's entries, on to the spreadsheet ───────────────────────────────
   const G2 = { P: null, r: null, busy: false };
-  /** What is not in the spreadsheet yet, and not on its way: as google_gear.js takes it. */
+  /** What is not in the spreadsheet yet, and not on its way: as sheet_gear.js takes it. */
   function toSend() {
     const s = sheet(), r = mine();
     if (!s || !r) return [];
@@ -138,10 +137,10 @@
       const todo = toSend();
       if (!todo.length || (firstTime() && !(byHand && await askFirst()))) return;
       if (pj.pid !== pid) return;
-      const r = await google('gear-change', { sheet: s.id, list: todo });
+      const r = await ask('gear-change', s, { list: todo });
       took(pid, s.id, r);
       const w = r.waiting || [];
-      if (byHand) toast(w.some(c => c.state === 'stuck') ? 'It could not be sent. See Inventories in ❓ Leads' : w.length ? 'Saved here. It goes to the spreadsheet when Google can be reached' : 'Saved in the spreadsheet');
+      if (byHand) toast(w.some(c => c.state === 'stuck') ? 'It could not be sent. See Inventories in ❓ Leads' : w.length ? 'Saved here. It goes in the spreadsheet later' + (r.hold ? ': ' + r.hold.charAt(0).toLowerCase() + r.hold.slice(1) : '') : 'Saved in the spreadsheet');
       else if (!w.length) toast(`${todo.length} change${todo.length === 1 ? '' : 's'} to the gear went into the spreadsheet`);
     } finally { G2.busy = false; }
   }
@@ -179,30 +178,19 @@
   async function drop(c, again) {
     const s = sheet(), pid = pj.pid;
     if (!again && !(await record('inv.sheet', c.from.log || c.gid !== undefined ? { inv: c.from.inv, sheet: s.id, gid: c.gid, upto: c.from.upto } : { inv: c.from.inv, keep: true, upto: [] }))) return;      // or it would go again
-    try { took(pid, s.id, await google('gear-drop', { sheet: s.id, qid: c.qid, again: !!again })); } catch (e) { toast(e.message); }
+    try { took(pid, s.id, await ask('gear-drop', s, { qid: c.qid, again: !!again })); } catch (e) { toast(e.message); }
   }
 
   // ── In ❓ Leads › Inventories ────────────────────────────────────────────────
-  async function connect(id) {
-    const pid = pj.pid;
-    if (!id && pj.readonly) { toast('This project is read-only now'); return; }
-    let s; try { s = await google('status'); } catch (e) { toast(e.message); return; }
-    if (!s.app && !(await askApp())) return;
-    const got = await pick(id, 'Pick the Inventory spreadsheet');
-    if (!got || pj.pid !== pid) return;
-    if (!id) {
-      const r = await google('gear?sheet=' + encodeURIComponent(got) + '&fresh=1').catch(e => ({ old: true, error: e.message }));
-      if (r.old) { await dialog({ title: 'That spreadsheet can’t be used yet', text: r.error + '.' }); return; }
-      if (pj.pid !== pid || !(await record('sheet.set', { kind: 'gear', sheet: got, name: r.title }))) return;
-    }
-    await read(true);
-  }
+  async function connect(was) { if (await connectFile('gear', was)) { redraw(); await read(true); } }
   async function more() {
     const old = pj.readonly || !mine() || mine().error ? [] : older();
     const v = await choose('Inventory spreadsheet', '', [
       old.length && { label: `Put the ${old.length === 1 ? 'inventory' : old.length + ' inventories'} kept in FLEX into it`, sub: `From then on the spreadsheet is ${old.length === 1 ? 'its' : 'their'} main copy.`, value: 'old' },
-      !pj.readonly && { label: 'Use another spreadsheet…', value: 'other' },
+      { label: 'Older copies…', sub: 'The file as it was each time before FLEX saved in it.', value: 'older' },
+      !pj.readonly && { label: 'Use another file…', value: 'other' },
       !pj.readonly && { label: 'Take it away from the project', sub: 'For everyone in the project. The spreadsheet stays as it is.', value: 'rm' }].filter(Boolean));
+    if (v === 'older') return openFile(sheet(), true);
     if (v === 'other') return connect();
     if (v === 'old') return sendOlder(old);
     if (v === 'rm' && await record('sheet.set', { kind: 'gear', removed: true })) { G.r = null; redraw(); }
@@ -215,15 +203,15 @@
     if (!pj.pid || pj.at) return;
     const s = sheet();
     if (!s) {
-      if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', 'Inventory spreadsheet…'], () => connect(), 'small'), { title: 'Show the gear of a Google Sheet here. What you leave, take or count in FLEX goes there.' })).dataset.f = 'gear-add';
+      if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', 'Inventory spreadsheet…'], () => connect(), 'small'), { title: 'Show the gear of an Excel file in the project’s folder here. What you leave, take or count in FLEX goes there.' })).dataset.f = 'gear-add';
       return;
     }
     const r = mine(), d = el('div', 'pj-sheet'); d.dataset.f = 'gear';
     stamp = el('div', 'pj-sub', G.busy || !r ? 'reading…' : readAt());
     d.append(el('div', 'pj-item-t', (r && r.title) || s.name || 'Inventory spreadsheet'), stamp);
-    if (r && r.error) d.appendChild(el('div', 'pj-conflict', ['warn', r.error + (r.at ? '. These are the counts from the last time.' : '.')]));
+    if (r) trouble(d, r, 'counts');
     const w = (r && r.waiting) || [], n = w.filter(c => c.state !== 'stuck').length, own = r && !pj.readonly ? toSend().length : 0;
-    if (n) d.appendChild(el('div', 'pj-sub', `${n} change${n === 1 ? '' : 's'} waiting to be sent`));
+    if (n) d.appendChild(el('div', 'pj-sub', `${n} change${n === 1 ? '' : 's'} waiting to be saved in it${r.hold ? '. ' + r.hold : ''}.`));
     w.filter(c => c.state === 'stuck').slice(0, 10).forEach(c => {
       const q = el('div', 'pj-conflict'), b = el('div', 'pj-row'); q.dataset.f = 'gear-stuck';
       b.append(btn('Try again', () => drop(c, true), 'small'), btn('Forget this change', () => drop(c), 'small'));
@@ -235,8 +223,8 @@
       if (!r.error && firstTime()) d.appendChild(btn(own === 1 ? 'Put it in' : 'Put them in', () => sendOn(true).catch(e => toast(e.message)), 'small primary'));
     }
     const b = el('div', 'pj-row');
-    if (r && /^(signin|access|app)$/.test(r.code || '')) b.appendChild(btn(r.code === 'app' ? 'Google app file…' : 'Sign in and pick it…', async () => { if (r.code !== 'app' || await askApp()) connect(s.id); }, 'small primary'));
-    b.append(btn('Open', () => openTab(), 'small'), btn('Read again', () => read(true), 'small'), Object.assign(btn('⋯', more, 'small'), { title: 'Another spreadsheet, take it away' }));
+    if (r && r.code === 'missing' && !pj.readonly) b.appendChild(btn('Pick the file…', () => connect(s), 'small primary'));
+    b.append(btn('Open', () => openTab(), 'small'), btn('Read again', () => read(true), 'small'), Object.assign(btn('⋯', more, 'small'), { title: 'Older copies, another file, take it away' }));
     d.appendChild(b); box.appendChild(d);
   }
 

@@ -13,7 +13,7 @@
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js
-  const { el, pj, FL, btn, dialog, toast, recordMany, refresh, partsOf, caveName, targetLabel } = X, { google, caveOf, stationIn, sheetList } = X.gs;
+  const { el, pj, FL, btn, dialog, toast, recordMany, refresh, partsOf, caveName, targetLabel } = X, { ask, caveOf, stationIn, sheetList } = X.gs;
 
   // ── The names a project has ────────────────────────────────────────────────
   let had = null;
@@ -47,7 +47,7 @@
   };
   const K = Object.assign({}, FL.FILE_LIST, {
     rig: true /* no status */, what: 'Overview', title: 'List of files', one: 'file', many: 'files', At: '', f: 'filesheet', see: 'Docs › List of files', view,
-    about: 'Show what the project’s files are about, from a Google Sheet with one line a file. New files get a line there.',
+    about: 'Show what the project’s files are about, from an Excel file in the project’s folder with one line a file. New files get a line there.',
     first: s => `FLEX adds columns after the last one in “${s.name}”: Recently added, and a hidden one that tells it which line is which file. From then on files added to the project get a line there by themselves, and their tags go in it in plain words. It never deletes or moves a line.`,
     toSend: r => FL.fileOutbox(pj.D, pj.P).map(o => {
       if (!o.more) return lineFor(r, o);
@@ -65,7 +65,7 @@
     sendOlder: async list => {
       const s = pj.P.sheets.files, pid = pj.pid, r = SH.state.r;
       if (SH.firstTime() && !(await SH.askFirst())) return;
-      try { SH.took(pid, s.id, await google('change', { kind: 'files', sheet: s.id, list: list.map(o => { const x = lineFor(r, o); return { from: { lead: x.lead, upto: x.upto }, who: x.who, fields: x.fields, add: x.add }; }) })); } catch (e) { toast(e.message); }
+      try { SH.took(pid, s.id, await ask('change', s, { kind: 'files', list: list.map(o => { const x = lineFor(r, o); return { from: { lead: x.lead, upto: x.upto }, who: x.who, fields: x.fields, add: x.add }; }) })); } catch (e) { toast(e.message); }
     },
   });
   const SH = X.sheets.files = sheetList(K);
@@ -158,8 +158,8 @@
     all().forEach(x => (x.sheet.fields.caves || []).forEach(c => { const o = out.get(key(c)); if (o) o.n++; }));
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
-  /** The caves its "Caves" tab lists (none when it has no such tab, or Google can't be reached). */
-  const cavesTab = async () => { const s = SH.sheet(); return s ? google('caves?sheet=' + encodeURIComponent(s.id)).then(r => r.caves || []).catch(() => []) : []; };
+  /** The caves its "Caves" tab lists (none when it has no such tab, or the file can't be read). */
+  const cavesTab = async () => { const s = SH.sheet(); return s ? ask('caves', s).then(r => r.caves || []).catch(() => []) : []; };
   /** Every name of a cave the spreadsheet has (project-caves.js names the caves of a survey file by them). */
   const listCaves = () => [...new Set(all().flatMap(x => x.sheet.fields.caves || []))].filter(c => !wholeProject(c));
   async function sheetCaves() { return [...new Set((await cavesTab()).concat(listCaves()))]; }

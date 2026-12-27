@@ -1,12 +1,12 @@
-// Tests of the list of files (what each file is about, in a spreadsheet: flexlib FILE_LIST, google_sheets.js kind=files with a
-// stand-in for Google) and of filing from the Inbox (flexlib suggestFile, library.js fileIn). Made-up data, a temp folder.
+// Tests of the list of files (what each file is about, in a spreadsheet: flexlib FILE_LIST, sheet_files.js kind=files with a
+// made-up workbook) and of filing from the Inbox (flexlib suggestFile, library.js fileIn). Made-up data, a temp folder.
 //
 //   node tools/test_filelist.js
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flexfl-')));
 Object.assign(process.env, { FLEX_LIBRARY_DIR: path.join(dir, 'user', 'library'), FLEX_PROJECTS_DIR: path.join(dir, 'user', 'projects') });
-const FL = require(path.join(root, 'viewer_build', 'libs', 'flexlib.js')), fake = require('./fake_google.js');
+const FL = require(path.join(root, 'viewer_build', 'libs', 'flexlib.js')), SB = require('./sample_book.js');
 let pass = 0, fail = 0;
 const ok = (l, c, i) => { if (c) pass++; else { fail++; console.error('FAIL ' + l + (i !== undefined ? '\n  ' + JSON.stringify(i) : '')); } };
 const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
@@ -33,7 +33,7 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   const semi = [['File', 'Caves', 'Author / team', 'Folder'], ['a.pdf', 'Lantern Cave; Sink, Shaft & Crawl Caves', 'Ana Example', 'Sketches/One'], ['b.pdf', 'Sink, Shaft & Crawl Caves', '', ''], ['c.pdf', 'Lantern Cave; Paper Moon Cave']];
   const S = FL.readFileSheet(semi);
   eq('";" between names: a comma is part of one', S.leads.map(l => l.fields.caves), [['Lantern Cave', 'Sink, Shaft & Crawl Caves'], ['Sink, Shaft & Crawl Caves'], ['Lantern Cave', 'Paper Moon Cave']]);
-  eq('and written back the same way', [FL.leadSheetCell(S, 'caves', S.leads[0].fields.caves), FL.leadSheetCell(FL.readFileSheet(fake.FILES()), 'caves', ['A', 'B'])], ['Lantern Cave; Sink, Shaft & Crawl Caves', 'A, B']);
+  eq('and written back the same way', [FL.leadSheetCell(S, 'caves', S.leads[0].fields.caves), FL.leadSheetCell(FL.readFileSheet(SB.FILES()), 'caves', ['A', 'B'])], ['Lantern Cave; Sink, Shaft & Crawl Caves', 'A, B']);
   eq('author and folder', [S.leads[0].fields.by, S.leads[0].fields.dir], ['Ana Example', 'Sketches/One']);
   eq('a comma in brackets parts nothing', FL.readLeadSheet([['Cave', 'Station', 'Status', 'Needs'], ['Lantern Cave', 'BW1', 'Open', 'dig, rope (30, 15)']]).leads[0].fields.types.length, 2);
   eq('in its folder, or the end of it', ['Sketches/One', 'one', 'Two', 'Old/Sketches/One', ''].map(d => FL.inFolder('Sketches/One/a.pdf', d)), [true, true, false, false, false]);
@@ -82,21 +82,16 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   ok('refused, and nothing written: a file of that name there, not from the Inbox, outside, no folder', said.every(Boolean) && Object.keys(docs()).length === n && fs.existsSync(path.join(pd, 'Inbox/Lantern OG.pdf')) && fs.existsSync(path.join(pd, 'Sketches/x.pdf')), said);
 
   // ── The spreadsheet ──────────────────────────────────────────────────────
-  const G = await fake(), BOOK = 'madeUpSpreadsheet04', rows = fake.FILES();
-  ok('a list of files is not one of leads, nor of rigging, nor the other way', FL.readLeadSheet(rows) === null && FL.readRigSheet(rows) === null && FL.readFileSheet(fake.ROWS) === null && FL.readFileSheet(fake.RIG()) === null);
-  G.state.books[BOOK] = { title: 'Sample Ridge - Overview', tabs: [{ title: 'Caves', rows: [['Cave', 'Status'], ['Lantern Cave', 'Open']] }, { title: 'All files', rows }] };
-  Object.assign(process.env, G.env, { FLEX_GOOGLE_DIR: dir, FLEX_GOOGLE_CHECK_MS: '1', FLEX_GOOGLE_RETRY_MS: '600000' });
-  const M = require(path.join(root, 'google_sheets.js'));
-  const srv = http.createServer((q, r1) => { const u = new URL(q.url, 'http://x'); M.handle(q, r1, u.pathname.slice(1), Object.fromEntries(u.searchParams)); });
-  await new Promise(r1 => srv.listen(0, '127.0.0.1', r1));
-  const api = async (p, body) => (await fetch(`http://127.0.0.1:${srv.address().port}/${p}`, body ? { method: 'POST', body: JSON.stringify(body) } : undefined)).json();
-  await api('app', { text: G.app }); G.state.picks = BOOK; await fetch((await api('start', {})).url);
-  const read = () => api(`leads?kind=files&fresh=1&sheet=${BOOK}`), send = o => api('change', Object.assign({ kind: 'files', sheet: BOOK, who: 'Ana' }, o));
+  const file = 'Sample Ridge - Overview.xlsx', C = await SB.computer({ pid: 'p1' }, path.join(dir, 'sheets')), { api } = C, BOOK = C.of(file).sheet, rows = SB.FILES(), now = async f => (await SB.read(path.join(pd, f || file))).tabs['All files'];
+  ok('a list of files is not one of leads, nor of rigging, nor the other way', FL.readLeadSheet(rows) === null && FL.readRigSheet(rows) === null && FL.readFileSheet(SB.ROWS) === null && FL.readFileSheet(SB.RIG()) === null);
+  await SB.write(path.join(pd, file), [{ title: 'Caves', rows: [['Cave', 'Status'], ['Lantern Cave', 'Open']] }, { title: 'All files', rows }]);
+  const read = () => C.list(file, 'files'), send = o => api('change', Object.assign({ kind: 'files', who: 'Ana' }, C.of(file), o));
   r = await read();
   ok('one line a file', r.tab === 'All files' && r.leads.length === 4 && JSON.stringify(r.leads[1].fields) === JSON.stringify({ type: 'Survey scan', caves: ['Lantern Cave', 'Paper Moon Cave'], about: 'OG1 to OG12', date: '2026-08-22', by: 'Ana Example', notes: '2 pages', link: 'https://example.com/scan' }), r.leads);
-  const L = r.leads[1], first = JSON.stringify(rows[1]);
+  const L = r.leads[1], first = JSON.stringify((await now())[1]); let R1;
   r = await send({ fields: { about: 'OG1 to OG12, BW14', date: '2026-08-23' }, base: { about: 'OG1 to OG12', date: '2026-08-22' }, was: { id: L.id, row: L.row, cave: '', station: L.station, fields: L.fields } });
-  ok('changed: those cells only, the day as a day; two columns added', rows[2][3] === 'OG1 to OG12, BW14' && rows[2][4] === fake.SERIAL('2026-08-23') && rows[2][5] === 'Ana Example' && rows[0].slice(8).join() === 'Recently added,FLEX ID' && JSON.stringify(rows[1]) === first && !r.waiting.length, [rows, r.waiting]);
+  R1 = await now();
+  ok('changed: those cells only; two columns added', R1[2][3] === 'OG1 to OG12, BW14' && R1[2][4] === '2026-08-23' && R1[2][5] === 'Ana Example' && R1[0].slice(8).join() === 'Recently added,FLEX ID' && JSON.stringify(R1[1]) === first && !r.waiting.length, [R1, r.waiting]);
   r = await send({ list: [{ who: 'Bo', from: { lead: 'doc1', upto: ['*', 'survey:c1:OG'] }, add: { cave: '', station: 'New scan.pdf' }, fields: { type: 'Survey scan', caves: ['Lantern Cave'], about: 'Survey OG', date: '1970s', notes: 'In Sketches/Lantern Cave' } }] });
   r = await read();
   const at = r.leads.find(l => l.id === 'doc1');
@@ -109,14 +104,16 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   ok('listed by somebody already: only what was empty is filled in, and it is not in the Inbox any more', t && t.row === 4 && t.station === 'Notes of a day' && t.fields.type === 'Other' && t.fields.about === 'Survey BW' && t.fields.notes === 'In Sketches' && r.leads.length === 5 && !t.recent, t);
 
   // ── Two files of one name, names parted with ";", its caves ──────────────
-  const B2 = 'madeUpSpreadsheet06', two = [['File', 'Caves', 'About', 'Folder', 'Notes'], ['scan.pdf', 'Lantern Cave; Paper Moon Cave', '', 'Sketches/One', ''], ['scan.pdf', 'Paper Moon Cave; Lantern Cave', '', 'Sketches/Two', '']];
-  G.state.books[B2] = { title: 'Another', tabs: [{ title: 'Caves', rows: [['Cave'], ['Lantern Cave'], ['Bell Pit']] }, { title: 'All files', rows: two }] };
-  await api('change', { kind: 'files', sheet: B2, who: 'Bo', list: [{ who: 'Bo', from: { lead: 'doc9', upto: ['*'] }, add: { cave: '', station: 'scan.pdf' }, fields: { about: 'BW14', dir: 'Sketches/Two' } }] });
+  const F2 = 'Other.xlsx', B2 = C.of(F2); let two = [['File', 'Caves', 'About', 'Folder', 'Notes'], ['scan.pdf', 'Lantern Cave; Paper Moon Cave', '', 'Sketches/One', ''], ['scan.pdf', 'Paper Moon Cave; Lantern Cave', '', 'Sketches/Two', '']];
+  await SB.write(path.join(pd, F2), [{ title: 'Caves', rows: [['Cave'], ['Lantern Cave'], ['Bell Pit']] }, { title: 'All files', rows: two }]);
+  await api('change', { kind: 'files', ...B2, who: 'Bo', list: [{ who: 'Bo', from: { lead: 'doc9', upto: ['*'] }, add: { cave: '', station: 'scan.pdf' }, fields: { about: 'BW14', dir: 'Sketches/Two' } }] });
+  two = await now(F2);
   ok('the one in its folder', two.length === 3 && two[2][2] === 'BW14' && !two[1][2], two);
-  let r2 = await api(`leads?kind=files&fresh=1&sheet=${B2}`); const L2 = r2.leads[0];
-  await api('change', { kind: 'files', sheet: B2, who: 'Bo', fields: { caves: ['Lantern Cave', 'Paper Moon Cave', 'Bell Pit'] }, base: { caves: L2.fields.caves }, was: { id: L2.id, row: L2.row, cave: '', station: L2.station, fields: L2.fields } });
+  let r2 = await C.list(F2, 'files'); const L2 = r2.leads[0];
+  await api('change', { kind: 'files', ...B2, who: 'Bo', fields: { caves: ['Lantern Cave', 'Paper Moon Cave', 'Bell Pit'] }, base: { caves: L2.fields.caves }, was: { id: L2.id, row: L2.row, cave: '', station: L2.station, fields: L2.fields } });
+  two = await now(F2);
   ok('a cave added: parted as the others are', two[1][1] === 'Lantern Cave; Paper Moon Cave; Bell Pit', two[1]);
-  eq('the caves it lists', [(await api('caves?sheet=' + B2)).caves, (await api('caves?sheet=' + BOOK)).caves], [['Lantern Cave', 'Bell Pit'], ['Lantern Cave']]);
+  eq('the caves it lists', [(await api('caves?sheet=' + B2.sheet)).caves, (await api('caves?sheet=' + BOOK)).caves], [['Lantern Cave', 'Bell Pit'], ['Lantern Cave']]);
 
   // ── What goes there by itself ────────────────────────────────────────────
   let k = 0; const E = o => { k++; return Object.assign({ id: 'a.' + k, dev: 'a', seq: k, t: `2026-02-0${o.day || 2}T00:00:00Z`, who: 'Ana' }, o); }, H = 'a'.repeat(64);
@@ -129,7 +126,7 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   ok('in the list: not again; a later tag is', !box(listed).some(x => x[0] === 'new') && JSON.stringify(box(listed.concat(E({ op: 'doc.tag', doc: 'new', target: 'survey:c1:OG' }))).find(x => x[0] === 'new')[3]) === '["survey:c1:OG"]');
   ok('another spreadsheet starts over', FL.fileOutbox(FL.replayDocs(listed), Object.assign({}, P, { sheets: { files: { id: 'other', t: P.sheets.files.t } } })).some(o => o.doc === 'new' && !o.more));
 
-  srv.close(); srv0.close(); G.close();
+  C.close(); srv0.close();
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
