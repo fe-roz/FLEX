@@ -16,7 +16,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
 
 (async () => {
   const G = await fake(), BOOK = 'madeUpSpreadsheet05', rows = fake.FILES();
-  G.state.books[BOOK] = { title: 'Sample Ridge - Overview', tabs: [{ title: 'Caves', rows: [['Cave', 'Status']] }, { title: 'All files', rows }] }; G.state.picks = BOOK;
+  G.state.books[BOOK] = { title: 'Sample Ridge - Overview', tabs: [{ title: 'Caves', rows: [['Cave', 'Status'], ['Lantern Cave'], ['Bell Pit'], ['Paper Moon Cave']] }, { title: 'All files', rows }] }; G.state.picks = BOOK;
   Object.assign(process.env, G.env);
   const lib = require(path.join(ROOT, 'library.js')), gs = require(path.join(ROOT, 'google_sheets.js'));
   const srv = http.createServer((q, r) => {
@@ -116,6 +116,30 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.evaluate(() => document.querySelector('.pjx-sort-list [data-inbox] button').click());
   await p.waitForFunction(() => window._pjFileList.all().some(x => x.name === 'Lantern Cave photos'), null, { timeout: 20000 });
   ok('a folder of photos: one album, one line', is('Media/Lantern Cave photos/b.png') && rows[7][0] === 'Lantern Cave photos' && rows[7][1] === 'Photo album' && await p.evaluate(() => Object.values(window._pj.D.docs).find(x => x.folder).pages.length) === 1, rows.slice(6));
+
+  // 4. Caves the spreadsheet names, and a valley's survey file sorted by its surveys' names
+  await p.evaluate(() => { window._rail.open('#docsCollapsible'); window._pjApi.render(); });
+  await p.waitForSelector('[data-f=newcaves]');
+  ok('says which caves are not in the project', /1 cave named here is not/.test(await p.textContent('[data-f=newcaves]')));
+  await p.evaluate(() => document.querySelector('[data-f=newcaves] button').click());
+  await p.waitForSelector('.pjl-caves'); await shot('add caves', '.pj-modal-box');
+  ok('with those of its Caves tab', (await p.evaluate(() => [...document.querySelectorAll('.pjl-caves label span:first-of-type')].map(e => e.textContent).join())) === 'Bell Pit,Paper Moon Cave');
+  await press('.pj-modal button', 'Add them');
+  await p.waitForFunction(() => Object.values(window._pj.P.caves).length === 3); await p.waitForFunction(() => !document.querySelector('[data-f=newcaves]'));
+  ok('its files are that cave\'s now', await p.evaluate(() => { const c = Object.values(window._pj.P.caves).find(x => x.name === 'Paper Moon Cave'); return window._pjFileList.all().some(x => x.cids.includes(c.id)); }));
+  await p.evaluate(async () => {
+    const pt = name => ({ name, n: 0, e: 0, v: 0 }), sv = [['LA', 'Lantern'], ['LB', 'Side leads -Lantern Cave'], ['PM', 'Paper Moon Cave'], ['BP', 'Bell Pit- to do'], ['NH', 'New Hole'], ['RS', 'Ridge surface survey']];
+    await window._pjApi.record('cavefile.set', { file: 'VALLEY.plt', name: 'VALLEY.plt' });
+    const imp = { name: 'VALLEY.plt', visible: true, _convertFn: (n, e, v) => ({ x: n, y: e, z: v }), parsed: { stations: [], leads: [], surveys: sv.map(([code, desc]) => ({ code, desc })), segments: sv.map(([c]) => ({ survey: c, points: [pt('RS1'), pt(c + '2')] })) } };
+    window._caveImports.push(imp); window._pjMulti.multiCave(imp);
+  });
+  await p.waitForSelector('.pj-modal-box select'); await shot('caves of a file', '.pj-modal-box');
+  ok('one to look at first', /The first name is from the survey file only/.test(await p.textContent('.pj-modal-box')) && await p.evaluate(() => document.querySelector('.pj-modal-box input').value) === 'New Hole');
+  await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => Object.values(window._pj.P.caves).length === 4);
+  const cv = await p.evaluate(() => Object.fromEntries(Object.values(window._pj.P.caves).map(c => [c.name, (c.sources || []).filter(x => x.file === 'VALLEY.plt').flatMap(x => x.surveys).join()])));
+  ok('each survey in the cave it is named for, the project\'s own ones used', JSON.stringify(cv) === JSON.stringify({ 'Lantern Cave': 'LA,LB', 'Bell Pit': 'BP', 'Paper Moon Cave': 'PM', 'New Hole': 'NH' }) && await p.evaluate(() => window._pj.P.cavefiles['VALLEY.plt'].surface.join()) === 'RS', cv);
+
   const h = await p.evaluate(() => window._pj.docs.map(e => window._pjApi.describe(e)));
   ok('history says it in words', h.some(t => /in the list of files now/.test(t)) && !h.some(t => /doc\.|undefined/.test(t)), h);
   ok('no errors on the page', !errs.length, errs);

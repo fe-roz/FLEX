@@ -27,6 +27,23 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   eq('of two caves: each says which', W('station:c1:BW14', 'survey:c2:PM'), { caves: ['Lantern Cave', 'Paper Moon Cave'], about: ['BW14 in Lantern Cave', 'Survey PM in Paper Moon Cave'] });
   eq('and read back as the same tags', FL.placesIn(W('area:c1:OG1~OG12', 'survey:c1:OG', 'station:c1:BW14').about.join(', '), N, ['c1']).sort(), ['area:c1:OG1~OG12', 'station:c1:BW14', 'survey:c1:OG']);
 
+  eq('in longer notes a survey only when it says so, a station always', [FL.placesIn('PM is the time, see BW14; OG scans', N, ['c1', 'c2'], { prose: true }), FL.placesIn('survey OG, the PM survey', N, ['c1', 'c2'], { prose: true })], [['station:c1:BW14'], ['survey:c1:OG', 'survey:c2:PM']]);
+
+  // ── Names parted with ";", folders, caves ────────────────────────────────
+  const semi = [['File', 'Caves', 'Author / team', 'Folder'], ['a.pdf', 'Lantern Cave; Sink, Shaft & Crawl Caves', 'Ana Example', 'Sketches/One'], ['b.pdf', 'Sink, Shaft & Crawl Caves', '', ''], ['c.pdf', 'Lantern Cave; Paper Moon Cave']];
+  const S = FL.readFileSheet(semi);
+  eq('";" between names: a comma is part of one', S.leads.map(l => l.fields.caves), [['Lantern Cave', 'Sink, Shaft & Crawl Caves'], ['Sink, Shaft & Crawl Caves'], ['Lantern Cave', 'Paper Moon Cave']]);
+  eq('and written back the same way', [FL.leadSheetCell(S, 'caves', S.leads[0].fields.caves), FL.leadSheetCell(FL.readFileSheet(fake.FILES()), 'caves', ['A', 'B'])], ['Lantern Cave; Sink, Shaft & Crawl Caves', 'A, B']);
+  eq('author and folder', [S.leads[0].fields.by, S.leads[0].fields.dir], ['Ana Example', 'Sketches/One']);
+  eq('a comma in brackets parts nothing', FL.readLeadSheet([['Cave', 'Station', 'Status', 'Needs'], ['Lantern Cave', 'BW1', 'Open', 'dig, rope (30, 15)']]).leads[0].fields.types.length, 2);
+  eq('in its folder, or the end of it', ['Sketches/One', 'one', 'Two', 'Old/Sketches/One', ''].map(d => FL.inFolder('Sketches/One/a.pdf', d)), [true, true, false, false, false]);
+  ok('in a look-only folder too', FL.inFolder('@s1/Sketches/One/a.pdf', 'Sketches\\One'));
+  eq('the caves of a spreadsheet', FL.readCaveSheet([['Our caves'], ['Cave', 'Area'], ['Lantern Cave', 'x'], ['', 'y'], ['lantern cave'], ['Whole project'], ['Bell Pit']]), ['Lantern Cave', 'Bell Pit']);
+  ok('no such list', FL.readCaveSheet([['Item', 'Qty']]) === null);
+  const V = (code, desc) => ({ code, desc }), nc = FL.namedCaves([V('A', 'Lantern Cave'), V('B', 'Side leads -Lantern'), V('C', 'Bell Pit- needs survey'), V('D', 'small pit -near Lantern Cave'), V('E', 'Ridge surface survey'), V('F', ''), V('G', 'New Hole'), V('H', 'new  hole')], ['Lantern Cave', 'Bell Pit']);
+  eq('caves by the names of their surveys', nc.caves.map(c => [c.name, c.surveys.join(''), c.known]), [['Lantern Cave', 'AB', true], ['Bell Pit', 'C', true], ['small pit -near Lantern Cave', 'D', false], ['New Hole', 'GH', false]]);
+  eq('surface, and nothing said', [nc.surface, nc.rest], [['E'], ['F']]);
+
   // ── Where an Inbox file goes ─────────────────────────────────────────────
   const dirs = ['Survey Data', 'Survey Data/Lantern Cave', 'Sketches', 'Sketches/lantern cave', 'Carto', 'Carto/Finished Maps', 'Carto/Working Carto', 'GIS', 'Media', 'Trip Reports', 'Library', 'Leads, Inventory and Rigging', 'Misc', 'Inbox'];
   const G0 = (name, o) => { const s = FL.suggestFile(name, Object.assign({ names: N, dirs }, o)); return [s.kind, s.to]; };
@@ -90,6 +107,16 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   r = await read();
   const t = r.leads.find(l => l.id === 'doc2');
   ok('listed by somebody already: only what was empty is filled in, and it is not in the Inbox any more', t && t.row === 4 && t.station === 'Notes of a day' && t.fields.type === 'Other' && t.fields.about === 'Survey BW' && t.fields.notes === 'In Sketches' && r.leads.length === 5 && !t.recent, t);
+
+  // ── Two files of one name, names parted with ";", its caves ──────────────
+  const B2 = 'madeUpSpreadsheet06', two = [['File', 'Caves', 'About', 'Folder', 'Notes'], ['scan.pdf', 'Lantern Cave; Paper Moon Cave', '', 'Sketches/One', ''], ['scan.pdf', 'Paper Moon Cave; Lantern Cave', '', 'Sketches/Two', '']];
+  G.state.books[B2] = { title: 'Another', tabs: [{ title: 'Caves', rows: [['Cave'], ['Lantern Cave'], ['Bell Pit']] }, { title: 'All files', rows: two }] };
+  await api('change', { kind: 'files', sheet: B2, who: 'Bo', list: [{ who: 'Bo', from: { lead: 'doc9', upto: ['*'] }, add: { cave: '', station: 'scan.pdf' }, fields: { about: 'BW14', dir: 'Sketches/Two' } }] });
+  ok('the one in its folder', two.length === 3 && two[2][2] === 'BW14' && !two[1][2], two);
+  let r2 = await api(`leads?kind=files&fresh=1&sheet=${B2}`); const L2 = r2.leads[0];
+  await api('change', { kind: 'files', sheet: B2, who: 'Bo', fields: { caves: ['Lantern Cave', 'Paper Moon Cave', 'Bell Pit'] }, base: { caves: L2.fields.caves }, was: { id: L2.id, row: L2.row, cave: '', station: L2.station, fields: L2.fields } });
+  ok('a cave added: parted as the others are', two[1][1] === 'Lantern Cave; Paper Moon Cave; Bell Pit', two[1]);
+  eq('the caves it lists', [(await api('caves?sheet=' + B2)).caves, (await api('caves?sheet=' + BOOK)).caves], [['Lantern Cave', 'Bell Pit'], ['Lantern Cave']]);
 
   // ── What goes there by itself ────────────────────────────────────────────
   let k = 0; const E = o => { k++; return Object.assign({ id: 'a.' + k, dev: 'a', seq: k, t: `2026-02-0${o.day || 2}T00:00:00Z`, who: 'Ana' }, o); }, H = 'a'.repeat(64);
