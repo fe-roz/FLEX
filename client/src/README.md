@@ -195,13 +195,13 @@ say so in your report.
   for t in ~/w_<name>/tools/test_*.js; do node "$t" >/dev/null 2>&1 || echo "FAIL $t"; done
   ```
 - A quick identity check is worth it for a parser or maths: run the old
-  function (from `git show dev:flex.js`) and the module's on the same inputs
+  function (from `git show main:flex.js`) and the module's on the same inputs
   and compare the JSON.
 
 ## Reporting
 
 Short, in this order:
-- what moved: flex.js line ranges (on `dev`) → module, its exports;
+- what moved: flex.js line ranges (on `main`) → module, its exports;
 - flex.js line count before / after;
 - shared `let`s that now go through an accessor, and anything passed as a lazy
   wrapper or set up earlier than its old line (and why);
