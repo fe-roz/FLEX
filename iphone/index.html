@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="FLEX Field">
+<title>FLEX Field</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 640px; padding: 16px 14px 110px; background: #0a0a0f; color: #e8e8ee; font: 16px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 24px; margin: 6px 0 14px; }
+  h1 span { color: #c6ff00; }
+  p { margin: 0 0 10px; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 12px; }
+  .note { padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; background: #14202b; }
+  .map { display: flex; align-items: center; margin-bottom: 10px; border-radius: 12px; background: #16161f; }
+  .map a { flex: 1; min-width: 0; padding: 14px; color: inherit; text-decoration: none; }
+  .map strong { display: block; overflow-wrap: anywhere; }
+  .map small { opacity: .7; }
+  .map button { color: #ffb0b0; }
+  #import { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom));
+    padding: 14px 24px; border-radius: 28px; background: #1565c0; white-space: nowrap; }
+  #import:disabled { background: #333; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>FLEX <span>Field</span></h1>
+<div class="note" id="install" hidden>
+  <p><strong>Add this to your Home Screen first.</strong></p>
+  Tap Share, then <strong>Add to Home Screen</strong>, and open FLEX Field from its icon. Maps you import here in
+  Safari do not carry over to the icon, and Safari may delete them.
+</div>
+<div class="note" id="status" role="status">Getting ready for offline use…</div>
+<div id="maps"></div>
+<button id="import" disabled>Import map (zip)</button>
+<input type="file" id="zip" accept=".zip,application/zip" hidden>
+<script src="zip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

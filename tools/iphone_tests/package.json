@@ -1,0 +1,10 @@
+{
+  "name": "flex-iphone-tests",
+  "private": true,
+  "scripts": {
+    "test": "node make_maps.js && node --test *.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
