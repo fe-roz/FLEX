@@ -5727,7 +5727,7 @@ const ffStTarget = st => { const c = ffStCave(st); return c && st.name ? FL.T.st
 const ffStCodes = st => [FL.surveyCode(st.surveyName)].filter(Boolean);
 
 let ffSheetAt = new Map();                 // … its leads by station (target)
-let ffSheet = null;      // the project's Leads spreadsheet as a computer last sent it in a sync file: { at, leads: [{ id, target, fields, sheet }] }
+let ffSheet = null;      // the project's Leads spreadsheet as a computer last sent it in a sync file: { at, leads: [{ id, target, fields, sheet }], gear: [the Inventory spreadsheet's, flexlib invPayload] }
 async function ffLoadAll() {
   ffEntries.proj = (ffPid ? await ffHost.read(FL.projScope(ffPid)) : []).map(FL.fixLegacy);   // (survey.set / survey.delete written before `sid`)
   ffEntries.docs = await ffHost.read(FL.DOCS);
@@ -6281,9 +6281,12 @@ window.ffSyncImported = async function (json) {
     ffPid = r.project.id;
     await ffHost.setMapProject(ffPid);
   }
-  if (r.sheet && Array.isArray(r.sheet.leads) && r.project && r.project.id) {      // the spreadsheet's leads: the newest reading is kept
+  if (r.sheet && Array.isArray(r.sheet.leads) && r.project && r.project.id) {      // the spreadsheets' leads and gear: the newest reading of each is kept
     let was = null; try { was = JSON.parse(await ffHost.kvGet('sheet|' + r.project.id) || 'null'); } catch (_) {}
-    if (!was || String(r.sheet.at) >= String(was.at)) await ffHost.kvSet('sheet|' + r.project.id, JSON.stringify(r.sheet));
+    const keep = Object.assign({ at: '', leads: [] }, was), gearAt = x => String((x && x.gear && x.gear[0] && x.gear[0].gear && x.gear[0].gear.at) || '');
+    if (r.sheet.at && String(r.sheet.at) >= String(keep.at)) { keep.at = r.sheet.at; keep.leads = r.sheet.leads; }
+    if (gearAt(r.sheet) && gearAt(r.sheet) >= gearAt(was)) keep.gear = r.sheet.gear;                 // the Inventory spreadsheet's, read on its own
+    await ffHost.kvSet('sheet|' + r.project.id, JSON.stringify(keep));
   }
   const other = r.project && r.project.id && r.project.id !== ffPid;
   await ffLoadAll();

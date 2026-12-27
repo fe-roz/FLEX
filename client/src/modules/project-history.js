@@ -51,10 +51,11 @@
         if (e.removed === false) return `Brought back an entry of inventory ${nm}`;
         if (e.prev === null) return `Inventory ${nm}: ${FL.INV.labels[e.action] ? FL.INV.labels[e.action].toLowerCase() : 'entry'}${items ? ' ' + items : ''}${e.action === 'note' && e.text ? ' — ' + String(e.text).slice(0, 50) : ''}${ph ? ` (${ph} photo${ph === 1 ? '' : 's'})` : ''}${e.date ? ' · ' + e.date : ''}`;
         return `Edited an entry of inventory ${nm}`; },
+      'inv.sheet': () => { const n = `Inventory “${(pj.P.inventories[e.inv] || {}).name || 'inventory'}”`; return n + (e.send ? ': to go in the spreadsheet' : e.keep ? ': kept in FLEX, not sent to the spreadsheet' : ': in the spreadsheet now'); },
       'inv.del': () => 'Removed inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
       'inv.restore': () => 'Restored inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
       'source.set': () => e.removed ? `Took away the look-only folder “${(pj.P.sources[e.source] || {}).name || ''}”` : `Look-only folder “${e.name || (pj.P.sources[e.source] || {}).name || ''}”`,
-      'sheet.set': () => e.removed ? 'Took away the Leads spreadsheet' : `Leads spreadsheet “${e.name || 'Google Sheet'}”`,
+      'sheet.set': () => e.removed ? `Took away the ${e.kind === 'gear' ? 'Inventory' : 'Leads'} spreadsheet` : `${e.kind === 'gear' ? 'Inventory' : 'Leads'} spreadsheet “${e.name || 'Google Sheet'}”`,
       'doc.file': () => e.file && e.file.path ? `File of ${doc(e.doc)}: ${e.file.path}` : `File of ${doc(e.doc)}`,
       'doc.add': () => `Document ${doc(e.doc)}, ${(e.pages || []).length} page(s)`,
       'doc.pages': () => `Added ${(e.add || []).length} page(s) to ${doc(e.doc)}`,
@@ -217,7 +218,8 @@
     if (!(await zipLib())) return;
     const sentRaw = (await api('kv?k=' + encodeURIComponent('sync-sent|' + pj.pid))).v;
     const sel = FL.selectForSync(pj.proj, pj.docs, pj.P, pj.D, sentRaw ? JSON.parse(sentRaw) : null, mode);
-    const leads = window._pjSheet && window._pjSheet.forPhone(), sheet = leads && leads.leads.length ? leads : null;         // a phone can't read the spreadsheet: its leads go along
+    const leads = window._pjSheet && window._pjSheet.forPhone(), gear = window._pjGear ? window._pjGear.forPhone() : [];
+    const sheet = (leads && leads.leads.length) || gear.length ? Object.assign({ at: '', leads: [] }, leads, gear.length ? { gear } : {}) : null;         // a phone can't read the spreadsheets: their leads and gear go along
     if (!sel.count && !sheet) { toast('Nothing new since the last sync file'); return; }
     const man = FL.syncManifest(pj.P, pj.dev, who(), sel);
     if (sheet) man.sheet = sheet;
@@ -242,7 +244,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     await post('kv', { k: 'sync-sent|' + pj.pid, v: JSON.stringify(sel.sent) });
     await post('kv', { k: 'sync-last|' + pj.pid, v: new Date().toISOString() });
-    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : '') + (sheet ? `, and the spreadsheet’s ${sheet.leads.length} open lead(s)` : ''));
+    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : '') + (sheet ? `, and from the spreadsheets ${[sheet.leads.length && sheet.leads.length + ' open lead(s)', gear.length && gear.length + ' inventor' + (gear.length === 1 ? 'y' : 'ies')].filter(Boolean).join(', ')}` : ''));
     render();
   }
   /** What a sync file says about itself. Throws when it isn't one. */

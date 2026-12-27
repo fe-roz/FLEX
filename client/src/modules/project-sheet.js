@@ -237,7 +237,7 @@
     }
   }
   /** Google's page in a new tab. id: only that spreadsheet is offered. → the picked spreadsheet's id, or null. */
-  async function pick(id) {
+  async function pick(id, title) {
     let go;
     try { go = await google('start', id ? { sheet: id } : {}); } catch (e) { toast(e.message); return null; }
     const tab = window.open(go.url, '_blank');
@@ -245,7 +245,7 @@
     const body = el('div', 'pj-form'), a = el('a', '', tab ? 'Open Google’s page again' : 'Open Google’s page'); a.href = go.url; a.target = '_blank'; a.rel = 'noopener'; a.style.color = '#8ec5ff';
     body.append(a);
     let open = true, out = null;
-    const d = dialog({ title: id ? 'Sign in and pick the spreadsheet' : 'Pick the Leads spreadsheet', body, buttons: [{ label: 'Cancel', value: null }],
+    const d = dialog({ title: id ? 'Sign in and pick the spreadsheet' : title || 'Pick the Leads spreadsheet', body, buttons: [{ label: 'Cancel', value: null }],
       text: 'Sign in on Google’s page and pick it there. FLEX can open only what you pick.' }).then(() => { open = false; });
     while (open) {
       await new Promise(r => setTimeout(r, 1200));
@@ -330,6 +330,7 @@
   st.textContent = `.pj-sheet { padding: 6px 8px; margin: 4px 0; border: 1px solid rgba(255,255,255,.15); border-radius: 7px; }`;
   document.head.appendChild(st);
 
+  X.gs = { google, askApp, pick, caveOf, stationIn };                 // for the Inventory spreadsheet (project-gear.js)
   Object.assign(X, { forPhone, sheetLeads, sheetLead, sheetRow, sheetTakes, sheetStore, sheetSays });
   window._pjSheet = { forPhone, sendOn, leads: sheetLeads, open: x => X.editLead(null, x.where, x), read, connect, state: G };
 })();

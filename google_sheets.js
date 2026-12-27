@@ -22,6 +22,7 @@
 //                                waiting: the changes not sent yet (see "Sending changes")
 //   POST change    {sheet, who, fields, base, was} a lead's changed fields; {sheet, who, fields, add: {cave, station}} a
 //                              new one. Kept on disk first, then sent → as GET leads
+//   GET gear, POST gear-change, POST gear-drop: the Inventory spreadsheet, in google_gear.js
 //   POST drop      {sheet, qid} forgets a change that could not be sent; {…, again: true} tries it once more → as GET leads
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http'), https = require('https'), crypto = require('crypto');
@@ -154,7 +155,7 @@ function start(sheet) {
 }
 async function signOut() {
   const s = readJson(SIGN_FILE);
-  forget(SIGN_FILE); access = null; last.clear();
+  forget(SIGN_FILE); access = null; last.clear(); gear.clear();
   if (s && s.refresh) await request('POST', REVOKE, { form: { token: s.refresh } }).catch(() => {});       // forgotten here either way
 }
 
@@ -276,9 +277,9 @@ function lineOf(leads, was) {
   const had = KEYS.filter(k => k !== 'status' && k !== 'desc' && !same(was.fields[k], null)), still = place.length === 1 && lower(was.station) ? had.filter(k => same(place[0].fields[k], was.fields[k])) : [];
   return still.length >= 2 && still.length * 2 > had.length ? place[0] : null;
 }
-/** The three columns, where they are missing. */
-async function addColumns(id, B) {
-  const need = NEW_COLS.filter(([k]) => B.L.cols[k] === undefined);
+/** FLEX's columns (three for the leads), where they are missing. again: how the spreadsheet is read once more. */
+async function addColumns(id, B, cols = NEW_COLS, again = () => openSheet(id)) {
+  const need = cols.filter(([k]) => B.L.cols[k] === undefined);
   if (!need.length) return B;
   const g = B.tab.gridProperties || {}, gid = B.tab.sheetId, head = B.L.head - 1, from = B.rows.reduce((m, r) => Math.max(m, (r || []).length), 0), end = from + need.length;
   const range = (r0, r1, c0, c1) => ({ sheetId: gid, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 }), R = [];
@@ -294,7 +295,7 @@ async function addColumns(id, B) {
   (s.filterViews || []).filter(f => over(f.range)).forEach(f => R.push({ updateFilterView: { filter: wide(f), fields: 'range' } }));
   (s.tables || []).filter(t => over(t.range)).forEach(t => R.push({ updateTable: { table: { tableId: t.tableId, range: wide(t).range }, fields: 'range' } }));
   await get(`${SHEETS}/${id}:batchUpdate`, { requests: R });
-  return openSheet(id);
+  return again();
 }
 async function writeCells(id, B, row, cells) {
   const data = Object.keys(cells).map(k => ({ range: `${quoted(B.tab.title)}!${letters(B.L.cols[k])}${row}`, values: [[cells[k]]] }));
@@ -403,6 +404,9 @@ const retry = setInterval(() => {
 }, RETRY_MS);
 if (retry.unref) retry.unref();
 
+// The Inventory spreadsheet (google_gear.js) signs in, asks and waits its turn the same way.
+const gear = require('./google_gear.js')({ SHEETS, CACHE, ID_RE, CHECK_MS, REUSE_MS, RETRY_MS, get, bad, readJson, writeJson, forget, inTurn, addColumns, tidy, quoted, letters, today, signedIn });
+
 // ── /api/google/<rest> ───────────────────────────────────────────────────────
 const LOCAL = /^(127\.|::1$|::ffff:127\.)/, LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 /** Only this computer, and only FLEX's own page: not another website open in the browser. */
@@ -428,13 +432,15 @@ async function handle(req, res, rest, q = {}) {
     if (at === 'GET status') return json(status());
     if (at === 'POST app') {
       const o = await body(req);
-      if (o.remove) { await signOut(); forget(APP_FILE); } else { setApp(String(o.text || '')); last.clear(); }
+      if (o.remove) { await signOut(); forget(APP_FILE); } else { setApp(String(o.text || '')); last.clear(); gear.clear(); }
       return json(status());
     }
     if (at === 'POST start') { const o = await body(req); if (o.sheet && !ID_RE.test(o.sheet)) throw bad('not a spreadsheet id'); return json(await start(o.sheet || null)); }
     if (at === 'GET picked') { const p = picks.get(q.state); return json(p ? { state: p.state, sheet: p.sheet, error: p.error } : { state: 'failed', error: 'Start again' }); }
     if (at === 'POST signout') { await signOut(); return json(status()); }
     if (at === 'GET leads') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await leads(q.sheet, q.fresh === '1')); }
+    if (at === 'GET gear') { if (!ID_RE.test(q.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.read(q.sheet, q.fresh === '1')); }
+    if (at === 'POST gear-change' || at === 'POST gear-drop') { const o = await body(req, 4 << 20); if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id'); return json(await gear.change(o, rest === 'gear-drop')); }
     if (at === 'POST change' || at === 'POST drop') {
       const o = await body(req, 4 << 20);
       if (!ID_RE.test(o.sheet || '')) throw bad('not a spreadsheet id');

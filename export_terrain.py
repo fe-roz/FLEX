@@ -1716,7 +1716,13 @@ def convert_inventories(raw, utm_center_e, utm_center_n, zone):
             if isinstance(c, dict) and c.get("name"):
                 contents.append({"name": s(c["name"], 80), "qty": num(c.get("qty"), 1), "changed": s(c.get("changed"), 30),
                                  "checked": s(c.get("checked"), 30), "since": s(c.get("since"), 30), "stale": bool(c.get("stale"))})
+                if c.get("info"):
+                    contents[-1]["info"] = s(c["info"], 400)
         entry["contents"] = contents
+        g = iv.get("gear")                 # kept in the project's Inventory spreadsheet: which tab, when it was read, the log's records its counts have
+        if isinstance(g, dict) and g.get("id"):
+            entry["gear"] = {"id": s(g["id"], 120), "gid": g.get("gid") if isinstance(g.get("gid"), int) else 0, "at": s(g.get("at"), 30), "auto": bool(g.get("auto")),
+                             "sent": [s(x, 80) for x in (g.get("sent") or [])[:20000]]}
         log = []
         for e in (iv.get("log") or [])[:5000]:
             if not isinstance(e, dict) or not e.get("id"):

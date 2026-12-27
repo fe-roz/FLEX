@@ -179,8 +179,11 @@ function inventoryCsv(FL, P, inv, photoDir) {
     L.push('', csvRow(['List']));
     String(inv.list || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(x => L.push(csvRow([x])));
   } else {
-    L.push(csvRow(['Last checked', inv.checked || 'never']), '', csvRow(['Contents']), csvRow(['Item', 'Quantity', 'First left', 'Last changed', 'Last checked']));
-    (inv.contents || []).forEach(c => L.push(csvRow([c.name, c.qty, c.first || '', c.changed || '', c.checked || ''])));
+    if (FL.inGear(P, inv)) L.push('', csvRow(['Contents', 'in the project’s Inventory spreadsheet']));          // its counts are kept there; the log and its photos here
+    else {
+      L.push(csvRow(['Last checked', inv.checked || 'never']), '', csvRow(['Contents']), csvRow(['Item', 'Quantity', 'First left', 'Last changed', 'Last checked']));
+      (inv.contents || []).forEach(c => L.push(csvRow([c.name, c.qty, c.first || '', c.changed || '', c.checked || ''])));
+    }
     const ph = new Map(inventoryPhotos(inv).map(p => [p.h, p.file]));
     L.push('', csvRow(['Log']), csvRow(['Date', 'By', 'What', 'Items', 'Note', photoDir ? `Photos (in "${photoDir}")` : 'Photos']));
     (inv.log || []).forEach(e => L.push(csvRow([e.date, e.by || (e.created && e.created.who) || '', e.action + (e.all ? ' (all)' : ''),
