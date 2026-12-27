@@ -7,6 +7,7 @@
 // (/api/lib/file, read only). "Inbox" (an older project's "To sort") is
 // flagged when it has files. Every file and folder has Move… (on hover): the
 // server moves it and keeps documents and Compass projects pointing at it.
+// Each look-only folder of the project (project-setup.js) is listed the same way, without Move….
 // The documents list (inbox, tags, ＋ Add files) follows below (project.js).
 (function () {
   'use strict';
@@ -23,7 +24,7 @@
     try {
       const r = await fetch('/api/lib/tree?project=' + encodeURIComponent(pj.pid));
       const o = r.ok ? await r.json() : { folder: null, files: [] };
-      if (S.pid !== pj.pid) S.open = new Set(['']);
+      if (S.pid !== pj.pid) { S.open = new Set(['']); S.look = {}; }
       S.pid = pj.pid; S.folder = o.folder; S.tree = o.files || []; S.dirs = o.dirs || []; S.layout = o.layout || []; S.at = Date.now();
     } catch (e) { console.warn('[docs]', e); }
     finally { S.loading = false; }
@@ -53,6 +54,18 @@
     });
     return root;
   }
+  /** A look-only folder's files: "@<id>/<path>", as everywhere in FLEX. */
+  async function loadLook(id) {
+    const L = S.look || (S.look = {}), x = L[id] || (L[id] = {});
+    if (x.busy || (x.at && Date.now() - x.at < 300000)) return;
+    x.busy = true;
+    try {
+      const r = await fetch('/api/lib/source-tree?project=' + encodeURIComponent(pj.pid) + '&source=' + encodeURIComponent(id)), o = r.ok ? await r.json() : {};
+      Object.assign(x, { here: !!o.here, folder: o.folder, more: !!o.more, files: (o.files || []).map(f => Object.assign(f, { p: '@' + id + '/' + f.p })), dirs: (o.dirs || []).map(d => '@' + id + '/' + d) });
+    } catch (e) { console.warn('[docs]', e); }
+    x.busy = false; x.at = Date.now();
+    A.render();
+  }
   function docsByPath() {
     const m = new Map();
     if (pj.D && pj.P) FL.docsOf(pj.D, pj.P).forEach(d => { if (d.file && d.file.path) m.set(d.file.path, d); });
@@ -80,49 +93,66 @@
       top.appendChild(path);
       top.appendChild(btn('⟳', () => load(true), 'small'));
       b.appendChild(top);
-      const find = el('input', 'pj-input pjd-find'); find.placeholder = 'Find a file…'; find.value = S.q;
+      const find = el('input', 'pj-input pjd-find'); find.placeholder = 'Find a file…'; find.value = S.q; let paint = () => {};
       find.addEventListener('input', () => { S.q = find.value; paint(); });
       b.appendChild(find);
       const list = el('div', 'pjd-tree');
       b.appendChild(list);
-      const docs = docsByPath();
-      const row = (f, depth) => {
-        const name = f.p.split('/').pop();
-        const r = el('div', 'pjd-file');
-        r.style.paddingLeft = (6 + depth * 14) + 'px';
-        const d = docs.get(f.p);
-        r.innerHTML = `<span>${icon(name)}</span><span class="pjd-n" title="${esc(f.p)}">${esc(name)}${d ? ' <span class="pjd-doc" title="A document in FLEX: opens with its pages and tags">doc</span>' : ''}</span><span class="pj-sub">${size(f.s)}</span>`;
-        r.addEventListener('click', () => open(f));
-        r.appendChild(moveBtn(f.p, false));
-        return r;
-      };
-      function paint() {
-        list.textContent = '';
-        const files = S.q ? S.tree.filter(f => f.p.toLowerCase().includes(S.q.toLowerCase())) : S.tree;
-        if (S.q) { files.slice(0, 300).forEach(f => list.appendChild(row(f, 0))); if (!files.length) list.appendChild(el('div', 'pj-sub', 'No file matches.')); return; }
-        const T = build(files, S.dirs);
-        const dir = (d, depth) => {
-          const inbox = x => !depth && (x.name === 'Inbox' || x.name === 'To sort');
-          const ds = [...d.dirs.values()].sort((a, c) => inbox(a) - inbox(c) || a.name.localeCompare(c.name, undefined, { numeric: true }));
-          ds.forEach(x => {
-            const isOpen = S.open.has(x.path);
-            const r = el('div', 'pjd-dir' + (inbox(x) && x.n ? ' pjd-sort' : ''));
-            r.style.paddingLeft = (2 + depth * 14) + 'px';
-            r.innerHTML = `<span>${isOpen ? '▾' : '▸'}</span><span>${inbox(x) ? '📥' : '📁'} ${esc(x.name)}</span><span class="pj-sub">${x.n}</span>`;
-            r.addEventListener('click', () => { if (isOpen) S.open.delete(x.path); else S.open.add(x.path); paint(); });
-            if (!(depth === 0 && (S.layout || []).includes(x.name))) r.appendChild(moveBtn(x.path, true));     // the layout's own folders stay put
-            list.appendChild(r);
-            if (isOpen) dir(x, depth + 1);
-          });
-          d.files.sort((a, c) => a.p.localeCompare(c.p, undefined, { numeric: true })).slice(0, 500).forEach(f => list.appendChild(row(f, depth)));
-        };
-        if (!S.tree.length && !(S.dirs || []).length) { list.appendChild(el('div', 'pj-note', 'The folder is empty.')); return; }
-        dir(T, 0);
-      }
+      paint = () => paintTree(list, S.tree, S.dirs, { q: S.q });
       paint();
       const nPh = S.tree.filter(f => PHOTO.test(ext(f.p))).length, nVi = S.tree.filter(f => VIDEO.test(ext(f.p))).length;
       b.appendChild(el('div', 'pj-note', `${S.tree.length} file${S.tree.length === 1 ? '' : 's'} (🖼 ${nPh} photo${nPh === 1 ? '' : 's'}, 🎞 ${nVi} video${nVi === 1 ? '' : 's'}). A file lives in one folder; what it is about shows in the documents below (tags). Files open read only.`));
     });
+    // Look-only folders: listed once (a large one takes a moment) and again after 5 minutes, never written to.
+    (window._pjFiles ? window._pjFiles.looks() : []).forEach(s => section(root, `Look-only: ${s.name}`, true, b => {
+      const x = (S.look || {})[s.id];
+      if (!s.here) { b.appendChild(el('div', 'pj-note', 'Not on this computer right now. Set where it is in Project › Files and index.')); return; }
+      if (!x || !x.files) { loadLook(s.id); b.appendChild(el('div', 'pj-sub', 'Reading the folder…')); return; }
+      loadLook(s.id);
+      const find = el('input', 'pj-input pjd-find'); find.placeholder = 'Find a file…'; find.value = x.q || '';
+      const list = el('div', 'pjd-tree');
+      const show = () => paintTree(list, x.files, x.dirs, { q: x.q, root: '@' + s.id, look: true });
+      find.addEventListener('input', () => { x.q = find.value; show(); });
+      b.append(find, list);
+      show();
+      b.appendChild(el('div', 'pj-note', `${x.more ? 'The first ' : ''}${x.files.length} file${x.files.length === 1 ? '' : 's'}. FLEX changes nothing in this folder.`));
+    }));
+  }
+  /** The files as folders. look: a look-only folder (root: its "@<id>"), nothing can be moved. */
+  function paintTree(list, tree, dirs, { q = '', root: top = '', look = false } = {}) {
+    const paint = () => paintTree(list, tree, dirs, { q, root: top, look });
+    const docs = docsByPath();
+    const row = (f, depth) => {
+      const name = f.p.split('/').pop();
+      const r = el('div', 'pjd-file');
+      r.style.paddingLeft = (6 + depth * 14) + 'px';
+      const d = docs.get(f.p);
+      r.innerHTML = `<span>${icon(name)}</span><span class="pjd-n" title="${esc(top ? f.p.slice(top.length + 1) : f.p)}">${esc(name)}${d ? ' <span class="pjd-doc" title="A document in FLEX: opens with its pages and tags">doc</span>' : ''}</span><span class="pj-sub">${size(f.s)}</span>`;
+      r.addEventListener('click', () => open(f));
+      if (!look) r.appendChild(moveBtn(f.p, false));
+      return r;
+    };
+    list.textContent = '';
+    const files = q ? tree.filter(f => f.p.slice(top.length).toLowerCase().includes(q.toLowerCase())) : tree;
+    if (q) { files.slice(0, 300).forEach(f => list.appendChild(row(f, 0))); if (!files.length) list.appendChild(el('div', 'pj-sub', 'No file matches.')); return; }
+    const T0 = build(files, dirs), T = top ? T0.dirs.get(top) || T0 : T0;
+    const dir = (d, depth) => {
+      const inbox = x => !depth && !look && (x.name === 'Inbox' || x.name === 'To sort');
+      const ds = [...d.dirs.values()].sort((a, c) => inbox(a) - inbox(c) || a.name.localeCompare(c.name, undefined, { numeric: true }));
+      ds.forEach(x => {
+        const isOpen = S.open.has(x.path);
+        const r = el('div', 'pjd-dir' + (inbox(x) && x.n ? ' pjd-sort' : ''));
+        r.style.paddingLeft = (2 + depth * 14) + 'px';
+        r.innerHTML = `<span>${isOpen ? '▾' : '▸'}</span><span>${inbox(x) ? '📥' : '📁'} ${esc(x.name)}</span><span class="pj-sub">${x.n}</span>`;
+        r.addEventListener('click', () => { if (isOpen) S.open.delete(x.path); else S.open.add(x.path); paint(); });
+        if (!look && !(depth === 0 && (S.layout || []).includes(x.name))) r.appendChild(moveBtn(x.path, true));     // the layout's own folders stay put
+        list.appendChild(r);
+        if (isOpen) dir(x, depth + 1);
+      });
+      d.files.sort((a, c) => a.p.localeCompare(c.p, undefined, { numeric: true })).slice(0, 500).forEach(f => list.appendChild(row(f, depth)));
+    };
+    if (!tree.length && !(dirs || []).length) { list.appendChild(el('div', 'pj-note', 'The folder is empty.')); return; }
+    dir(T, 0);
   }
 
   // ── Move… ──────────────────────────────────────────────────────────────────

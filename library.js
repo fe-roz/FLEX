@@ -19,7 +19,8 @@
 // FLEX's own data stays in user_files/library/:
 //
 //   device.json        this PC's device id
-//   projects.json      the projects: [{ id, name, dir }] (dir relative to user_files/ or absolute)
+//   projects.json      the projects: [{ id, name, dir, sources }] (dir relative to user_files/ or absolute;
+//                      sources: the look-only folders as this computer has them, project_files.js)
 //   kv.json            small page settings (last sync file)
 //   docs-unassigned/   document entries made with no project open
 //   p-<id>/, docs/, blobs/   the library before project folders (read only for projects
@@ -82,17 +83,30 @@ function safeName(name) {
 }
 // The project folder's layout (locked 2026-12-20): every file has one home by what it is; what it is about
 // (cave, survey, station, trip) is a FLEX tag. _Originals/ is made only while a project is being sorted.
-const LAYOUT = ['Survey Data', 'Sketches', 'Carto', 'Media', 'Library', 'Trip Reports', 'Trip Packets', 'Inventory', 'Misc', 'Inbox', 'FLEX'];
-/** Make a project folder's skeleton (nothing is overwritten; an older folder's To sort/ etc. stay as they are). */
-function makeFolder(dir, id, name) {
-  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(LAYOUT)) fs.mkdirSync(path.join(dir, d), { recursive: true });
+// Folders made before 2026-12-27 have the older list; they stay as they are until "Add shared folder" is pressed.
+const LAYOUT = ['Survey Data', 'Sketches', 'Carto', 'GIS', 'Media', 'Trip Reports', 'Library', 'Leads, Inventory and Rigging', 'Misc', 'Inbox', 'FLEX'];
+const LAYOUT_IN = ['Carto/Finished Maps', 'Carto/Finished Maps/Older Maps', 'Carto/Working Carto'];
+const LAYOUT_OLD = ['Trip Packets', 'Inventory'];
+/** Make a project's folder (nothing is overwritten; an older folder's To sort/ etc. stay as they are). layout: false
+ *  is a project only in FLEX: its records, no folders to file things in (they appear when FLEX files something). */
+function makeFolder(dir, id, name, { layout = true } = {}) {
+  FILES.guardWrite(dir);
+  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(layout ? LAYOUT.concat(LAYOUT_IN) : [])) fs.mkdirSync(path.join(dir, d), { recursive: true });
   const pf = path.join(dir, '.flex', 'project.json');
-  if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString() }, null, 1));
+  if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString(), folders: layout ? 'shared' : 'none' }, null, 1));
   const fi = path.join(dir, '.flex', 'files.json');
   if (!fs.existsSync(fi)) fs.writeFileSync(fi, '{}');
   const rm = path.join(dir, 'Read me.txt');
   if (!fs.existsSync(rm)) { try { fs.writeFileSync(rm, README); } catch (_) {} }
 }
+/** The shared layout in a folder that is this project already (Add shared folder). */
+function makeShared(dir, id, name) {
+  makeFolder(dir, id, name);
+  const pf = path.join(dir, '.flex', 'project.json'), o = JSON.parse(fs.readFileSync(pf, 'utf8'));
+  if (o.folders !== 'shared') { o.folders = 'shared'; fs.writeFileSync(pf + '.part', JSON.stringify(o, null, 1)); fs.renameSync(pf + '.part', pf); }
+}
+/** The layout's folders a project has (an older project: the older ones too). */
+const layoutOf = pd => LAYOUT.concat(LAYOUT_OLD).filter(d => { try { return fs.statSync(path.join(pd, d)).isDirectory(); } catch (_) { return false; } });
 const README = [
   'This folder is a FLEX project.',
   '',
@@ -105,8 +119,9 @@ const README = [
   '',
 ].join('\r\n');
 /**
- * Name a project, or add a new one. A new project gets its folder
- * (default user_files/projects/<name>/, or `dir`). A project already in the
+ * Name a project, or add a new one. A new project is only in FLEX: its folder is
+ * user_files/projects/<name>/, without the shared layout; or it is made in `dir`,
+ * with the layout. A project already in the
  * old library keeps working from there until it's migrated.
  */
 function setProject(id, name, dir) {
@@ -123,7 +138,7 @@ function setProject(id, name, dir) {
     if (!legacy) {
       let d = dir ? path.resolve(String(dir)) : path.join(PROJECTS_DIR, safeName(nm || id));
       if (!dir) { let n = 2; const base = d; while (fs.existsSync(d) && !isProjectFolder(d, id)) d = `${base} (${n++})`; }
-      makeFolder(d, id, nm);
+      makeFolder(d, id, nm, { layout: !!dir });
       entry.dir = relDir(d);
     }
     list.push(entry);
@@ -205,6 +220,9 @@ function openFolder(p, { create = false, name = '' } = {}) {
   const dir = p ? path.resolve(String(p)) : null;
   try { if (!dir || !fs.statSync(dir).isDirectory()) throw 0; } catch (_) { throw new Error('that folder does not exist'); }
   if (dir.split(path.sep).includes('.flex')) throw new Error('choose the project folder itself, not a folder inside .flex');
+  FILES.guardWrite(dir);                               // an open project's folder is written to
+  const held = projects().flatMap(x => x.sources || []).find(s => FILES.within(dir, s.dir));
+  if (held) throw new Error(`that folder holds “${held.name}”, which is look only`);
   if (sameDir(dir, USER_FILES) || sameDir(dir, ROOT) || sameDir(dir, PROJECTS_DIR)) throw new Error('that is one of FLEX\'s own folders: choose a project folder inside it');
   const list = projects();
   const pr = folderProject(dir);
@@ -234,6 +252,18 @@ function openFolder(p, { create = false, name = '' } = {}) {
   list.push({ id, name: nm, dir: relDir(dir) });
   saveProjects(list);
   return { id, name: nm, created: true };
+}
+/** A new folder on this computer (the folder list's "New folder here…"): one plain name, never in a look-only folder. */
+function newFolder(parent, name) {
+  const up = parent ? path.resolve(String(parent)) : null;
+  try { if (!up || !fs.statSync(up).isDirectory()) throw 0; } catch (_) { throw new Error('that folder does not exist'); }
+  if (!String(name || '').trim()) throw new Error('give the folder a name');
+  if (up.split(path.sep).includes('.flex')) throw new Error('not inside .flex');
+  const d = path.join(up, safeName(name));
+  FILES.guardWrite(d);
+  if (fs.existsSync(d)) throw new Error('there is a folder or file with that name already');
+  fs.mkdirSync(d);
+  return { ok: true, path: d };
 }
 /** A cheap fingerprint of a project's logs (and every docs log): it changes when another computer's log grows. */
 function stamp(pid) {
@@ -380,8 +410,8 @@ function blobIndex() {
       const files = JSON.parse(fs.readFileSync(path.join(p.dir, '.flex', 'files.json'), 'utf8')) || {};
       for (const [n, rel] of Object.entries(files)) {
         const m = nameRe.exec(n); if (!m || !EXTS.has(m[2]) || ix.has(n)) continue;
-        const f = path.join(p.dir, rel);
-        if (path.relative(p.dir, f).startsWith('..')) continue;          // stays inside its project
+        const f = String(rel).startsWith('@') ? FILES.resolve(p.id, rel) : path.join(p.dir, rel);     // "@…": in a look-only folder
+        if (!f || (!String(rel).startsWith('@') && path.relative(p.dir, f).startsWith('..'))) continue;          // stays inside its project
         ix.set(n, f);
       }
     } catch (_) {}
@@ -497,14 +527,14 @@ function moveCave(from, to, cid, move, who) {
   if (spd && tpd) {
     B.readable.forEach(r => {
       const rel = String(r.path || '').replace(/\\/g, '/').split('/').filter(x => x && x !== '.' && x !== '..').join('/');
-      const f = rel && rel.split('/')[0] !== '.flex' ? path.join(spd, rel) : null;
+      const f = rel && rel.split('/')[0] !== '.flex' ? path.join(spd, rel) : null;            // (one in a look-only folder stays there)
       if (!f || !fs.existsSync(f) || !fs.statSync(f).isFile() || fs.lstatSync(f).isSymbolicLink()) return;
-      const dest = path.join(tpd, rel);
+      const dest = FILES.guardWrite(path.join(tpd, rel));
       if (!fs.existsSync(dest)) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(f, dest + '.part'); fs.renameSync(dest + '.part', dest); copied++; }
       indexFile(to, r.h + '.' + r.ext, rel);
     });
     for (const cdir of [path.join('Caves', safeName(B.cave.name)), path.join('FLEX', 'Survey exports', safeName(B.cave.name))])     // an older cave folder; the survey export
-      if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), path.join(tpd, cdir));
+      if (fs.existsSync(path.join(spd, cdir))) copied += copyTree(path.join(spd, cdir), FILES.guardWrite(path.join(tpd, cdir)));
   }
   // 2. The destination: the cave and what hangs on it, then its record.
   const put = (scope, pid, e) => append(scope, Object.assign({ who: by }, e), pid);
@@ -528,7 +558,13 @@ function body(req, max = MAX_BODY) {
 const json = (res, data, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
 const pidOf = q => (q && ID_RE.test(String(q.project || '')) ? String(q.project) : null);
 /** What the page gets: id, name and where the folder is (for showing; no folder → still in the old library). */
-const projectsOut = () => projects().filter(p => !p.private).map(p => ({ id: p.id, name: p.name, folder: p.dir ? absDir(p.dir) : null, archived: !!p.archived }));
+const projectsOut = () => projects().filter(p => !p.private).map(p => {
+  const dir = p.dir ? absDir(p.dir) : null, inFlex = !!dir && FILES.within(PROJECTS_DIR, dir);
+  let folders = null; try { folders = JSON.parse(fs.readFileSync(path.join(dir, '.flex', 'project.json'), 'utf8')).folders || 'older'; } catch (_) {}
+  // folders: 'none' (only in FLEX), 'shared' (the shared layout), 'older' (from before it), null (the folder can't be reached).
+  // sources: the look-only folders this computer has.
+  return { id: p.id, name: p.name, folder: dir, archived: !!p.archived, folders, inFlex, sources: (p.sources || []).map(s => ({ id: s.id, name: s.name, dir: s.dir, here: fs.existsSync(s.dir) })) };
+});
 
 // ── The project folder, read only (📄 Docs) ────────────────────────────────
 const FILE_MIME = Object.assign({}, MIME, { jpeg: 'image/jpeg', tiff: 'image/tiff', gif: 'image/gif', txt: 'text/plain; charset=utf-8', csv: 'text/plain; charset=utf-8',
@@ -567,6 +603,7 @@ function listDirs(pd) {
 }
 /** A file inside the project folder (never .flex, never outside it), or null. */
 function projFile(pid, rel) {
+  if (FILES.isRef(pid, rel)) return FILES.resolve(pid, rel);         // "@<id>/…": a file in a look-only folder, read only
   const pd = projDir(pid);
   if (!pd || !rel || rel.includes('\0')) return null;
   let f, base;
@@ -771,7 +808,7 @@ function indexTask(pid) {
  * first line) are rewritten or taken away; a file of someone else's with the same name is left, and the CSV gets "(FLEX)".
  */
 function writeInventoryFiles(pd, P) {
-  const want = PIX.inventoryFiles(FL, P, safeName), dir = path.join(pd, 'Inventory');
+  const want = PIX.inventoryFiles(FL, P, safeName), dir = FILES.guardWrite(path.join(pd, 'Inventory'));
   const res = { written: [], removed: [] };
   let have = [];
   try { have = fs.readdirSync(dir).filter(n => /\.csv$/i.test(n)); } catch (_) {}
@@ -843,6 +880,10 @@ function scheduleIndex(pid) {
   }
 }
 
+// Shared folder, look-only folders, files moved outside FLEX (project_files.js).
+const FILES = require('./project_files')({ FL, ID_RE, nameRe, root, projects, saveProjects, absDir, projDir, folderProject, isArchived, entriesOf, appendMany, adoptFolder, makeShared, makFiles,
+  ownFolders: () => [USER_FILES, ROOT, PROJECTS_DIR], forget: () => { _blobIndex = null; } });
+
 /** /api/lib/<rest> */
 async function handle(req, res, rest, query) {
   try {
@@ -878,9 +919,17 @@ async function handle(req, res, rest, query) {
     if (req.method === 'POST' && rest === 'merge') return json(res, { added: merge(q.scope, JSON.parse((await body(req)).toString('utf8')), pidOf(q)) });
     if (req.method === 'GET' && rest === 'projects') return json(res, projectsOut());
     // Open a project folder…: browse folders on this computer, open (or make) a project in one.
-    if ((rest === 'browse' || rest === 'open-folder') && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
+    if (['browse', 'open-folder', 'new-folder', 'add-shared-folder', 'add-source', 'remove-source'].includes(rest) && !loopback(req)) return json(res, { error: 'only on the computer FLEX runs on' }, 403);
     if (req.method === 'GET' && rest === 'browse') return json(res, browse(q.path ? String(q.path) : ''));
     if (req.method === 'POST' && rest === 'open-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = openFolder(o.path, { create: !!o.create, name: o.name }); if (r.created) scheduleIndex(r.id); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'POST' && rest === 'new-folder') { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, newFolder(o.path, o.name)); }
+    // Add shared folder, look-only folders, files moved outside FLEX (project_files.js).
+    if (req.method === 'POST' && rest === 'add-shared-folder' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const r = await FILES.addSharedFolder(pidOf(q), { path: o.path }); scheduleIndex(pidOf(q)); return json(res, Object.assign(r, { projects: projectsOut() })); }
+    if (req.method === 'POST' && rest === 'add-source' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); const s = FILES.addSource(pidOf(q), o); _blobIndex = null; return json(res, { source: s, projects: projectsOut() }); }
+    if (req.method === 'POST' && rest === 'remove-source' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); FILES.removeSource(pidOf(q), o.id); _blobIndex = null; return json(res, { ok: true, projects: projectsOut() }); }
+    if (req.method === 'GET' && rest === 'source-tree' && pidOf(q)) return json(res, await FILES.sourceTree(pidOf(q), String(q.source || '')));
+    if (req.method === 'POST' && rest === 'check-files' && pidOf(q)) { await body(req, 1 << 14); return json(res, await FILES.checkFiles(pidOf(q))); }
+    if (req.method === 'POST' && rest === 'file-is-at' && pidOf(q)) { const o = JSON.parse((await body(req, 1 << 14)).toString('utf8')); return json(res, await FILES.fileIsAt(pidOf(q), o)); }
     if (req.method === 'GET' && rest === 'stamp') {             // another computer wrote (a shared folder)? (the page checks; that computer writes the index)
       return json(res, { stamp: stamp(pidOf(q)) });
     }
@@ -905,7 +954,7 @@ async function handle(req, res, rest, query) {
     if (req.method === 'GET' && rest === 'tree' && pidOf(q)) {
       const pd = projDir(pidOf(q));
       if (!pd) return json(res, { folder: null, files: [] });
-      return json(res, { folder: pd, files: listTree(pd), dirs: listDirs(pd), layout: LAYOUT });
+      return json(res, { folder: pd, files: listTree(pd), dirs: listDirs(pd), layout: layoutOf(pd) });
     }
     if (req.method === 'GET' && rest === 'file' && pidOf(q)) {
       const f = projFile(pidOf(q), String(q.path || ''));
@@ -928,7 +977,7 @@ async function handle(req, res, rest, query) {
       const pd = projDir(pidOf(q)); if (!pd) return json(res, { error: 'no folder' }, 404);
       const rel = String(q.path || '').replace(/\\/g, '/').split('/').filter(x => x && x !== '.' && x !== '..').map(safeName).join('/');
       if (!rel || rel.split('/')[0].toLowerCase() === '.flex') return json(res, { error: 'bad path' }, 400);
-      let dest = path.join(pd, rel);
+      let dest = FILES.guardWrite(path.join(pd, rel));
       // A scan filed for a document (sketches.js): h=<sha256>&ext=<ext>. The bytes are checked, a different file is never
       // replaced (a free "name (2).ext" is used), and the file is reachable as /api/lib/blob/<h>.<ext> (files.json), one copy.
       if (q.h) {
@@ -987,4 +1036,4 @@ function caltopoMaps(pid) {
   return FL.liveLayers(P).filter(l => l.kind === 'caltopo').map(l => ({ id: (String(l.url || '').match(/\/m\/([A-Za-z0-9]{1,40})/) || [])[1], url: l.url, name: l.name || '' }))
     .filter(m => m.id && !seen.has(m.id) && seen.add(m.id));
 }
-module.exports = { caltopoMaps, writeIndex, indexTask, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, appendMany, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };
+module.exports = { files: FILES, guardWrite: FILES.guardWrite, newFolder, layoutOf, projectsOut, caltopoMaps, writeIndex, indexTask, scheduleIndex, LAYOUT, moveInProject, makeDir, makFiles, browse, openFolder, stamp, folderProject, copyBlobTo, moveCave, setArchived, isArchived, mirrorArchived, copyTree, listTree, projFile, surveyExport, handle, device, read, append, appendMany, merge, putBlob, blobPath, projects, setProject, adoptFolder, registerPrivate, indexFile, makeFolder, safeName, projDir, kv, kvSet, ROOT, PROJECTS_DIR };

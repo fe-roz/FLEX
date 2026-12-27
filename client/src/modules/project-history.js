@@ -52,6 +52,8 @@
         return `Edited an entry of inventory ${nm}`; },
       'inv.del': () => 'Removed inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
       'inv.restore': () => 'Restored inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
+      'source.set': () => e.removed ? `Took away the look-only folder “${(pj.P.sources[e.source] || {}).name || ''}”` : `Look-only folder “${e.name || (pj.P.sources[e.source] || {}).name || ''}”`,
+      'doc.file': () => e.file && e.file.path ? `File of ${doc(e.doc)}: ${e.file.path}` : `File of ${doc(e.doc)}`,
       'doc.add': () => `Document ${doc(e.doc)}, ${(e.pages || []).length} page(s)`,
       'doc.pages': () => `Added ${(e.add || []).length} page(s) to ${doc(e.doc)}`,
       'doc.droppage': () => `Removed a page from ${doc(e.doc)}`,

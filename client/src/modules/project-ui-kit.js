@@ -75,6 +75,7 @@
       wrap.appendChild(box);
       wrap.addEventListener('mousedown', e => { if (e.target === wrap) done(null); });
       const key = e => {
+        const all = document.querySelectorAll('.pj-modal'); if (all[all.length - 1] !== wrap) return;      // one opened on top of this has the keys
         if (e.key === 'Escape') { e.stopPropagation(); done(null); }
         if (e.key === 'Enter' && field && !textarea && document.activeElement === field) { e.preventDefault(); const p = (buttons || []).find(b => b.primary); done(p ? { button: p.value, value: field.value, box } : null); }
       };
