@@ -70,6 +70,7 @@
     if (!c.survey) {
       const ls = leadsAt(c.cid, c.name);
       sec('Leads', ls.map(x => leadEl(c.cid, c.name, x)));
+      X.rigCardSection(box, c);
       docGroupsInto(box, docsForCard(c));          // the most specific level that has any, by group (flexlib docsFor)
     } else {
       docGroupsInto(box, docsForCard(c));
@@ -79,6 +80,7 @@
     const row = el('div', 'pj-row pj-card-btns');
     row.appendChild(btn(['pencil', 'Note'], () => editNote(target)));
     if (!c.survey) row.appendChild(btn(['help', 'Lead'], () => editLead(c.cid, c.name, null)));
+    if (!c.survey && !pj.at && !pj.readonly) row.appendChild(X.rigCardButton(c));
     if (!c.survey && c.imp && window._inventory) row.appendChild(window._inventory.cardButton(c));
     row.appendChild(btn(['doc', 'Add pages'], () => addPages({ tags: [target] })));
     row.appendChild(btn(['tag', 'From inbox'], () => tagFromInbox(target)));
@@ -201,6 +203,7 @@
       r.addEventListener('click', () => (x.sheet && x.why ? editLead(null, x.where, x) : flyTo(c.cid, t.name)));
       return r;
     }));
+    X.rigCardSection(box, c);
     docGroupsInto(box, docsForCard({ level: 'cave', cid: c.cid }));
     const row = el('div', 'pj-row pj-card-btns');
     row.appendChild(btn(['pencil', 'Note'], () => editNote(target)));

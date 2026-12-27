@@ -348,23 +348,27 @@
   // ── Leads ──────────────────────────────────────────────────────────────────
   // store: where the lead is kept. Default: the open project. flex-leads.js passes
   // My data's ({ P (its replayed state), record(op, data), caveName(cid), mine: true }).
-  async function editLead(cid, name, item, store) {
-    if (item && item.sheet && !X.sheetTakes(item)) return X.sheetLead(item);          // the spreadsheet's, only to look at
+  const editLead = (cid, name, item, store) => editRecord('leads', cid, name, item, store);
+  /** The window of a lead or a rigging note (kind: flexlib LISTS): its fields, then lead.set or rig.set. */
+  async function editRecord(kind, cid, name, item, store) {
+    const SH = X.sheets[kind], K = SH.K;
+    if (item && item.sheet && !SH.sheetTakes(item)) return SH.sheetLead(item);          // the spreadsheet's, only to look at
     if (!(await ensureAuthor())) return;
-    // A project with a Leads spreadsheet: its leads, and new ones at stations, are kept there (project-sheet.js).
-    const S = item && item.sheet ? X.sheetStore(item, cid) : !item && !store && X.sheetTakes() ? X.sheetStore(null, cid, name) : store || { P: pj.P, record, caveName };
+    // A project with such a spreadsheet: its lines, and new ones at stations, are kept there (project-sheet.js).
+    const S = item && item.sheet ? SH.sheetStore(item, cid) : !item && !store && SH.sheetTakes() ? SH.sheetStore(null, cid, name) : store || { P: pj.P, record, caveName };
     const lists = FL.leadLists(S.P);
     const rec = item && item.rec;
-    const cur = Object.assign({}, item ? item.fields : { status: 'open' });
+    const cur = Object.assign({}, item ? item.fields : K.rig ? {} : { status: 'open' });
     const vals = JSON.parse(JSON.stringify(cur));
     const form = el('div', 'pj-form');
     const conflicts = (rec && rec.conflicts) || {};
-    FL.LEAD_FIELDS.forEach(fd => {
+    K.fields.forEach(fd => {
       if (fd.k === 'tie' && !vals.tie) return;           // only when there is one (archive leads)
       if (S.has && !S.has(fd.k)) return;                 // a spreadsheet without that column
       const row = el('div', 'pj-f');
       row.appendChild(el('div', 'pj-f-l', fd.label));
       const choices = fd.choices ? fd.choices.map(c => [c, c]) : fd.list ? lists[fd.list] : null;
+      if (K.rig && choices && vals[fd.k] && !fd.choices.includes(vals[fd.k])) choices.push([vals[fd.k], vals[fd.k]]);      // a word of their own in the spreadsheet
       if (fd.kind === 'one' || fd.kind === 'many') {
         const box = el('div', 'pj-chips');
         const paint = () => box.querySelectorAll('button[data-v]').forEach(b => {
@@ -398,6 +402,8 @@
       } else {
         const inp = el(fd.kind === 'area' ? 'textarea' : 'input', 'pj-input');
         if (fd.kind === 'area') inp.rows = 3;
+        if (fd.kind === 'day' && (!vals[fd.k] || /^\d{4}-\d\d-\d\d$/.test(vals[fd.k]))) inp.type = 'date';      // (a day written another way stays as it is)
+        inp.dataset.k = fd.k;
         inp.value = vals[fd.k] != null ? vals[fd.k] : '';
         inp.addEventListener('input', () => {
           const t = inp.value.trim();
@@ -417,28 +423,29 @@
       });
       form.appendChild(s);
     }
-    if (rec && !S.mine) form.appendChild(btn(`History (${rec.history.length})`, () => history(rec.history, 'Lead history')));
+    if (rec && !S.mine) form.appendChild(btn(`History (${rec.history.length})`, () => history(rec.history, K.rig ? 'Rigging history' : 'Lead history')));
     if (S.about) form.prepend(S.about);
-    const r = await dialog({ title: S.title || (rec || item ? 'Lead at ' : 'New lead at ') + name + (cid ? ' · ' + S.caveName(cid) : ''), body: form, wide: true,
-      text: S.text ? S.text : rec ? `Found ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
+    const r = await dialog({ title: S.title || (rec || item ? K.At : `New ${K.one} at `) + name + (cid ? ' · ' + S.caveName(cid) : ''), body: form, wide: true,
+      text: S.text ? S.text : rec ? `${K.rig ? 'Added by' : 'Found'} ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
       buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), ...(S.open ? [{ label: 'Open in the spreadsheet', value: 'go' }] : []), { label: 'Save', value: 'ok', primary: true }] });
     if (!r) return;
     if (r.button === 'go') return S.open();
     const id = (item && item.id) || FL.uid(12);
-    if (r.button === 'rm') { await S.record('lead.del', { lead: id, base: rec ? rec.heads : [] }); return; }
+    if (r.button === 'rm') { await S.record(K.op + '.del', { [K.op]: id, base: rec ? rec.heads : [] }); return; }
     const changed = {}, prev = {};
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
-    FL.LEAD_FIELDS.forEach(fd => {
+    K.fields.forEach(fd => {
       const a = vals[fd.k], b = cur[fd.k];
       if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !S.has && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
     });
     if (!Object.keys(changed).length && ((rec && !rec.conflicts) || (item && item.sheet))) return;
     if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
-    const data = { lead: id, fields: changed, base: rec ? rec.heads : [] };
+    if (!item && !Object.keys(changed).length) return;                      // an empty new one
+    const data = { [K.op]: id, fields: changed, base: rec ? rec.heads : [] };
     if (!rec) { data.target = (item && item.target) || FL.T.station(cid, name); if (item && item.ld) data.source = 'export'; }
     else data.prev = prev;
     if (S.has) data.prev = prev;
-    await S.record('lead.set', data);
+    await S.record(K.op + '.set', data);
   }
   function leadEl(cid, name, x) {
     const d = el('div', 'pj-item' + (x.active ? '' : ' closed') + (x.rec && x.rec.conflicts ? ' conflict' : ''));
@@ -458,6 +465,6 @@
 
   Object.assign(X, {
     multiCave, editSystem, caveSystems, systemsDialog,
-    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, leadEl, exportLeadId, exportLeadFields,
+    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
   });
 })();

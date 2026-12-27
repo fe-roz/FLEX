@@ -23,6 +23,7 @@
     const n = [].concat(e.ref != null ? [e.ref] : [], e.refs || []).length;
     const sv = id => (pj.P.surveys[id] && pj.P.surveys[id].name) || 'survey';
     const pageNo = e => { const d = pj.D.docs[e.doc], i = d ? d.pages.findIndex(p => p.h === e.h) : -1; return i < 0 ? '' : i + 1; };
+    const rigAt = () => at(pj.P.rigs[e.rig] ? pj.P.rigs : pj.P.sheetRigs, e.rig);
     const m = {
       'project.set': () => `Project “${e.name || ''}”`,
       'project.archive': () => e.archived === false ? 'Project unarchived' : 'Project archived (read-only)' + (e.note ? ': ' + e.note : ''),
@@ -41,6 +42,10 @@
       'lead.del': () => 'Removed lead at ' + at(pj.P.leads, e.lead),
       'lead.sheet': () => { const l = at(pj.P.leads[e.lead] ? pj.P.leads : pj.P.sheetLeads, e.lead); return e.send ? `Lead at ${l}: to go in the spreadsheet` : e.keep ? `Lead at ${l}: kept in FLEX, not sent to the spreadsheet` : `Lead at ${l}: in the spreadsheet now`; },
       'lead.restore': () => 'Restored lead at ' + at(pj.P.leads, e.lead),
+      'rig.set': () => (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt() + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : ''),
+      'rig.del': () => 'Removed rigging note at ' + rigAt(),
+      'rig.restore': () => 'Restored rigging note at ' + rigAt(),
+      'rig.sheet': () => `Rigging at ${rigAt()}: ` + (e.send ? 'to go in the spreadsheet' : e.keep ? 'kept in FLEX, not sent to the spreadsheet' : 'in the spreadsheet now'),
       // Inventories (inv.set / inv.log / inv.del / inv.restore): a cache at a station or a surface point and its dated log
       'inv.set': () => { const I = pj.P.inventories[e.inv] || {}, nm = (e.fields && e.fields.name) || I.name || 'inventory';
         if (e.prev === null) return `New inventory “${nm}” at ${at(pj.P.inventories, e.inv)}`;
@@ -55,7 +60,7 @@
       'inv.del': () => 'Removed inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
       'inv.restore': () => 'Restored inventory “' + ((pj.P.inventories[e.inv] || {}).name || 'inventory') + '”',
       'source.set': () => e.removed ? `Took away the look-only folder “${(pj.P.sources[e.source] || {}).name || ''}”` : `Look-only folder “${e.name || (pj.P.sources[e.source] || {}).name || ''}”`,
-      'sheet.set': () => e.removed ? `Took away the ${e.kind === 'gear' ? 'Inventory' : 'Leads'} spreadsheet` : `${e.kind === 'gear' ? 'Inventory' : 'Leads'} spreadsheet “${e.name || 'Google Sheet'}”`,
+      'sheet.set': () => e.removed ? `Took away the ${{ gear: 'Inventory', rigging: 'Rigging' }[e.kind] || 'Leads'} spreadsheet` : `${{ gear: 'Inventory', rigging: 'Rigging' }[e.kind] || 'Leads'} spreadsheet “${e.name || 'Google Sheet'}”`,
       'doc.file': () => e.file && e.file.path ? `File of ${doc(e.doc)}: ${e.file.path}` : `File of ${doc(e.doc)}`,
       'doc.add': () => `Document ${doc(e.doc)}, ${(e.pages || []).length} page(s)`,
       'doc.pages': () => `Added ${(e.add || []).length} page(s) to ${doc(e.doc)}`,
@@ -107,6 +112,9 @@
       case 'lead.set': return e.prev ? { op: 'lead.set', lead: e.lead, fields: e.prev, prev: e.fields, base: [e.id] } : null;
       case 'lead.del': return { op: 'lead.restore', lead: e.lead, base: [e.id] };
       case 'lead.restore': return { op: 'lead.del', lead: e.lead, base: [e.id] };
+      case 'rig.set': return e.prev ? { op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] } : null;
+      case 'rig.del': return { op: 'rig.restore', rig: e.rig, base: [e.id] };
+      case 'rig.restore': return { op: 'rig.del', rig: e.rig, base: [e.id] };
       case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': return FL.invUndo(e);
       case 'doc.add': return { op: 'doc.del', doc: e.doc, _w: 'docs' };
       case 'doc.del': return { op: 'doc.restore', doc: e.doc, _w: 'docs' };
@@ -218,8 +226,8 @@
     if (!(await zipLib())) return;
     const sentRaw = (await api('kv?k=' + encodeURIComponent('sync-sent|' + pj.pid))).v;
     const sel = FL.selectForSync(pj.proj, pj.docs, pj.P, pj.D, sentRaw ? JSON.parse(sentRaw) : null, mode);
-    const leads = window._pjSheet && window._pjSheet.forPhone(), gear = window._pjGear ? window._pjGear.forPhone() : [];
-    const sheet = (leads && leads.leads.length) || gear.length ? Object.assign({ at: '', leads: [] }, leads, gear.length ? { gear } : {}) : null;         // a phone can't read the spreadsheets: their leads and gear go along
+    const leads = window._pjSheet && window._pjSheet.forPhone(), gear = window._pjGear ? window._pjGear.forPhone() : [], rig = window._pjRig.forPhone(false);
+    const sheet = (leads && leads.leads.length) || gear.length || rig.notes.length ? Object.assign({ at: '', leads: [] }, leads, gear.length ? { gear } : {}, rig.notes.length ? { rigging: rig } : {}) : null;         // a phone can't read the spreadsheets: what they say goes along
     if (!sel.count && !sheet) { toast('Nothing new since the last sync file'); return; }
     const man = FL.syncManifest(pj.P, pj.dev, who(), sel);
     if (sheet) man.sheet = sheet;
@@ -244,7 +252,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     await post('kv', { k: 'sync-sent|' + pj.pid, v: JSON.stringify(sel.sent) });
     await post('kv', { k: 'sync-last|' + pj.pid, v: new Date().toISOString() });
-    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : '') + (sheet ? `, and from the spreadsheets ${[sheet.leads.length && sheet.leads.length + ' open lead(s)', gear.length && gear.length + ' inventor' + (gear.length === 1 ? 'y' : 'ies')].filter(Boolean).join(', ')}` : ''));
+    toast(`Sync file: ${sel.count} change(s), ${sel.blobs.length - missing} page(s)` + (missing ? ` (${missing} page(s) missing here)` : '') + (sheet ? `, and from the spreadsheets ${[sheet.leads.length && sheet.leads.length + ' open lead(s)', gear.length && gear.length + ' inventor' + (gear.length === 1 ? 'y' : 'ies'), rig.notes.length && rig.notes.length + ' rigging note(s)'].filter(Boolean).join(', ')}` : ''));
     render();
   }
   /** What a sync file says about itself. Throws when it isn't one. */

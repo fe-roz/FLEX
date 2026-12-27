@@ -92,7 +92,7 @@ const docLog = [{ id: 'pc.1', dev: 'pc', seq: 1, t: t0, who: 'Cy', op: 'doc.add'
 {
   const S = L.replayProject(sourceLog(), 'src'), D = L.replayDocs(docLog);
   const B = L.caveBundle(S, D, 'c1');
-  ok('bundle: counts', JSON.stringify(B.counts) === JSON.stringify({ files: 1, segments: 1, leads: 1, notes: 1, labels: 1, docs: 1, inventories: 1 }), B.counts);
+  ok('bundle: counts', JSON.stringify(B.counts) === JSON.stringify({ files: 1, segments: 1, leads: 1, rigs: 0, notes: 1, labels: 1, docs: 1, inventories: 1 }), B.counts);
   ok('bundle: nothing shared', B.shared.length === 0);
   ok('bundle: blobs are the survey file, the page and the inventory\'s photo', B.blobs.map(b => b.h).sort().join() === [H1, HP, HX].sort().join());
   ok('bundle: another cave is none', L.caveBundle(S, D, 'nope') === null);

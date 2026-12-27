@@ -1,7 +1,8 @@
-// FLEX project (the Leads spreadsheet: a Google Sheet people fill in, shown among the project's leads).
+// FLEX project (the Leads and Rigging spreadsheets: Google Sheets people fill in, shown among the project's leads and rigging notes).
 // Part of project.js, split into classic scripts that load in order (index.html);
 // they share their functions through window._pjParts until project.js has loaded.
 //
+// Both work the same way (sheetList below, once for each; flexlib LISTS); what is said here of a lead goes for a rigging note.
 // The spreadsheet is the main copy of its leads: they are read from Google (google_sheets.js on this computer) when the
 // project opens, every few minutes and with Read again, and are never written into the project's log. A lead is shown at
 // the station its line names, once that cave is loaded. One changed here, or added at a station, goes to the spreadsheet
@@ -15,8 +16,6 @@
   const { el, pj, FL, btn, choose, record, recordMany, dialog, toast, when } = X;
   const render = (...a) => X.render(...a);
   const EVERY = 5 * 60000;
-  const G = { id: null, pid: null, r: null, t: 0, busy: false };      // the open project's spreadsheet as last read
-  const sheet = () => (pj.pid && pj.P.sheets && pj.P.sheets.leads) || null;
   async function google(rest, body) {
     const r = await fetch('/api/google/' + rest, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
     const o = await r.json().catch(() => ({}));
@@ -51,176 +50,10 @@
     for (const t of tries) for (const { imp, codes } of parts) { const o = stationsByName(imp).get(t); if (o && [...o.codes].some(c => codes.has(c))) return o.name; }
     return null;
   }
-  /** The spreadsheet's leads as FLEX lists them: { id, fields, active, target, sheet: the line, where, why }. why: no place on the map, and the reason. */
-  let kept = null;                         // the last answer: asked for often (every station of a list), the same until something changes
-  function sheetLeads() {
-    const s = sheet();
-    if (!s || pj.at || !G.r || G.id !== s.id || G.pid !== pj.pid) return [];        // a snapshot shows a past day: the spreadsheet is now
-    const from = [G.r, pj.P].concat(X.imps().map(i => i.parsed));
-    if (kept && kept.from.length === from.length && kept.from.every((x, i) => x === from[i])) return kept.list;
-    const caves = new Map(), parts = new Map(), once = (m, k, f) => { if (!m.has(k)) m.set(k, f(k)); return m.get(k); };
-    const list = withWaiting(G.r).map(L => {
-      const cid = once(caves, L.cave, caveOf), ps = cid ? once(parts, cid, X.partsOf) : [], st = L.station && ps.length ? stationIn(ps, L.station) : null;
-      const why = !L.cave ? 'no cave given' : !cid ? 'no cave of that name in this project' : !L.station ? 'no station given' : ps.length && !st ? 'no station of that name in the cave' : '';
-      return { id: 'sheet-' + (L.id || L.row), own: L.id && pj.P.sheetLeads[L.id] ? L.id : null, sheet: L, fields: L.fields, active: L.open, why,
-        where: [L.station || L.area, L.cave].filter(Boolean).join(' · ') || 'No place given',
-        target: !cid ? FL.T.project(pj.pid) : L.station ? FL.T.station(cid, st || L.station) : FL.T.cave(cid) };
-    });
-    kept = { from, list };
-    return list;
-  }
-  /** The lines, with the changes made here that are not in the spreadsheet yet (L.waiting). */
-  function withWaiting(r) {
-    // A lead of the project's on its way there: FLEX's own is shown until the log says it is in the spreadsheet.
-    const ours = id => { const L = id && pj.P.leads[id]; return !!L && !L.deleted; };
-    const out = (r.leads || []).filter(l => !ours(l.id));
-    (r.waiting || []).forEach(c => {
-      if (ours(c.id)) return;
-      if (c.add) { if (!out.some(l => l.id === c.id)) out.push({ row: 0, id: c.id, cave: c.add.cave, station: c.add.station, area: '', scan: '', checked: '', fields: Object.assign({ status: 'open' }, tidy(c.fields)), open: FL.leadActive({ fields: c.fields }), waiting: c }); return; }
-      const w = c.was, i = out.findIndex(l => (w.id ? l.id === w.id : l.row === w.row && l.cave === w.cave && l.station === w.station));
-      if (i < 0) return;
-      const fields = tidy(Object.assign({}, out[i].fields, c.fields));
-      if (!fields.status) fields.status = 'open';
-      out[i] = Object.assign({}, out[i], { fields, open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
-    });
-    return out;
-  }
+
   const tidy = f => Object.fromEntries(Object.entries(f).filter(([, v]) => v != null));
-  /** Where it is from, in a list. */
-  const sheetSays = x => { const L = x.sheet; return (L.waiting ? (L.waiting.state === 'stuck' ? 'could not be sent to the spreadsheet' : 'waiting to be sent to the spreadsheet') : 'from the spreadsheet') + (L.recent ? ` · recently added: ${L.recent}` : ''); };
-  const lineUrl = row => { const s = sheet(); return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(s.id)}/edit` + (G.r && G.r.gid != null ? `#gid=${G.r.gid}` + (row ? `&range=${row}:${row}` : '') : ''); };
-  const openLine = row => window.open(lineUrl(row), '_blank', 'noopener');
 
-  // ── Reading ────────────────────────────────────────────────────────────────
-  const redraw = () => { render(); X.refreshCard(); X.drawLeads(); if (window._info && window._info.changed) window._info.changed({ op: 'lead.set' }); };
-  const sig = o => o && JSON.stringify([o.leads, o.error, o.title, o.waiting]);
-  async function read(byHand) {
-    const s = sheet();
-    if (!s || G.busy) return;
-    const pid = pj.pid;
-    if (G.id !== s.id || G.pid !== pid) { G.r = null; G.id = s.id; G.pid = pid; }
-    G.busy = true; G.t = Date.now();
-    if (byHand) render();
-    let r;
-    try { r = await google('leads?sheet=' + encodeURIComponent(s.id) + (byHand ? '&fresh=1' : '')); }
-    catch (e) { r = Object.assign({ leads: [] }, G.r, { old: true, error: e.message, code: e.code }); }
-    G.busy = false;
-    const now = sheet();
-    if (pj.pid !== pid || !now || now.id !== s.id) { G.t = 0; return; }                // another project or spreadsheet meanwhile: read that one at the next tick
-    const changed = sig(r) !== sig(G.r);
-    G.r = r;
-    if (changed || byHand) redraw(); else if (stamp && stamp.isConnected) stamp.textContent = readAt();
-  }
-  setInterval(() => {
-    if (!pj.ready || pj.at || document.hidden) return;
-    const s = sheet();
-    if (s && (G.id !== s.id || G.pid !== pj.pid || Date.now() - G.t > EVERY)) read(false);
-    else if (s) sendOn().catch(e => console.warn('[sheet]', e));
-  }, 2000);
-
-  // ── Changing and adding ────────────────────────────────────────────────────
-  /** FLEX has not written in this spreadsheet yet: a person agrees to its three columns first. */
-  const firstTime = () => !!(G.r && G.r.cols && G.r.cols.id === undefined && !(G.r.waiting || []).length);
-  async function askFirst() {
-    const s = sheet();
-    return !!(await dialog({ title: 'The first change FLEX makes in this spreadsheet', text: `FLEX adds three columns after the last one in “${s.name}”: Recently added, Notes, and a hidden one that tells it which line is which lead. It never deletes or moves a line.`,
-      buttons: [{ label: 'Cancel', value: null }, { label: 'Add them and save', value: 'ok', primary: true }] }));
-  }
-  /** The cave as the spreadsheet spells it. */
-  function spelled(cid) { const known = (G.r && G.r.leads || []).find(x => caveOf(x.cave) === cid); return known ? known.cave : X.caveName(cid); }
-  /** Can this lead (none: a new one) be kept in the spreadsheet from here? */
-  const sheetTakes = item => { const s = sheet(); return !!(s && !pj.at && !pj.readonly && (!item || item.sheet) && (item ? G.r && G.r.cols : true)); };
-  /** Where the lead window (project-caves.js editLead) puts it: { P, record, caveName, … }. item: a lead of the spreadsheet, or null for a new one at a station. */
-  function sheetStore(item, cid, station) {
-    const L = item && item.sheet, s = sheet(), pid = pj.pid;
-    const about = el('div', 'pj-form'), line = (k, v) => { if (!v) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', v)); about.appendChild(d); };
-    if (item && item.why) about.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + item.why + '.']));
-    if (L) { line('Area', L.area); line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes); }
-    return {
-      P: pj.P, about, title: item ? 'Lead at ' + item.where : null, text: !L ? `It goes into the spreadsheet “${s.name}”.` : L.row ? `From the spreadsheet, line ${L.row}.` : 'Waiting to be sent to the spreadsheet.',
-      caveName: X.caveName, open: L && L.row ? () => openLine(L.row) : null,
-      has: k => !(G.r && G.r.cols) || G.r.cols[k] !== undefined,
-      async record(op, data) {
-        if (op !== 'lead.set') return record(op, data);                  // a new choice for one of the project's lists
-        if (pj.pid !== pid) return null;
-        if (firstTime() && !(await askFirst())) return null;
-        const body = { sheet: s.id, who: X.who(), fields: data.fields };
-        if (L) Object.assign(body, { base: data.prev, was: { id: L.id, row: L.row, cave: L.cave, station: L.station, fields: item.fields } });
-        else body.add = { cave: spelled(cid), station };
-        let r;
-        try { r = await google('change', body); } catch (e) { toast('Could not save: ' + e.message); return null; }
-        took(pid, s.id, r);
-        const left = (r.waiting || []).length;
-        toast(r.waiting.some(c => c.state === 'stuck') ? 'It could not be sent. See ❓ Leads' : left ? 'Saved here. It goes to the spreadsheet when Google can be reached' : 'Saved in the spreadsheet');
-        return r;
-      },
-    };
-  }
-  function took(pid, id, r) { if (pj.pid !== pid || !sheet() || sheet().id !== id) return; G.r = r; G.id = id; G.pid = pid; G.t = Date.now(); redraw(); }
-  // ── The project's own leads, on to the spreadsheet ─────────────────────────
-  const G2 = { P: null, r: null, busy: false };
-  /** What the log has that is not in the spreadsheet, and not on its way. */
-  function toSend() { const held = new Set((G.r && G.r.held) || []); return FL.sheetOutbox(pj.P).filter(o => !held.has(o.lead) && pj.P.caves[FL.parseTarget(o.target).cave]); }
-  /** Send them on, and note in the log what has arrived. byHand: a person asked, so the three columns may be asked about. */
-  async function sendOn(byHand) {
-    const s = sheet(), pid = pj.pid;
-    if (!s || G2.busy || pj.readonly || pj.at || G.busy || !G.r || G.r.error || !G.r.cols || G.id !== s.id || G.pid !== pid || !(byHand || X.who())) return;
-    if (!byHand && G2.P === pj.P && G2.r === G.r) return;                              // nothing new since the last look
-    G2.busy = true;
-    try {
-      G2.P = pj.P; G2.r = G.r;
-      const there = (G.r.sent || []).filter(f => { const L = pj.P.leads[f.lead] || pj.P.sheetLeads[f.lead]; return L && f.upto.some(id => L.history.includes(id) && !(L.sent || []).includes(id)); });
-      if (there.length) {
-        const ok = await recordMany(there.map(f => ({ op: 'lead.sheet', lead: f.lead, upto: f.upto, sheet: s.id })));
-        if (ok && pj.pid === pid) X.refresh('lead.sheet');
-        if (pj.pid !== pid) return;
-        redraw();
-      }
-      const list = toSend();
-      if (!list.length || (firstTime() && !(byHand && await askFirst()))) return;
-      if (pj.pid !== pid) return;
-      const r = await google('change', { sheet: s.id, list: list.map(o => {
-        const t = FL.parseTarget(o.target), c = { from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields };
-        return Object.assign(c, o.was ? { was: o.was, base: o.base } : { add: { cave: spelled(t.cave), station: t.kind === 'station' ? t.name : '' } });
-      }) });
-      took(pid, s.id, r);
-      const left = list.filter(o => (r.held || []).includes(o.lead) && (r.waiting || []).some(c => c.from && c.from.lead === o.lead)).length, n = list.length - left;
-      if (n) toast(`${n} lead${n === 1 ? '' : 's'} from the project went into the spreadsheet`);
-    } finally { G2.busy = false; }
-  }
-  /** The spreadsheet's open leads for a phone: in the map made for it, and in a sync file. */
-  function forPhone() {
-    const seen = new Set(), at = (G.r && G.r.at) || '';
-    return { at, leads: sheetLeads().filter(x => x.active && FL.parseTarget(x.target).kind === 'station').map(x => {
-      const L = x.sheet;
-      let id = L.id || 'h' + FL.sheetIdCell('', L.cave, `${L.station}|${JSON.stringify(L.fields)}`).slice(1);      // no ID yet: by what it says
-      while (seen.has(id)) id += '_';
-      seen.add(id);
-      return { id: 'sheet-' + id, target: x.target, fields: x.fields, sheet: { id: L.id, row: L.row, cave: L.cave, station: L.station, at } };
-    }) };
-  }
-  /** Leads kept in FLEX from before the spreadsheet: only when a person says so. */
-  const older = () => Object.values(pj.P.leads).filter(L => FL.couldGo(L) && !L.send && pj.P.caves[FL.parseTarget(L.target).cave] && !FL.sheetOutbox(pj.P).some(o => o.lead === L.id));
-
-  async function drop(c, again) {
-    const s = sheet(), pid = pj.pid;
-    if (!again && c.from && !(await record('lead.sheet', c.add ? { lead: c.from.lead, upto: c.from.upto, keep: true } : { lead: c.from.lead, upto: c.from.upto, sheet: s.id }))) return;      // or it would go again
-    try { took(pid, s.id, await google('drop', { sheet: s.id, qid: c.qid, again: !!again })); } catch (e) { toast(e.message); }
-  }
-  /** The changes that are not in the spreadsheet yet. */
-  function waitingRows(box, r) {
-    const w = r.waiting || [], n = w.filter(c => c.state !== 'stuck').length;
-    if (n) box.appendChild(el('div', 'pj-sub', `${n} change${n === 1 ? '' : 's'} waiting to be sent`));
-    w.filter(c => c.state === 'stuck').slice(0, 10).forEach(c => {
-      const d = el('div', 'pj-conflict'), p = c.add || c.was; d.dataset.f = 'stuck';
-      d.append(el('div', '', ['warn', `Not sent: ${[p.station, p.cave].filter(Boolean).join(' · ')}. ${c.why}.`]),
-        el('div', 'pj-sub', Object.keys(c.fields).map(k => `${(FL.LEAD_FIELDS.find(f => f.k === k) || {}).label || k}: ${k === 'status' ? FL.statusLabel(c.fields[k]) : [].concat(c.fields[k] == null ? '(empty)' : c.fields[k]).join(', ')}`).join(' · ')));
-      const b = el('div', 'pj-row'); b.append(btn('Try again', () => drop(c, true), 'small'), btn('Forget this change', () => drop(c), 'small')); d.appendChild(b);
-      box.appendChild(d);
-    });
-  }
-
-  // ── Connecting ─────────────────────────────────────────────────────────────
+  // ── Google's pages ─────────────────────────────────────────────────────────
   /** The Google app's file, once per computer. */
   async function askApp() {
     const body = el('div', 'pj-form'), f = el('input'); f.type = 'file'; f.accept = '.json,application/json'; f.dataset.f = 'googleapp';
@@ -245,7 +78,7 @@
     const body = el('div', 'pj-form'), a = el('a', '', tab ? 'Open Google’s page again' : 'Open Google’s page'); a.href = go.url; a.target = '_blank'; a.rel = 'noopener'; a.style.color = '#8ec5ff';
     body.append(a);
     let open = true, out = null;
-    const d = dialog({ title: id ? 'Sign in and pick the spreadsheet' : title || 'Pick the Leads spreadsheet', body, buttons: [{ label: 'Cancel', value: null }],
+    const d = dialog({ title: id ? 'Sign in and pick the spreadsheet' : title, body, buttons: [{ label: 'Cancel', value: null }],
       text: 'Sign in on Google’s page and pick it there. FLEX can open only what you pick.' }).then(() => { open = false; });
     while (open) {
       await new Promise(r => setTimeout(r, 1200));
@@ -259,71 +92,250 @@
     await d;
     return out;
   }
-  async function connect(id) {
-    const pid = pj.pid;
-    if (!id && pj.readonly) { toast('This project is read-only now'); return; }
-    let s; try { s = await google('status'); } catch (e) { toast(e.message); return; }
-    if (!s.app && !(await askApp())) return;
-    const got = await pick(id);
-    if (!got || pj.pid !== pid) return;
-    if (!id) {
-      const r = await google('leads?sheet=' + encodeURIComponent(got) + '&fresh=1').catch(e => ({ old: true, error: e.message }));
-      if (r.old) { await dialog({ title: 'That spreadsheet can’t be used yet', text: r.error + '.' }); return; }
-      if (pj.pid !== pid || !(await record('sheet.set', { kind: 'leads', sheet: got, name: r.title }))) return;
-    }
-    await read(true);
-  }
-  async function more() {
-    const old = pj.readonly ? [] : older();
-    const v = await choose('Leads spreadsheet', '', [
-      old.length && { label: `Put the ${old.length === 1 ? 'lead' : old.length + ' leads'} kept in FLEX into it`, sub: `From then on the spreadsheet is ${old.length === 1 ? 'its' : 'their'} main copy.`, value: 'old' },
-      !pj.readonly && { label: 'Use another spreadsheet…', value: 'other' },
-      !pj.readonly && { label: 'Take it away from the project', sub: 'For everyone in the project. The spreadsheet stays as it is.', value: 'rm' },
-      { label: 'Sign out of Google on this computer', value: 'out' }].filter(Boolean));
-    if (v === 'other') return connect();
-    if (v === 'old') { if (!(await recordMany(old.map(L => ({ op: 'lead.sheet', lead: L.id, send: true, upto: [] }))))) return undefined; X.refresh('lead.sheet'); return sendOn(true); }
-    if (v === 'rm') { if (await record('sheet.set', { kind: 'leads', removed: true })) { G.r = null; redraw(); } }
-    if (v === 'out') { try { await google('signout', {}); } catch (e) { toast(e.message); } await read(true); }
-  }
 
-  // ── In ❓ Leads ─────────────────────────────────────────────────────────────
-  let stamp = null;
-  const readAt = () => (G.r && G.r.at ? 'read ' + when(G.r.at) : '');
-  function sheetRow(box) {
-    if (!pj.pid || pj.at) return;
-    const s = sheet();
-    if (!s) {
-      if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', 'Leads spreadsheet…'], () => connect(), 'small'), { title: 'Show the leads of a Google Sheet here. Leads you change or add in FLEX go there.' })).dataset.f = 'sheet-add';
-      return;
+  // ── One of the two lists ───────────────────────────────────────────────────
+  // K: flexlib LISTS, with the words for it. sheet* are what the lists and the window of a lead or a rigging note use.
+  function sheetList(K) {
+    const G = { id: null, pid: null, r: null, t: 0, busy: false };      // the open project's spreadsheet as last read
+    const sheet = () => (pj.pid && pj.P.sheets && pj.P.sheets[K.kind]) || null;
+
+    /** The spreadsheet's leads as FLEX lists them: { id, fields, active, target, sheet: the line, where, why }. why: no place on the map, and the reason. */
+    let kept = null;                         // the last answer: asked for often (every station of a list), the same until something changes
+    function sheetLeads() {
+      const s = sheet();
+      if (!s || pj.at || !G.r || G.id !== s.id || G.pid !== pj.pid) return [];        // a snapshot shows a past day: the spreadsheet is now
+      const from = [G.r, pj.P].concat(X.imps().map(i => i.parsed));
+      if (kept && kept.from.length === from.length && kept.from.every((x, i) => x === from[i])) return kept.list;
+      const caves = new Map(), parts = new Map(), once = (m, k, f) => { if (!m.has(k)) m.set(k, f(k)); return m.get(k); };
+      const list = withWaiting(G.r).map(L => {
+        const cid = once(caves, L.cave, caveOf), ps = cid ? once(parts, cid, X.partsOf) : [], st = L.station && ps.length ? stationIn(ps, L.station) : null;
+        const why = !L.cave ? 'no cave given' : !cid ? 'no cave of that name in this project' : !L.station ? 'no station given' : ps.length && !st ? 'no station of that name in the cave' : '';
+        return { id: 'sheet-' + (L.id || L.row), own: L.id && pj.P[K.theirs][L.id] ? L.id : null, sheet: L, fields: L.fields, active: L.open, why,
+          where: [L.station || L.area, L.cave].filter(Boolean).join(' · ') || 'No place given',
+          target: !cid ? FL.T.project(pj.pid) : L.station ? FL.T.station(cid, st || L.station) : FL.T.cave(cid) };
+      });
+      kept = { from, list };
+      return list;
     }
-    const mine = G.id === s.id && G.pid === pj.pid ? G.r : null, r = el('div', 'pj-sheet'); r.dataset.f = 'sheet';
-    const t = el('div', 'pj-item-t', (mine && mine.title) || s.name || 'Leads spreadsheet');
-    stamp = el('div', 'pj-sub', G.busy || !mine ? 'reading…' : readAt());
-    r.append(t, stamp);
-    if (mine && mine.error) {
-      const c = el('div', 'pj-conflict', ['warn', mine.error + (mine.at ? '. These are the leads from the last time.' : '.')]); r.appendChild(c);
-    } else if (mine && !mine.leads.length) r.appendChild(el('div', 'pj-sub', 'No leads in it yet.'));
-    if (mine) waitingRows(r, mine);
-    const own = pj.readonly ? 0 : toSend().length;
-    if (own) {
-      r.appendChild(Object.assign(el('div', 'pj-sub', `${own} lead${own === 1 ? '' : 's'} from the project ${own === 1 ? 'is' : 'are'} not in it yet`), { title: 'Found or changed on a phone, or chosen here' }));
-      if (mine && !mine.error && firstTime()) r.appendChild(btn(own === 1 ? 'Put it in' : 'Put them in', () => sendOn(true).catch(e => toast(e.message)), 'small primary'));
+    /** The lines, with the changes made here that are not in the spreadsheet yet (L.waiting). */
+    function withWaiting(r) {
+      // A lead of the project's on its way there: FLEX's own is shown until the log says it is in the spreadsheet.
+      const ours = id => { const L = id && pj.P[K.own][id]; return !!L && !L.deleted; };
+      const out = (r.leads || []).filter(l => !ours(l.id));
+      (r.waiting || []).forEach(c => {
+        if (ours(c.id)) return;
+        if (c.add) { if (!out.some(l => l.id === c.id)) out.push({ row: 0, id: c.id, cave: c.add.cave, station: c.add.station, area: '', scan: '', checked: '', fields: Object.assign(K.rig ? {} : { status: 'open' }, tidy(c.fields)), open: K.rig || FL.leadActive({ fields: c.fields }), waiting: c }); return; }
+        const w = c.was, i = out.findIndex(l => (w.id ? l.id === w.id : l.row === w.row && l.cave === w.cave && l.station === w.station));
+        if (i < 0) return;
+        const fields = tidy(Object.assign({}, out[i].fields, c.fields));
+        if (!K.rig && !fields.status) fields.status = 'open';
+        out[i] = Object.assign({}, out[i], { fields, open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
+      });
+      return out;
     }
-    const b = el('div', 'pj-row');
-    if (mine && /^(signin|access|app)$/.test(mine.code || '')) b.appendChild(btn(mine.code === 'app' ? 'Google app file…' : 'Sign in and pick it…', async () => { if (mine.code !== 'app' || await askApp()) connect(s.id); }, 'small primary'));
-    b.append(btn('Open', () => openLine(), 'small'), btn('Read again', () => read(true), 'small'), Object.assign(btn('⋯', more, 'small'), { title: 'Another spreadsheet, take it away, sign out' }));
-    r.appendChild(b); box.appendChild(r);
-  }
-  /** One lead of the spreadsheet: every field, and the way to its line. */
-  async function sheetLead(x) {
-    const L = x.sheet, body = el('div', 'pj-form'), line = (k, v) => { if (v == null || v === '' || (Array.isArray(v) && !v.length)) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', Array.isArray(v) ? v.join(', ') : String(v))); body.appendChild(d); };
-    if (x.why) body.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + x.why + '.']));
-    line('Area', L.area);
-    FL.LEAD_FIELDS.forEach(f => line(f.label, f.k === 'status' ? FL.statusLabel(x.fields.status) : x.fields[f.k]));
-    line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes);
-    const r = await dialog({ title: 'Lead at ' + x.where, body, wide: true, text: `From the spreadsheet, line ${L.row}. Change it there.`,
-      buttons: [{ label: 'Close', value: null }, { label: 'Open in the spreadsheet', value: 'go', primary: true }] });
-    if (r) openLine(L.row);
+    /** Where it is from, in a list. */
+    const sheetSays = x => { const L = x.sheet; return (L.waiting ? (L.waiting.state === 'stuck' ? 'could not be sent to the spreadsheet' : 'waiting to be sent to the spreadsheet') : 'from the spreadsheet') + (L.recent ? ` · recently added: ${L.recent}` : ''); };
+    const lineUrl = row => { const s = sheet(); return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(s.id)}/edit` + (G.r && G.r.gid != null ? `#gid=${G.r.gid}` + (row ? `&range=${row}:${row}` : '') : ''); };
+    const openLine = row => window.open(lineUrl(row), '_blank', 'noopener');
+
+    // ── Reading ────────────────────────────────────────────────────────────────
+    const redraw = () => { render(); X.refreshCard(); X.drawLeads(); if (window._info && window._info.changed) window._info.changed({ op: K.op + '.set' }); };
+    const sig = o => o && JSON.stringify([o.leads, o.error, o.title, o.waiting]);
+    async function read(byHand) {
+      const s = sheet();
+      if (!s || G.busy) return;
+      const pid = pj.pid;
+      if (G.id !== s.id || G.pid !== pid) { G.r = null; G.id = s.id; G.pid = pid; }
+      G.busy = true; G.t = Date.now();
+      if (byHand) render();
+      let r;
+      try { r = await google(`leads?kind=${K.kind}&sheet=` + encodeURIComponent(s.id) + (byHand ? '&fresh=1' : '')); }
+      catch (e) { r = Object.assign({ leads: [] }, G.r, { old: true, error: e.message, code: e.code }); }
+      G.busy = false;
+      const now = sheet();
+      if (pj.pid !== pid || !now || now.id !== s.id) { G.t = 0; return; }                // another project or spreadsheet meanwhile: read that one at the next tick
+      const changed = sig(r) !== sig(G.r);
+      G.r = r;
+      if (changed || byHand) redraw(); else if (stamp && stamp.isConnected) stamp.textContent = readAt();
+    }
+    setInterval(() => {
+      if (!pj.ready || pj.at || document.hidden) return;
+      const s = sheet();
+      if (s && (G.id !== s.id || G.pid !== pj.pid || Date.now() - G.t > EVERY)) read(false);
+      else if (s) sendOn().catch(e => console.warn('[sheet]', e));
+    }, 2000);
+
+    // ── Changing and adding ────────────────────────────────────────────────────
+    /** FLEX has not written in this spreadsheet yet: a person agrees to its three columns first. */
+    const firstTime = () => !!(G.r && G.r.cols && G.r.cols.id === undefined && !(G.r.waiting || []).length);
+    async function askFirst() {
+      const s = sheet();
+      return !!(await dialog({ title: 'The first change FLEX makes in this spreadsheet', text: `FLEX adds three columns after the last one in “${s.name}”: Recently added, Notes, and a hidden one that tells it which line is which ${K.one}. It never deletes or moves a line.`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Add them and save', value: 'ok', primary: true }] }));
+    }
+    /** The cave as the spreadsheet spells it. */
+    function spelled(cid) { const known = (G.r && G.r.leads || []).find(x => caveOf(x.cave) === cid); return known ? known.cave : X.caveName(cid); }
+    /** Can this lead (none: a new one) be kept in the spreadsheet from here? */
+    const sheetTakes = item => { const s = sheet(); return !!(s && !pj.at && !pj.readonly && (!item || item.sheet) && (item ? G.r && G.r.cols : true)); };
+    /** Where the lead window (project-caves.js editLead) puts it: { P, record, caveName, … }. item: a lead of the spreadsheet, or null for a new one at a station. */
+    function sheetStore(item, cid, station) {
+      const L = item && item.sheet, s = sheet(), pid = pj.pid;
+      const about = el('div', 'pj-form'), line = (k, v) => { if (!v) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', v)); about.appendChild(d); };
+      if (item && item.why) about.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + item.why + '.']));
+      if (L) { line('Area', L.area); line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes); }
+      return {
+        P: pj.P, about, title: item ? K.At + item.where : null, text: !L ? `It goes into the spreadsheet “${s.name}”.` : L.row ? `From the spreadsheet, line ${L.row}.` : 'Waiting to be sent to the spreadsheet.',
+        caveName: X.caveName, open: L && L.row ? () => openLine(L.row) : null,
+        has: k => !(G.r && G.r.cols) || G.r.cols[k] !== undefined,
+        async record(op, data) {
+          if (op !== K.op + '.set') return record(op, data);                  // a new choice for one of the project's lists
+          if (pj.pid !== pid) return null;
+          if (firstTime() && !(await askFirst())) return null;
+          const body = { kind: K.kind, sheet: s.id, who: X.who(), fields: data.fields };
+          if (L) Object.assign(body, { base: data.prev, was: { id: L.id, row: L.row, cave: L.cave, station: L.station, fields: item.fields } });
+          else body.add = { cave: spelled(cid), station };
+          let r;
+          try { r = await google('change', body); } catch (e) { toast('Could not save: ' + e.message); return null; }
+          took(pid, s.id, r);
+          const left = (r.waiting || []).length;
+          toast(r.waiting.some(c => c.state === 'stuck') ? 'It could not be sent. See ❓ Leads' : left ? 'Saved here. It goes to the spreadsheet when Google can be reached' : 'Saved in the spreadsheet');
+          return r;
+        },
+      };
+    }
+    function took(pid, id, r) { if (pj.pid !== pid || !sheet() || sheet().id !== id) return; G.r = r; G.id = id; G.pid = pid; G.t = Date.now(); redraw(); }
+    // ── The project's own leads, on to the spreadsheet ─────────────────────────
+    const G2 = { P: null, r: null, busy: false };
+    /** What the log has that is not in the spreadsheet, and not on its way. */
+    function toSend() { const held = new Set((G.r && G.r.held) || []); return FL.sheetOutbox(pj.P, K).filter(o => !held.has(o.lead) && pj.P.caves[FL.parseTarget(o.target).cave]); }
+    /** Send them on, and note in the log what has arrived. byHand: a person asked, so the three columns may be asked about. */
+    async function sendOn(byHand) {
+      const s = sheet(), pid = pj.pid;
+      if (!s || G2.busy || pj.readonly || pj.at || G.busy || !G.r || G.r.error || !G.r.cols || G.id !== s.id || G.pid !== pid || !(byHand || X.who())) return;
+      if (!byHand && G2.P === pj.P && G2.r === G.r) return;                              // nothing new since the last look
+      G2.busy = true;
+      try {
+        G2.P = pj.P; G2.r = G.r;
+        const there = (G.r.sent || []).filter(f => { const L = pj.P[K.own][f.lead] || pj.P[K.theirs][f.lead]; return L && f.upto.some(id => L.history.includes(id) && !(L.sent || []).includes(id)); });
+        if (there.length) {
+          const ok = await recordMany(there.map(f => ({ op: K.op + '.sheet', [K.op]: f.lead, upto: f.upto, sheet: s.id })));
+          if (ok && pj.pid === pid) X.refresh(K.op + '.sheet');
+          if (pj.pid !== pid) return;
+          redraw();
+        }
+        const list = toSend();
+        if (!list.length || (firstTime() && !(byHand && await askFirst()))) return;
+        if (pj.pid !== pid) return;
+        const r = await google('change', { kind: K.kind, sheet: s.id, list: list.map(o => {
+          const t = FL.parseTarget(o.target), c = { from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields };
+          return Object.assign(c, o.was ? { was: o.was, base: o.base } : { add: { cave: spelled(t.cave), station: t.kind === 'station' ? t.name : '' } });
+        }) });
+        took(pid, s.id, r);
+        const left = list.filter(o => (r.held || []).includes(o.lead) && (r.waiting || []).some(c => c.from && c.from.lead === o.lead)).length, n = list.length - left;
+        if (n) toast(`${n} ${n === 1 ? K.one : K.many} from the project went into the spreadsheet`);
+      } finally { G2.busy = false; }
+    }
+    /** The spreadsheet's open leads for a phone: in the map made for it, and in a sync file. */
+    function forPhone() {
+      const seen = new Set(), at = (G.r && G.r.at) || '';
+      return { at, leads: sheetLeads().filter(x => x.active && FL.parseTarget(x.target).kind === 'station').map(x => {
+        const L = x.sheet;
+        let id = L.id || 'h' + FL.sheetIdCell('', L.cave, `${L.station}|${JSON.stringify(L.fields)}`).slice(1);      // no ID yet: by what it says
+        while (seen.has(id)) id += '_';
+        seen.add(id);
+        return { id: 'sheet-' + id, target: x.target, fields: x.fields, sheet: { id: L.id, row: L.row, cave: L.cave, station: L.station, at } };
+      }) };
+    }
+    /** Leads kept in FLEX from before the spreadsheet: only when a person says so. */
+    const older = () => Object.values(pj.P[K.own]).filter(L => FL.couldGo(L) && !L.send && pj.P.caves[FL.parseTarget(L.target).cave] && !FL.sheetOutbox(pj.P, K).some(o => o.lead === L.id));
+
+    async function drop(c, again) {
+      const s = sheet(), pid = pj.pid;
+      if (!again && c.from && !(await record(K.op + '.sheet', c.add ? { [K.op]: c.from.lead, upto: c.from.upto, keep: true } : { [K.op]: c.from.lead, upto: c.from.upto, sheet: s.id }))) return;      // or it would go again
+      try { took(pid, s.id, await google('drop', { kind: K.kind, sheet: s.id, qid: c.qid, again: !!again })); } catch (e) { toast(e.message); }
+    }
+    /** The changes that are not in the spreadsheet yet. */
+    function waitingRows(box, r) {
+      const w = r.waiting || [], n = w.filter(c => c.state !== 'stuck').length;
+      if (n) box.appendChild(el('div', 'pj-sub', `${n} change${n === 1 ? '' : 's'} waiting to be sent`));
+      w.filter(c => c.state === 'stuck').slice(0, 10).forEach(c => {
+        const d = el('div', 'pj-conflict'), p = c.add || c.was; d.dataset.f = 'stuck';
+        d.append(el('div', '', ['warn', `Not sent: ${[p.station, p.cave].filter(Boolean).join(' · ')}. ${c.why}.`]),
+          el('div', 'pj-sub', Object.keys(c.fields).map(k => `${(K.fields.find(f => f.k === k) || {}).label || k}: ${k === 'status' ? FL.statusLabel(c.fields[k]) : [].concat(c.fields[k] == null ? '(empty)' : c.fields[k]).join(', ')}`).join(' · ')));
+        const b = el('div', 'pj-row'); b.append(btn('Try again', () => drop(c, true), 'small'), btn('Forget this change', () => drop(c), 'small')); d.appendChild(b);
+        box.appendChild(d);
+      });
+    }
+
+    // ── Connecting ─────────────────────────────────────────────────────────────
+    async function connect(id) {
+      const pid = pj.pid;
+      if (!id && pj.readonly) { toast('This project is read-only now'); return; }
+      let s; try { s = await google('status'); } catch (e) { toast(e.message); return; }
+      if (!s.app && !(await askApp())) return;
+      const got = await pick(id, `Pick the ${K.what} spreadsheet`);
+      if (!got || pj.pid !== pid) return;
+      if (!id) {
+        const r = await google(`leads?kind=${K.kind}&sheet=` + encodeURIComponent(got) + '&fresh=1').catch(e => ({ old: true, error: e.message }));
+        if (r.old) { await dialog({ title: 'That spreadsheet can’t be used yet', text: r.error + '.' }); return; }
+        if (pj.pid !== pid || !(await record('sheet.set', { kind: K.kind, sheet: got, name: r.title }))) return;
+      }
+      await read(true);
+    }
+    async function more() {
+      const old = pj.readonly ? [] : older();
+      const v = await choose(K.what + ' spreadsheet', '', [
+        old.length && { label: `Put the ${old.length === 1 ? K.one : old.length + ' ' + K.many} kept in FLEX into it`, sub: `From then on the spreadsheet is ${old.length === 1 ? 'its' : 'their'} main copy.`, value: 'old' },
+        !pj.readonly && { label: 'Use another spreadsheet…', value: 'other' },
+        !pj.readonly && { label: 'Take it away from the project', sub: 'For everyone in the project. The spreadsheet stays as it is.', value: 'rm' },
+        { label: 'Sign out of Google on this computer', value: 'out' }].filter(Boolean));
+      if (v === 'other') return connect();
+      if (v === 'old') { if (!(await recordMany(old.map(L => ({ op: K.op + '.sheet', [K.op]: L.id, send: true, upto: [] }))))) return undefined; X.refresh(K.op + '.sheet'); return sendOn(true); }
+      if (v === 'rm') { if (await record('sheet.set', { kind: K.kind, removed: true })) { G.r = null; redraw(); } }
+      if (v === 'out') { try { await google('signout', {}); } catch (e) { toast(e.message); } await read(true); }
+    }
+
+    // ── In ❓ Leads ─────────────────────────────────────────────────────────────
+    let stamp = null;
+    const readAt = () => (G.r && G.r.at ? 'read ' + when(G.r.at) : '');
+    function sheetRow(box) {
+      if (!pj.pid || pj.at) return;
+      const s = sheet();
+      if (!s) {
+        if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', K.what + ' spreadsheet…'], () => connect(), 'small'), { title: `Show the ${K.many} of a Google Sheet here. What you change or add in FLEX goes there.` })).dataset.f = K.f + '-add';
+        return;
+      }
+      const mine = G.id === s.id && G.pid === pj.pid ? G.r : null, r = el('div', 'pj-sheet'); r.dataset.f = K.f;
+      const t = el('div', 'pj-item-t', (mine && mine.title) || s.name || K.what + ' spreadsheet');
+      stamp = el('div', 'pj-sub', G.busy || !mine ? 'reading…' : readAt());
+      r.append(t, stamp);
+      if (mine && mine.error) {
+        const c = el('div', 'pj-conflict', ['warn', mine.error + (mine.at ? `. These are the ${K.many} from the last time.` : '.')]); r.appendChild(c);
+      } else if (mine && !mine.leads.length) r.appendChild(el('div', 'pj-sub', `No ${K.many} in it yet.`));
+      if (mine) waitingRows(r, mine);
+      const own = pj.readonly ? 0 : toSend().length;
+      if (own) {
+        r.appendChild(Object.assign(el('div', 'pj-sub', `${own} ${own === 1 ? K.one : K.many} from the project ${own === 1 ? 'is' : 'are'} not in it yet`), { title: 'Found or changed on a phone, or chosen here' }));
+        if (mine && !mine.error && firstTime()) r.appendChild(btn(own === 1 ? 'Put it in' : 'Put them in', () => sendOn(true).catch(e => toast(e.message)), 'small primary'));
+      }
+      const b = el('div', 'pj-row');
+      if (mine && /^(signin|access|app)$/.test(mine.code || '')) b.appendChild(btn(mine.code === 'app' ? 'Google app file…' : 'Sign in and pick it…', async () => { if (mine.code !== 'app' || await askApp()) connect(s.id); }, 'small primary'));
+      b.append(btn('Open', () => openLine(), 'small'), btn('Read again', () => read(true), 'small'), Object.assign(btn('⋯', more, 'small'), { title: 'Another spreadsheet, take it away, sign out' }));
+      r.appendChild(b); box.appendChild(r);
+    }
+    /** One lead of the spreadsheet: every field, and the way to its line. */
+    async function sheetLead(x) {
+      const L = x.sheet, body = el('div', 'pj-form'), line = (k, v) => { if (v == null || v === '' || (Array.isArray(v) && !v.length)) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', Array.isArray(v) ? v.join(', ') : String(v))); body.appendChild(d); };
+      if (x.why) body.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + x.why + '.']));
+      line('Area', L.area);
+      K.fields.forEach(f => line(f.label, f.k === 'status' ? FL.statusLabel(x.fields.status) : x.fields[f.k]));
+      line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes);
+      const r = await dialog({ title: K.At + x.where, body, wide: true, text: `From the spreadsheet, line ${L.row}. Change it there.`,
+        buttons: [{ label: 'Close', value: null }, { label: 'Open in the spreadsheet', value: 'go', primary: true }] });
+      if (r) openLine(L.row);
+    }
+
+    return { K, forPhone, sendOn, sheetLeads, sheetLead, sheetRow, sheetTakes, sheetStore, sheetSays, read, connect, state: G };
   }
 
   const st = document.createElement('style');
@@ -331,6 +343,11 @@
   document.head.appendChild(st);
 
   X.gs = { google, askApp, pick, caveOf, stationIn };                 // for the Inventory spreadsheet (project-gear.js)
-  Object.assign(X, { forPhone, sheetLeads, sheetLead, sheetRow, sheetTakes, sheetStore, sheetSays });
-  window._pjSheet = { forPhone, sendOn, leads: sheetLeads, open: x => X.editLead(null, x.where, x), read, connect, state: G };
+  const leads = sheetList(Object.assign({ what: 'Leads', one: 'lead', many: 'leads', At: 'Lead at ', f: 'sheet' }, FL.LISTS.leads));
+  const rigs = sheetList(Object.assign({ rig: true, what: 'Rigging', one: 'rigging note', many: 'rigging notes', At: 'Rigging at ', f: 'rigsheet' }, FL.LISTS.rigging));
+  X.sheets = { leads, rigging: rigs };
+  const { forPhone, sheetLeads, sheetRow, sheetSays } = leads;
+  Object.assign(X, { forPhone, sheetLeads, sheetRow, sheetSays });
+  window._pjSheet = { forPhone, sendOn: leads.sendOn, leads: sheetLeads, open: x => X.editLead(null, x.where, x), read: leads.read, connect: leads.connect, state: leads.state };
+  window._pjRigSheet = { sendOn: rigs.sendOn, lines: rigs.sheetLeads, read: rigs.read, connect: rigs.connect, state: rigs.state };
 })();

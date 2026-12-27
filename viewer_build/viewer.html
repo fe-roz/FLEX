@@ -517,7 +517,7 @@
       <details class="help-sec" open>
         <summary class="help-section">TOOLBAR</summary>
         <div class="help-row"><span class="help-icon">📍</span><span class="help-desc">GPS: off / pin / follow / heading-up. Record a track, drop pins, export GPX or KML (the KML also carries the marked ridgewalking features), calibrate the compass. With a fix, the card of a station or a feature says <b>From you</b>: how far it is and in which direction.</span></div>
-        <div class="help-row"><span class="help-icon">🔧</span><span class="help-desc">Tools: find (stations, leads active or closed, inventories), measure, route, reach, fly, crane, import KML. Also 📐 field survey, 📚 documents and 📝 change log (with undo).</span></div>
+        <div class="help-row"><span class="help-icon">🔧</span><span class="help-desc">Tools: find (stations, leads active or closed, inventories, rigging), measure, route, reach, fly, crane, import KML. Also 📐 field survey, 📚 documents and 📝 change log (with undo).</span></div>
         <div class="help-row"><span class="help-icon">⋯</span><span class="help-desc">More: units (ft / m), how the map is touched, who is entering data, ⇄ project &amp; sync files (to share with other phones and FLEX), export project data, fullscreen, help.</span></div>
       </details>
       <details class="help-sec">
@@ -537,7 +537,7 @@
       <details class="help-sec">
         <summary class="help-section">STATIONS</summary>
         <div class="help-row"><span class="help-icon">✏️</span><span class="help-desc">On a station’s card, ✏️ Add note is always there, and so is 📄 its documents (scanned notes and photos that are in the export; PDFs stay in FLEX).</span></div>
-        <div class="help-row"><span class="help-icon">✎</span><span class="help-desc">Everything else waits behind the small <b>✎ Edit</b> button, which is off again when you close the card: changing a note, ❓ leads (status, size…), 📐 survey a new passage from here, and in a document turning pages, tags and removing.</span></div>
+        <div class="help-row"><span class="help-icon">✎</span><span class="help-desc">Everything else waits behind the small <b>✎ Edit</b> button, which is off again when you close the card: changing a note, ❓ leads (status, size…), rigging notes (drop, rope, anchors), 📐 survey a new passage from here, and in a document turning pages, tags and removing.</span></div>
       </details>
       <details class="help-sec">
         <summary class="help-section">DOCUMENTS</summary>
@@ -3586,6 +3586,7 @@ function findSearch(q) {
     out.push({ e, score });
   }
   if (window.ViewerInv) out.push(...ViewerInv.findMatches(q));      // inventories: by name and by what is in them
+  if (typeof ffRigMatches === 'function') out.push(...ffRigMatches(q));
   out.sort((a, b) => a.score - b.score || a.e.text.length - b.e.text.length || a.e.text.localeCompare(b.e.text));
   return out.slice(0, 60).map(o => o.e);
 }
@@ -3615,7 +3616,7 @@ document.getElementById('fp-q').addEventListener('input', ev => {
       if (q.trim()) { const n = document.createElement('div'); n.className = 'fp-note'; n.textContent = 'Nothing found.'; box.appendChild(n); }
       return;
     }
-    const icons = { station: '◎', lead: '?', label: '🏷', inventory: '📦', invitem: '📦' };
+    const icons = { station: '◎', lead: '?', label: '🏷', inventory: '📦', invitem: '📦', rig: '↧' };
     hits.forEach(e => box.appendChild(fpRow(icons[e.kind], e.text, e.sub, () => findGo(e))));
   }, 120);
 });
@@ -5501,7 +5502,7 @@ function ffRecordMany(list, where) {
   return out;
 }
 function ffReplay() {
-  ffP = FL.replayProject(ffEntries.proj, ffPid || '');
+  ffP = FL.replayProject(ffEntries.proj, ffPid || '');  ffRigGen++;
   ffD = FL.replayDocs(ffDocsAll());
   // Field survey and cave updates, with the export's cave names.
   ffState = { surveys: {}, order: [], caveUpdates: {} };
@@ -5536,6 +5537,9 @@ function ffInverse(e) {
     }
     case 'lead.del':     return { op: 'lead.restore', lead: e.lead, base: [e.id] };
     case 'lead.restore': return { op: 'lead.del', lead: e.lead, base: [e.id] };
+    case 'rig.set':      return e.prev ? { op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] } : null;
+    case 'rig.del':      return { op: 'rig.restore', rig: e.rig, base: [e.id] };
+    case 'rig.restore':  return { op: 'rig.del', rig: e.rig, base: [e.id] };
     case 'doc.add':      return { op: 'doc.del', doc: e.doc, _where: 'docs' };
     case 'doc.del':      return { op: 'doc.restore', doc: e.doc, _where: 'docs' };
     case 'doc.restore':  return { op: 'doc.del', doc: e.doc, _where: 'docs' };
@@ -5594,6 +5598,7 @@ function ffDescribeOp(e) {
   const docName = id => '“' + ((ffD.docs[id] && ffD.docs[id].title) || 'document') + '”';
   const noteAt = id => { const n = ffP.notes[id]; return n && n.target ? ffTargetLabel(n.target) : 'a station'; };
   const leadAt = id => { const L = ffP.leads[id] || ffP.sheetLeads[id]; return L && L.target ? ffTargetLabel(L.target) : 'a station'; };
+  const rigAt = id => { const R = ffP.rigs[id] || ffP.sheetRigs[id]; return R && R.target ? ffTargetLabel(R.target) : 'a station'; };
   if (/^inv\./.test(e.op) && window.ViewerInv) return ViewerInv.describe(e);
   if (e.op === 'rmark.set' && window.RidgeMarks) return RidgeMarks.describe(e);
   switch (e.op) {
@@ -5605,6 +5610,9 @@ function ffDescribeOp(e) {
     case 'lead.set':     return (e.prev ? 'Lead at ' : 'New lead at ') + leadAt(e.lead) + (e.fields ? ': ' + Object.keys(e.fields).map(k => k === 'status' ? FL.statusLabel(e.fields.status) : k).join(', ') : '');
     case 'lead.del':     return `Removed lead at ${leadAt(e.lead)}`;
     case 'lead.restore': return `Restored lead at ${leadAt(e.lead)}`;
+    case 'rig.set':      return (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt(e.rig) + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : '');
+    case 'rig.del':      return `Removed rigging note at ${rigAt(e.rig)}`;
+    case 'rig.restore':  return `Restored rigging note at ${rigAt(e.rig)}`;
     case 'doc.add':      return `Document ${docName(e.doc)}, ${(e.pages || []).length} page${(e.pages || []).length === 1 ? '' : 's'}`;
     case 'doc.pages':    return `Added ${(e.add || []).length} page(s) to ${docName(e.doc)}`;
     case 'doc.droppage': return `Removed a page from ${docName(e.doc)}`;
@@ -5727,7 +5735,7 @@ const ffStTarget = st => { const c = ffStCave(st); return c && st.name ? FL.T.st
 const ffStCodes = st => [FL.surveyCode(st.surveyName)].filter(Boolean);
 
 let ffSheetAt = new Map();                 // … its leads by station (target)
-let ffSheet = null;      // the project's Leads spreadsheet as a computer last sent it in a sync file: { at, leads: [{ id, target, fields, sheet }], gear: [the Inventory spreadsheet's, flexlib invPayload] }
+let ffSheet = null;      // the project's Leads spreadsheet as a computer last sent it in a sync file: { at, leads: [{ id, target, fields, sheet }], gear: [the Inventory spreadsheet's, flexlib invPayload], rigging: { at, notes: [as the leads] } }
 async function ffLoadAll() {
   ffEntries.proj = (ffPid ? await ffHost.read(FL.projScope(ffPid)) : []).map(FL.fixLegacy);   // (survey.set / survey.delete written before `sid`)
   ffEntries.docs = await ffHost.read(FL.DOCS);
@@ -5828,20 +5836,24 @@ function ffLeadSummary(f) {
   return [FL.statusLabel(f.status || 'open'), ...(f.types || []).slice(0, 2), f.priority ? 'P' + f.priority : '',
           f.w || f.h ? `${f.w ? U.dim(f.w) : '?'}×${f.h ? U.dim(f.h) : '?'}` : ''].filter(Boolean).join(' · ');
 }
-async function ffEditLead(st, item) {
+const ffEditLead = (st, item) => ffEditRecord(FL.LISTS.leads, st, item), ffEditRig = (st, item) => ffEditRecord(FL.LISTS.rigging, st, item);
+// The window of a lead or a rigging note (K: flexlib LISTS): its fields, then lead.set or rig.set.
+async function ffEditRecord(K, st, item) {
+  const rig = K.op === 'rig', At = rig ? 'Rigging at ' : 'Lead at ';
   await ffEnsureAuthor();
   const cid = ffStCave(st);
   if (!cid) { showToast('Link this cave to the project first (⋯ → Project & sync)'); return; }
   const lists = FL.leadLists(ffP);
   const rec = item && item.rec;
-  const cur = Object.assign({}, item ? item.fields : { status: 'open' });
+  const cur = Object.assign({}, item ? item.fields : rig ? {} : { status: 'open' });
   const vals = ffClone(cur);
   const form = el('div', 'ff-leadform');
   const conflicts = (rec && rec.conflicts) || {};
-  FL.LEAD_FIELDS.forEach(fd => {
+  K.fields.forEach(fd => {
     const row = el('div', 'ff-lf');
     row.appendChild(el('div', 'ff-lf-l', fd.label));
     const choices = fd.choices ? fd.choices.map(c => [c, c]) : fd.list ? lists[fd.list] : null;
+    if (rig && choices && vals[fd.k] && !fd.choices.includes(vals[fd.k])) choices.push([vals[fd.k], vals[fd.k]]);      // a word of their own in the spreadsheet
     if (fd.kind === 'one' || fd.kind === 'many') {
       const box = el('div', 'ff-chips');
       const paint = () => box.querySelectorAll('button[data-v]').forEach(b => {
@@ -5880,6 +5892,8 @@ async function ffEditLead(st, item) {
       const inp = el(fd.kind === 'area' ? 'textarea' : 'input', 'ff-input');
       if (fd.kind === 'num') { inp.inputMode = 'decimal'; }
       if (fd.kind === 'area') inp.rows = 3;
+      if (fd.kind === 'day' && (!vals[fd.k] || /^\d{4}-\d\d-\d\d$/.test(vals[fd.k]))) inp.type = 'date';
+      inp.dataset.k = fd.k;
       inp.value = vals[fd.k] != null ? vals[fd.k] : '';
       inp.addEventListener('input', () => { const t = inp.value.trim(); vals[fd.k] = fd.kind === 'num' ? (t === '' ? undefined : (isFinite(Number(t.replace(',', '.'))) ? Number(t.replace(',', '.')) : t)) : (t || undefined); });
       row.appendChild(inp);
@@ -5893,27 +5907,28 @@ async function ffEditLead(st, item) {
     hist.addEventListener('click', () => ffLeadHistory(rec));
     form.appendChild(hist);
   }
-  const r = await ffDialog({ title: (rec ? 'Lead at ' : (item ? 'Lead at ' : 'New lead at ')) + (st.name || 'station'), body: form, wide: true,
-    text: rec ? `Found ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
-    buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
+  const r = await ffDialog({ title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.name || 'station'), body: form, wide: true,
+    text: rec ? `${rig ? 'Added by' : 'Found'} ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
+    buttons: [{ label: 'Cancel', value: null }, ...(rec || (rig && item && !line) ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
   if (!r) return;
-  const id = (item && item.id) || ffUid();
-  if (r.button === 'rm') { ffRecord('lead.del', { lead: id, base: rec ? rec.heads : [] }); return; }
+  const id = (item && item.id) || ffUid(), onMap = rig && item && !line ? item.heads : null;      // a note of the project's own that came with the map
+  if (r.button === 'rm') { ffRecord(K.op + '.del', { [K.op]: id, base: onMap || (rec ? rec.heads : []) }); return; }
   const changed = {}, prev = {};
-  FL.LEAD_FIELDS.forEach(fd => {
+  K.fields.forEach(fd => {
     const a = vals[fd.k], b = cur[fd.k];
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
-    if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !line && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
+    if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !line && !onMap && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
   });
-  if (!Object.keys(changed).length && (line || (rec && !rec.conflicts))) return;
+  if (!Object.keys(changed).length && (line || onMap || (rec && !rec.conflicts) || !item)) return;
   if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
-  const data = { lead: id, fields: changed, base: rec ? rec.heads : [] };
+  const data = { [K.op]: id, fields: changed, base: rec ? rec.heads : [] };
   if (line) {                                      // the spreadsheet is its main copy: say which line, and what it said
-    const was = ffP.sheetLeads[id];
+    const was = ffP[K.theirs][id];
     Object.assign(data, { target: FL.T.station(cid, st.name), prev, base: was ? was.heads : [], sheet: { id: line.id, row: line.row, cave: line.cave, station: line.station, fields: item.ld.fields } });
-  } else if (!rec) { data.target = FL.T.station(cid, st.name); if (item && item.ld) data.source = 'export'; }
+  } else if (onMap) Object.assign(data, { target: FL.T.station(cid, st.name), prev, base: onMap });
+  else if (!rec) { data.target = FL.T.station(cid, st.name); if (item && item.ld) data.source = 'export'; }
   else data.prev = prev;
-  ffRecord('lead.set', data);
+  ffRecord(K.op + '.set', data);
 }
 function ffLeadHistory(rec) {
   const body = el('div', 'fp-list');
@@ -5921,7 +5936,58 @@ function ffLeadHistory(rec) {
     body.appendChild(fpRow('·', ffDescribe(e), `${e.who || '?'} · ${ffWhen(e.t)}` +
       (e.fields ? ' · ' + Object.entries(e.fields).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v == null ? '—' : v}`).join('; ') : '')));
   });
-  ffDialog({ title: 'Lead history', body, wide: true });
+  ffDialog({ title: 'History', body, wide: true });
+}
+
+// ── Rigging notes ─────────────────────────────────────────────────────────────
+// One a drop, at its station, in order from the entrance: { id, fields, sheet (a line of the spreadsheet), rec, heads }. From the
+// map (the spreadsheet's lines, or the project's own notes), a later sync file, and this phone's log. No marker on the map: on the station's card and in 🔍.
+let _ffRigs = null, ffRigGen = 0;       // by station (target); built once per replay, when first asked for
+function ffRigIndex() {
+  if (_ffRigs && _ffRigs.gen === ffRigGen) return _ffRigs.by;
+  const by = new Map(), seen = new Set(), at = l => String((l.sheet && l.sheet.at) || '');
+  const put = (target, x) => { const a = by.get(target); if (a) a.push(x); else by.set(target, [x]); };
+  let map = ((typeof CAVES_DATA !== 'undefined' && CAVES_DATA && CAVES_DATA.rigging) || []).filter(l => l && l.id && l.target && l.fields);
+  const late = ffSheet && ffSheet.rigging;
+  if (late && Array.isArray(late.notes) && String(late.at) > map.reduce((m, l) => (at(l) > m ? at(l) : m), '')) map = map.filter(l => !l.sheet).concat(late.notes.filter(l => l && l.id && l.target && l.fields && l.sheet));
+  map.forEach(ld => {
+    if (ld.sheet) {
+      const line = ld.id.slice(6), own = ffP.rigs[line] || ffP.sheetRigs[line];
+      seen.add(line);
+      put(ld.target, { id: ld.id, rec: null, ld, sheet: ld.sheet, fields: FL.sheetFields(ffP, ld.fields, own, ffP.sheetRigs[ld.id]), changed: !!ffP.sheetRigs[ld.id] });
+      return;
+    }
+    const rec = ffP.rigs[ld.id] || ffP.sheetRigs[ld.id], heads = Array.isArray(ld.heads) ? ld.heads : [];
+    seen.add(ld.id);
+    if (rec && rec.deleted) return;
+    if (rec && heads.every(h => ffP.byId.has(h))) put(rec.target, { id: ld.id, rec, ld: null, fields: rec.fields });      // the whole of it is on this phone
+    else put(ld.target, { id: ld.id, rec: null, ld, fields: FL.sheetFields(ffP, ld.fields, rec), heads: heads.concat(rec ? rec.heads : []), changed: !!rec });
+  });
+  Object.values(ffP.rigs).concat(Object.values(ffP.sheetRigs).filter(R => !R.sheet)).forEach(R => { if (!seen.has(R.id) && !R.deleted) put(R.target, { id: R.id, rec: R, ld: null, fields: R.fields }); });
+  by.forEach(a => a.sort(FL.byDrop));
+  _ffRigs = { gen: ffRigGen, by };
+  return by;
+}
+const ffRigsAt = st => { const t = ffStTarget(st); return t ? ffRigIndex().get(t) || [] : []; };
+const ffRigTitle = f => [f.no != null ? f.no + '.' : '', f.where || 'Drop'].filter(Boolean).join(' ');
+function ffRigEl(st, x, edit) {
+  const f = x.fields, d = el('div', 'ff-lead ff-rig' + (x.rec && x.rec.conflicts ? ' conflict' : ''));
+  d.appendChild(el('div', 'ff-note-t', 'Rigging: ' + ffRigTitle(f)));
+  [FL.ropeLine(f, U.len), f.anchors && 'Anchors: ' + f.anchors, f.rebelays && 'Rebelays: ' + f.rebelays, (f.rigged || f.by) && 'Last rigged: ' + [f.rigged, f.by].filter(Boolean).join(', '), f.notes].filter(Boolean).forEach(t => d.appendChild(el('div', 'ff-note-m', t)));
+  if (x.sheet) d.appendChild(el('div', 'ff-note-m', x.changed ? 'from the spreadsheet, changed here' : 'from the spreadsheet'));
+  if (edit) d.addEventListener('click', () => ffEditRig(st, x));
+  return d;
+}
+/** 🔍: by the drop's name, or every one for "rigging" or "rope". */
+function ffRigMatches(q) {
+  const out = [];
+  if (typeof ffP === 'undefined' || !ffP || typeof stationMap === 'undefined' || !stationMap) return out;
+  const by = ffRigIndex(), every = q.length > 2 && ('rigging'.startsWith(q) || q === 'rope');
+  if (by.size) stationMap.forEach(st => ffRigsAt(st).forEach(x => {
+    const text = ffRigTitle(x.fields), lc = text.toLowerCase(), i = lc.indexOf(q);
+    if (i >= 0 || every) out.push({ score: i === 0 ? 1 : 2, e: { kind: 'rig', text, lc, sub: ['Rigging at ' + (st.name || 'station'), FL.ropeLine(x.fields, U.len)].filter(Boolean).join(' · '), st } });
+  }));
+  return out;
 }
 // Lead markers: stations with an active lead (export or project) show the "?".
 function ffDecorateLeads() {
@@ -6188,6 +6254,7 @@ function ffStationCard(st) {
       if (edit) d.addEventListener('click', () => ffEditLead(st, it));
       box.appendChild(d);
     });
+    ffRigsAt(st).forEach(x => box.appendChild(ffRigEl(st, x, edit)));
   } else if (st.name && ffPid) {
     box.appendChild(el('div', 'fp-note', 'This cave isn’t linked to the project: ⋯ More → Project & sync.'));
   }
@@ -6211,6 +6278,10 @@ function ffStationCard(st) {
     const lb = el('button', 'fp-btn', '❓ Lead');
     lb.addEventListener('click', () => ffEditLead(st, null));
     row2.appendChild(lb);
+    const rb = el('button', 'fp-btn', 'Rigging');
+    rb.id = 'ff-add-rig';
+    rb.addEventListener('click', () => ffEditRig(st, null));
+    row2.appendChild(rb);
     const sb = el('button', 'fp-btn', fsv ? '📐 ' + fsv.name : '📐 Survey from here');
     sb.addEventListener('click', () => fsv ? ffOpenPanel(fsv.id) : ffNewSurvey(st));
     row2.appendChild(sb);
@@ -6286,6 +6357,8 @@ window.ffSyncImported = async function (json) {
     const keep = Object.assign({ at: '', leads: [] }, was), gearAt = x => String((x && x.gear && x.gear[0] && x.gear[0].gear && x.gear[0].gear.at) || '');
     if (r.sheet.at && String(r.sheet.at) >= String(keep.at)) { keep.at = r.sheet.at; keep.leads = r.sheet.leads; }
     if (gearAt(r.sheet) && gearAt(r.sheet) >= gearAt(was)) keep.gear = r.sheet.gear;                 // the Inventory spreadsheet's, read on its own
+    const rigAt = x => String((x && x.rigging && x.rigging.at) || '');
+    if (rigAt(r.sheet) && rigAt(r.sheet) >= rigAt(was)) keep.rigging = r.sheet.rigging;               // and the Rigging one's
     await ffHost.kvSet('sheet|' + r.project.id, JSON.stringify(keep));
   }
   const other = r.project && r.project.id && r.project.id !== ffPid;
@@ -7001,6 +7074,7 @@ function ffExportData() {
     map: { name: META.name || '', utm_zone: META.utm_zone, utm_center_e: META.utm_center_e, utm_center_n: META.utm_center_n },
     notes: live(ffP.notes).map(n => ({ id: n.id, on: n.target, on_label: ffTargetLabel(n.target), text: n.text, who: n.who, t: n.t })),
     leads: live(ffP.leads).map(L => ({ id: L.id, at: L.target, at_label: ffTargetLabel(L.target), active: FL.leadActive(L), ...L.fields, updated: L.updated })),
+    rigging: live(ffP.rigs).map(R => ({ id: R.id, at: R.target, at_label: ffTargetLabel(R.target), ...R.fields, updated: R.updated })),
     documents: FL.docsOf(ffD, ffP).map(d => ({ id: d.id, title: d.title, kind: d.kind, date: d.date, pages: d.pages.length, tags: d.tagList.map(ffTargetLabel) })),
     inventories: window.ViewerInv ? ViewerInv.exportData() : [],
     surveys: ffState.order.filter(id => ffState.surveys[id]).map(id => {

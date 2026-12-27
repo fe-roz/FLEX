@@ -348,11 +348,11 @@
     let pv = null;
     try { pv = await (await fetch(`/api/lib/move-preview?from=${encodeURIComponent(pj.pid)}&cave=${encodeURIComponent(c.id)}`)).json(); } catch (_) {}
     if (pv && pv.shared && pv.shared.length) { toast(`“${pv.shared[0]}” is a survey file shared with another cave, so “${c.name}” can’t move on its own. Moving a cave out into its own file comes later.`); return; }
-    const to = await choose(`Move “${c.name}” to…`, 'The cave goes with its survey files, notes, leads, segments, area labels, sketches, inventories and documents.',
+    const to = await choose(`Move “${c.name}” to…`, 'The cave goes with its survey files, notes, leads, rigging notes, segments, area labels, sketches, inventories and documents.',
       dests.map(p => ({ label: ['folder', p.name || p.id], value: p.id })));
     if (!to) return;
     const dest = dests.find(p => p.id === to), n = pv && pv.counts ? pv.counts : null;
-    const what = n ? [n.files + ' survey file' + (n.files === 1 ? '' : 's'), n.notes + ' note' + (n.notes === 1 ? '' : 's'), n.leads + ' lead' + (n.leads === 1 ? '' : 's'), n.segments + ' segment' + (n.segments === 1 ? '' : 's'), (n.inventories || 0) + ' inventor' + (n.inventories === 1 ? 'y' : 'ies'), n.docs + ' document' + (n.docs === 1 ? '' : 's')].join(', ') : 'its data';
+    const what = n ? [n.files + ' survey file' + (n.files === 1 ? '' : 's'), n.notes + ' note' + (n.notes === 1 ? '' : 's'), n.leads + ' lead' + (n.leads === 1 ? '' : 's'), ...(n.rigs ? [n.rigs + ' rigging note' + (n.rigs === 1 ? '' : 's')] : []), n.segments + ' segment' + (n.segments === 1 ? '' : 's'), (n.inventories || 0) + ' inventor' + (n.inventories === 1 ? 'y' : 'ies'), n.docs + ' document' + (n.docs === 1 ? '' : 's')].join(', ') : 'its data';
     const ok = await choose(`Move “${c.name}” to “${dest.name || dest.id}”?`, `Goes along: ${what}. “${projName()}” keeps a record (“moved to ${dest.name || dest.id}”) and so does the other project. Nothing is deleted: the files are copied. It moves when you press 💾 Save.`,
       [{ label: 'Move it (on Save)', value: 'yes', primary: true }]);
     if (ok !== 'yes') return;

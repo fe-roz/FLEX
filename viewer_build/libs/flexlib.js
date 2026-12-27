@@ -407,6 +407,31 @@
     { k: 'found', label: 'Found by / when', kind: 'text' },
     { k: 'tie', label: 'Station tie (when it isn’t certain)', kind: 'text' },
   ];
+  // ── Rigging notes: one a drop ─────────────────────────────────────────────
+  // rig.set / rig.del / rig.restore { rig, target, fields, prev, base } work as lead.set and the rest do, and so does the
+  // project's Rigging spreadsheet (sheet.set kind 'rigging', rig.sheet). A project without one keeps them here.
+  const RIG_FIELDS = [
+    { k: 'where', label: 'Name of the drop', kind: 'text' },
+    { k: 'no', label: 'Number, from the entrance', kind: 'num' },
+    { k: 'type', label: 'Type', kind: 'one', choices: ['Pit', 'Handline', 'Free climb', 'Aid climb', 'Traverse', 'Other'] },
+    { k: 'drop', label: 'Drop (m)', kind: 'num' },
+    { k: 'rope', label: 'Rope (m)', kind: 'num' },
+    { k: 'anchors', label: 'Anchors', kind: 'area' },
+    { k: 'rebelays', label: 'Rebelays', kind: 'text' },
+    { k: 'inplace', label: 'Rope in place', kind: 'one', choices: ['Yes', 'Partly', 'No'] },
+    { k: 'rigged', label: 'Last rigged', kind: 'day' },
+    { k: 'by', label: 'By', kind: 'text' },
+    { k: 'notes', label: 'Notes', kind: 'area' },
+  ];
+  /** The two lists a project keeps one record a line of, in FLEX or in a spreadsheet: how each is written in the log and where its records are. */
+  const LISTS = {
+    leads: { kind: 'leads', op: 'lead', own: 'leads', theirs: 'sheetLeads', fields: LEAD_FIELDS },
+    rigging: { kind: 'rigging', op: 'rig', own: 'rigs', theirs: 'sheetRigs', fields: RIG_FIELDS },
+  };
+  const ropeLine = (f, len = v => v + ' m') => [f.type, f.drop != null ? (typeof f.drop === 'number' ? len(f.drop) : f.drop) : '', f.rope != null ? 'rope ' + (typeof f.rope === 'number' ? len(f.rope) : f.rope) : '', f.inplace ? (f.inplace === 'Yes' ? 'rope in place' : f.inplace === 'No' ? 'no rope in place' : 'rope partly in place') : ''].filter(Boolean).join(' · ');
+  // (len: a length in metres in the units shown.) A project's rigging notes go in order from the entrance.
+  const byDrop = (a, b) => (Number(a.fields.no) || 1e9) - (Number(b.fields.no) || 1e9) || String(a.fields.where || '').localeCompare(String(b.fields.where || ''), undefined, { numeric: true });
+  const liveRigs = S => Object.values((S && S.rigs) || {}).filter(R => !R.deleted).sort(byDrop);
   function leadLists(S) {
     const out = {};
     Object.keys(LEAD).forEach(k => {
@@ -436,6 +461,12 @@
     w: ['width'], h: ['height'], seen: ['seen', 'length seen', 'length / depth seen'], ground: ['sediment / rock', 'sediment', 'rock'], hazards: ['hazards', 'hazard'], temp: ['temperature'], sound: ['sounds / echo', 'sounds', 'echo'],
     gear: ['gear needed', 'gear'], effort: ['people / time', 'people / time estimate'], into: ['surveyed into'], found: ['found by', 'found by / when'], foundOn: ['found on', 'date found'],
   };
+  // The Rigging spreadsheet: the same, with a line a drop (Cave, Where, Station, Drop, Rope, …). It has no status: every line counts.
+  const RIG_COLS = {
+    cave: ['cave', 'cave name'], no: ['#', 'no', 'no.', 'number'], where: ['where', 'name', 'pitch', 'drop name', 'name of the drop'], station: ['station', 'survey station'], area: ['area', 'part of the cave'], type: ['type', 'kind'],
+    drop: ['drop', 'depth'], rope: ['rope', 'rope length'], anchors: ['anchors', 'anchor'], rebelays: ['rebelays', 'rebelay'], inplace: ['in place', 'rope in place'], rigged: ['last rigged', 'rigged', 'rigged on'],
+    by: ['by', 'rigged by', 'who'], notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'],
+  };
   const RECENT_DAYS = 30;
   function sheetIdMark(cave, station) {
     let h = 0x811c9dc5;
@@ -445,7 +476,7 @@
   const sheetIdCell = (id, cave, station) => id + '.' + sheetIdMark(cave, station);
   /** "Ana, 2026-01-31" older than 30 days? (Anything else a person wrote there is theirs: never old.) */
   const recentIsOld = (v, now = Date.now()) => { const m = /, (\d{4}-\d\d-\d\d)$/.exec(String(v || '')); return !!m && now - Date.parse(m[1]) > RECENT_DAYS * 864e5; };
-  /** A lead's field as its cell: what a person would have typed. L: readLeadSheet's answer. */
+  /** A field as its cell: what a person would have typed. L: readLeadSheet's answer. */
   function leadSheetCell(L, k, v) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
     if (k === 'status') return statusLabel(v);
@@ -453,14 +484,18 @@
     if (typeof v === 'number') return L.feet.includes(k) ? +(v / FT).toFixed(1) : v;
     return k === 'priority' && /^\d+$/.test(v) ? Number(v) : String(v);
   }
-  function readLeadSheet(rows) {
+  const readLeadSheet = rows => readSheet(rows, LISTS.leads), readRigSheet = rows => readSheet(rows, LISTS.rigging);
+  /** (`leads` in the answer: the lines, whichever list it is.) */
+  function readSheet(rows, K) {
+    const rig = K.kind === 'rigging', COLS = rig ? RIG_COLS : SHEET_COLS;
     const cell = v => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
     const title = v => cell(v).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[?:*]/g, '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim();
     let head = -1, col = null;
     for (let i = 0; i < Math.min(rows.length, 15) && head < 0; i++) {
       const c = {};
-      (rows[i] || []).forEach((v, k) => { const t = title(v), key = t && Object.keys(SHEET_COLS).find(x => SHEET_COLS[x].includes(t)); if (key && c[key] === undefined) c[key] = k; });
-      if (c.cave !== undefined && (c.station !== undefined || c.desc !== undefined) && (c.status !== undefined || c.open !== undefined)) { head = i; col = c; }
+      (rows[i] || []).forEach((v, k) => { const t = title(v), key = t && Object.keys(COLS).find(x => COLS[x].includes(t)); if (key && c[key] === undefined) c[key] = k; });
+      if (c.cave !== undefined && (rig ? (c.station !== undefined || c.where !== undefined) && (c.rope !== undefined || c.drop !== undefined || c.anchors !== undefined)
+        : (c.station !== undefined || c.desc !== undefined) && (c.status !== undefined || c.open !== undefined))) { head = i; col = c; }
     }
     if (head < 0) return null;
     const feet = k => /\((ft|feet|foot|')\)/i.test(cell(rows[head][col[k]]));
@@ -469,9 +504,9 @@
     rows.slice(head + 1).forEach((r, i) => {
       const at = k => (col[k] === undefined ? '' : cell((r || [])[col[k]])), f = {};
       const o = { row: head + 2 + i, cave: at('cave'), area: at('area'), station: at('station'), scan: at('scan'), checked: at('checked'), fields: f };
-      LEAD_FIELDS.forEach(fd => {
+      K.fields.forEach(fd => {
         const v = at(fd.k);
-        if (!v || !SHEET_COLS[fd.k]) return;
+        if (!v || !COLS[fd.k]) return;
         const list = fd.list ? LEAD[fd.list] : fd.choices || [];
         if (fd.kind === 'many') f[fd.k] = v.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(x => pickOf(list, x));
         else if (fd.kind === 'one') f[fd.k] = pickOf(list, v);
@@ -481,11 +516,11 @@
         } else f[fd.k] = v;
       });
       if (at('foundOn')) f.found = [f.found, at('foundOn')].filter(Boolean).join(', ');
-      // A line only prepared (a status, the Open? formula, a cave picked) says nothing yet.
-      if (!o.station && !o.area && !o.scan && !Object.keys(f).some(k => k !== 'status')) return;
+      // A line only prepared (a status, the Open? formula, a cave picked, a number) says nothing yet.
+      if (!o.station && !o.area && !o.scan && !Object.keys(f).some(k => k !== 'status' && k !== 'no')) return;
       const known = LEAD.status.find(s => s[0] === (f.status || 'open'));
       o.open = known && (f.status || !at('open')) ? known[2] : !/^(closed|no|false)$/i.test(at('open'));
-      if (!f.status) f.status = 'open';
+      if (rig) o.open = true; else if (!f.status) f.status = 'open';
       const m = /^([A-Za-z0-9_-]+)\.([a-z0-9]+)$/.exec(at('id'));
       if (m && m[2] === sheetIdMark(o.cave, o.station) && !ids.has(m[1])) { o.id = m[1]; ids.add(m[1]); }
       if (at('notes')) o.notes = at('notes');
@@ -493,7 +528,7 @@
       if (at('foundOn')) o.foundOn = at('foundOn');
       leads.push(o);
     });
-    return { head: head + 1, leads, cols: col, feet: ['w', 'h', 'seen'].filter(k => col[k] !== undefined && feet(k)), no: ['station', 'status', 'desc'].filter(k => col[k] === undefined) };
+    return { head: head + 1, leads, cols: col, feet: (rig ? ['drop', 'rope'] : ['w', 'h', 'seen']).filter(k => col[k] !== undefined && feet(k)), no: (rig ? ['station', 'where', 'drop', 'rope'] : ['station', 'status', 'desc']).filter(k => col[k] === undefined) };
   }
 
   // ── Leads on their way between FLEX and the spreadsheet ───────────────────
@@ -508,24 +543,24 @@
   function sheetFields(S, now, ...recs) {
     const out = Object.assign({}, now);
     recs.filter(Boolean).forEach(L => L.history.map(id => S.byId.get(id)).forEach(e => {
-      if (e && e.op === 'lead.set' && e.prev) Object.keys(e.fields || {}).forEach(k => { if (sameValue(out[k], e.prev[k])) { if (e.fields[k] == null) delete out[k]; else out[k] = clone(e.fields[k]); } });
+      if (e && /^(lead|rig)\.set$/.test(e.op) && e.prev) Object.keys(e.fields || {}).forEach(k => { if (sameValue(out[k], e.prev[k])) { if (e.fields[k] == null) delete out[k]; else out[k] = clone(e.fields[k]); } });
     }));
     return out;
   }
   /** Leads kept in FLEX that could go in the spreadsheet: at a station or a cave, not a survey file's own. */
   const couldGo = L => !L.deleted && L.source !== 'export' && /^(station|cave)$/.test(parseTarget(L.target || '').kind);
-  /** What is not in the spreadsheet yet: { lead, upto, who, target, fields } (a new line), or with { base, was } a change to one. */
-  function sheetOutbox(S) {
-    const sh = S.sheets.leads, out = [];
+  /** What is not in the spreadsheet yet: { lead, upto, who, target, fields } (a new line), or with { base, was } a change to one. K: which list (`lead`: the record's id, of either). */
+  function sheetOutbox(S, K = LISTS.leads) {
+    const sh = S.sheets[K.kind], out = [];
     if (!sh) return out;
     const late = L => String(L.created.t) >= String(sh.t);                    // found since the project has its spreadsheet; older ones wait for a person
-    Object.values(S.leads).forEach(L => {
+    Object.values(S[K.own]).forEach(L => {
       if (couldGo(L) && !L.keep && (L.send || (late(L) && !L.source))) out.push({ lead: L.id, upto: L.history.slice(), who: L.created.who, target: L.target, fields: Object.fromEntries(Object.entries(L.fields).filter(([, v]) => v != null)) });
     });
-    Object.values(S.sheetLeads).forEach(L => {
+    Object.values(S[K.theirs]).forEach(L => {
       const left = L.history.map(id => S.byId.get(id)).filter(e => !(L.sent || []).includes(e.id)), fields = {}, base = {};
       left.forEach(e => {
-        if (e.op !== 'lead.set') return;
+        if (e.op !== K.op + '.set') return;
         Object.keys(e.fields || {}).forEach(k => {
           const prev = e.prev ? e.prev[k] : null;
           if (!(k in fields) || !sameValue(prev, fields[k])) base[k] = prev == null ? null : clone(prev);       // made from something newer: that counts
@@ -552,7 +587,7 @@
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, sheetLeads: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, sheetLeads: {}, rigs: {}, sheetRigs: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -637,7 +672,7 @@
   }
   function replayProject(entries, pid) {
     const S = emptyProject(pid);
-    const recs = { note: {}, lead: {}, sent: {} };
+    const recs = { note: {}, lead: {}, rig: {}, sent: { lead: {}, rig: {} } };
     const ordered = causalOrder(dedupe((entries || []).map(fixLegacy)));   // the same entry merged twice counts once
     ordered.forEach(e => { S.byId.set(e.id, e); S.log.push(e); });
     const R = resolveProposals(ordered);
@@ -798,7 +833,7 @@
         // The project's spreadsheets (kind 'leads', 'gear': the inventories): which Google Sheet and its name. What is in it is read from Google on
         // each computer (google_sheets.js), never copied into the log.
         case 'sheet.set': {
-          if (!/^(leads|gear)$/.test(e.kind)) break;
+          if (!/^(leads|gear|rigging)$/.test(e.kind)) break;
           if (e.removed) delete S.sheets[e.kind];
           else if (e.sheet) S.sheets[e.kind] = { id: String(e.sheet), name: String(e.name || ''), t: e.t, who: e.who };
           break;
@@ -850,13 +885,15 @@
         case 'scanfix.set': applyScanFix(S, e); break;
         case 'scanpin.set': applyScanPin(S, e); break;
         case 'note.set': (recs.note[e.note] || (recs.note[e.note] = { id: e.note, entries: [] })).entries.push(e); break;
-        case 'lead.sheet': {
-          const m = recs.sent[e.lead] || (recs.sent[e.lead] = { upto: [] });
+        case 'lead.sheet': case 'rig.sheet': {
+          const op = e.op.split('.')[0], m = recs.sent[op][e[op]] || (recs.sent[op][e[op]] = { upto: [] });
           if (e.send) { m.send = true; m.keep = false; } else if (e.keep) { m.keep = true; m.send = false; } else (m.there || (m.there = [])).push(e.sheet || '');
           m.upto.push(...(e.upto || [])); break;
         }
         case 'lead.set': case 'lead.del': case 'lead.restore':
           (recs.lead[e.lead] || (recs.lead[e.lead] = { id: e.lead, entries: [] })).entries.push(e); break;
+        case 'rig.set': case 'rig.del': case 'rig.restore':
+          (recs.rig[e.rig] || (recs.rig[e.rig] = { id: e.rig, entries: [] })).entries.push(e); break;
         case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': case 'inv.sheet': invEntries.push(e); break;
         default: break;                       // map.* and anything newer: history only
       }
@@ -875,15 +912,15 @@
       if (!n.text && !n.conflict) n.deleted = true;
       S.notes[r.id] = n;
     });
-    // Leads: fields applied in order (last writer per field); conflicts per field.
-    Object.values(recs.lead).forEach(r => {
+    // Leads and rigging notes: fields applied in order (last writer per field); conflicts per field.
+    Object.values(LISTS).forEach(K => Object.values(recs[K.op]).forEach(r => {
       const first = r.entries[0];
       const L = { id: r.id, target: first.target, fields: {}, fieldBy: {}, created: { who: first.who, t: first.t },
                   history: r.entries.map(e => e.id), deleted: false };
       r.entries.forEach(e => {
         if (e.target) L.target = e.target;
-        if (e.op === 'lead.del') { L.deleted = true; return; }
-        if (e.op === 'lead.restore') { L.deleted = false; return; }
+        if (e.op === K.op + '.del') { L.deleted = true; return; }
+        if (e.op === K.op + '.restore') { L.deleted = false; return; }
         Object.keys(e.fields || {}).forEach(k => { L.fields[k] = clone(e.fields[k]); L.fieldBy[k] = { who: e.who, t: e.t }; });
         if (e.source) L.source = e.source;
         if (e.sheet) L.sheet = clone(e.sheet);
@@ -900,12 +937,12 @@
         });
       }
       L.updated = { who: r.entries[r.entries.length - 1].who, t: r.entries[r.entries.length - 1].t };
-      const m = recs.sent[r.id];
+      const m = recs.sent[K.op][r.id], sh = S.sheets[K.kind];
       // In the project's spreadsheet, not one it had before: with that one taken away, a lead first kept here is FLEX's again.
-      const there = !!(m && m.there && S.sheets.leads && m.there.includes(S.sheets.leads.id));
+      const there = !!(m && m.there && sh && m.there.includes(sh.id));
       if (m) { L.sent = L.sheet || there ? m.upto : []; if (m.send) L.send = true; if (m.keep) L.keep = true; }
-      (L.sheet || there ? S.sheetLeads : S.leads)[r.id] = L;
-    });
+      S[L.sheet || there ? K.theirs : K.own][r.id] = L;
+    }));
     S.inventories = replayInventories(invEntries);
     // In the project's spreadsheet, not one it had before: with that one taken away, an inventory first made here is FLEX's again.
     Object.values(S.inventories).forEach(I => {
@@ -1315,7 +1352,7 @@
     const shared = names.filter(n => others.some(x => (x.sources || []).some(s => s.file === n) || S.aliases[n] === x.id));
     const segments = Object.values(S.segments).filter(g => g.cave === cid && !g.removed);
     const leads = Object.values(S.leads).filter(L => !L.deleted && targetCave(L.target) === cid);
-    const leadIds = new Set(leads.map(L => L.id));
+    const rigs = liveRigs(S).filter(L => targetCave(L.target) === cid), leadIds = new Set(leads.map(L => L.id));
     const notes = Object.values(S.notes).filter(n => !n.deleted && !n.conflict && (targetCave(n.target) === cid || (parseTarget(n.target).kind === 'lead' && leadIds.has(parseTarget(n.target).lead))));
     const labels = Object.values(S.arealabels).filter(a => !a.removed && a.text && names.includes(a.file));
     const docs = D ? Object.values(D.docs).filter(d => !d.deleted && docTargets(d).some(t => targetCave(t) === cid)) : [];
@@ -1329,9 +1366,9 @@
     });
     invPhotoBlobs(inventories).forEach(b => blobs.set(b.h + '.' + b.ext, b));                  // the photos of the chests' entries
     names.forEach(n => { if (S.cavefiles[n].multi && !shared.includes(n)) shared.push(n); });   // a multi-cave file never goes with one cave
-    return { cave: clone(c), id: cid, aliases, files: names.map(n => clone(S.cavefiles[n])), shared, segments: clone(segments), leads: clone(leads), notes: clone(notes),
+    return { cave: clone(c), id: cid, aliases, files: names.map(n => clone(S.cavefiles[n])), shared, segments: clone(segments), leads: clone(leads), rigs: clone(rigs), notes: clone(notes),
              labels: clone(labels), docs: docs.map(d => d.id), inventories: clone(inventories), blobs: [...blobs.values()], readable,
-             counts: { files: names.length, segments: segments.length, leads: leads.length, notes: notes.length, labels: labels.length, docs: docs.length, inventories: inventories.length } };
+             counts: { files: names.length, segments: segments.length, leads: leads.length, rigs: rigs.length, notes: notes.length, labels: labels.length, docs: docs.length, inventories: inventories.length } };
   }
   // A survey file name free in the destination (a different file already uses it): "name (2).plt".
   function moveRenames(B, destS) {
@@ -1373,6 +1410,12 @@
       out.push(Object.assign({ op: 'lead.set', lead: L.id, target: L.target, fields: clone(L.fields) }, d ? { base: d.heads } : {}, L.source ? { source: L.source } : {}));
       if (!d || d.deleted) (L.sightings || []).forEach(s => { const x = clone(s); delete x.who; delete x.t; delete x.entry; out.push({ op: 'lead.set', lead: L.id, target: L.target, sighting: x }); });
     });
+    (B.rigs || []).forEach(L => {
+      const d = destS && destS.rigs[L.id];
+      if (d && !d.deleted && same(d.fields, L.fields) && d.target === L.target) return;
+      if (d && d.deleted) out.push({ op: 'rig.restore', rig: L.id });
+      out.push(Object.assign({ op: 'rig.set', rig: L.id, target: L.target, fields: clone(L.fields) }, d ? { base: d.heads } : {}));
+    });
     B.notes.forEach(n => {
       const d = destS && destS.notes[n.id];
       if (d && !d.deleted && !d.conflict && d.text === n.text && d.target === n.target) return;
@@ -1385,6 +1428,7 @@
   function caveMoveClear(B, S) {
     const out = [];
     B.leads.forEach(L => { if (S.leads[L.id] && !S.leads[L.id].deleted) out.push({ op: 'lead.del', lead: L.id }); });
+    (B.rigs || []).forEach(L => { if (S.rigs[L.id] && !S.rigs[L.id].deleted) out.push({ op: 'rig.del', rig: L.id }); });
     B.notes.forEach(n => { if (S.notes[n.id] && !S.notes[n.id].deleted) out.push({ op: 'note.set', note: n.id, target: n.target, text: '', prev: n.text, base: S.notes[n.id].heads }); });
     invMoveClear(B.inventories, S).forEach(e => out.push(e));
     if (B.segments.length) out.push({ op: 'segment.del', segs: B.segments.map(g => g.id) });
@@ -2816,7 +2860,7 @@
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, readLeadSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

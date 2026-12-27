@@ -218,6 +218,7 @@ export function setupGoSearch({ Cesium, cesiumViewer, dropSearchPin }) {
       out.push({ type: 'Lead', label: desc ? String(desc).slice(0, 80) : 'Lead at ' + where, sub: where, words: JSON.stringify(L.fields || {}), run: () => goLead(L) });
     });
     if (window._pjSheet) window._pjSheet.leads().forEach(x => out.push({ type: 'Lead', label: x.fields.desc ? String(x.fields.desc).slice(0, 80) : 'Lead at ' + x.where, sub: x.where + ' · spreadsheet', words: JSON.stringify(x.fields), run: () => window._pjSheet.open(x) }));
+    if (window._pjRig) window._pjRig.all().forEach(x => { const t = A.FL.parseTarget(x.target), where = x.sheet ? x.where : A.targetLabel(x.target); out.push({ type: 'Rigging', label: x.fields.where || 'Rigging at ' + where, sub: [where, A.FL.ropeLine(x.fields)].filter(Boolean).join(' · '), words: JSON.stringify(x.fields), run: () => window._pjRig.edit(t.cave, t.name || where, x) }); });
     try {
       (A.FL.liveFeatures ? A.FL.liveFeatures(P) : Object.values(P.features || {})).forEach(f => {
         if (!f || f.removed) return;

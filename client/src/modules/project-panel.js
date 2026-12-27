@@ -130,6 +130,7 @@
       b.appendChild(btn(['download', 'CSV'], leadsCsv, 'small'));
       if (window._flexLeads) window._flexLeads.panel(b, false);        // My data's leads (caves outside the project)
     });
+    X.rigPane(leadsRoot, section);
     if (window._inventory) window._inventory.paneSection(leadsRoot, section);
     if (window._ridgeMarks) window._ridgeMarks.paneSection(leadsRoot, section);        // marks on ridgewalking features, from the field (ridge-marks.js)
     if (window._pjDocs && docsRoot !== root) window._pjDocs.tree(docsRoot, section);
