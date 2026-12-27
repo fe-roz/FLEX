@@ -1,10 +1,11 @@
-// FLEX project (the Leads spreadsheet: a Google Sheet people fill in, shown among the project's leads. Read only).
+// FLEX project (the Leads spreadsheet: a Google Sheet people fill in, shown among the project's leads).
 // Part of project.js, split into classic scripts that load in order (index.html);
 // they share their functions through window._pjParts until project.js has loaded.
 //
 // The spreadsheet is the main copy of its leads: they are read from Google (google_sheets.js on this computer) when the
 // project opens, every few minutes and with Read again, and are never written into the project's log. A lead is shown at
-// the station its line names, once that cave is loaded. Changing one happens in the spreadsheet.
+// the station its line names, once that cave is loaded. One changed here, or added at a station, goes to the spreadsheet
+// (google_sheets.js "Sending changes"): at once, or when Google can be reached; until then it shows as waiting.
 (function () {
   'use strict';
   const X = window._pjParts;
@@ -56,21 +57,38 @@
     const from = [G.r, pj.P].concat(X.imps().map(i => i.parsed));
     if (kept && kept.from.length === from.length && kept.from.every((x, i) => x === from[i])) return kept.list;
     const caves = new Map(), parts = new Map(), once = (m, k, f) => { if (!m.has(k)) m.set(k, f(k)); return m.get(k); };
-    const list = (G.r.leads || []).map(L => {
+    const list = withWaiting(G.r).map(L => {
       const cid = once(caves, L.cave, caveOf), ps = cid ? once(parts, cid, X.partsOf) : [], st = L.station && ps.length ? stationIn(ps, L.station) : null;
       const why = !L.cave ? 'no cave given' : !cid ? 'no cave of that name in this project' : !L.station ? 'no station given' : ps.length && !st ? 'no station of that name in the cave' : '';
-      return { id: 'sheet-' + L.row, sheet: L, fields: L.fields, active: L.open, why,
+      return { id: 'sheet-' + (L.id || L.row), sheet: L, fields: L.fields, active: L.open, why,
         where: [L.station || L.area, L.cave].filter(Boolean).join(' · ') || 'No place given',
         target: !cid ? FL.T.project(pj.pid) : L.station ? FL.T.station(cid, st || L.station) : FL.T.cave(cid) };
     });
     kept = { from, list };
     return list;
   }
+  /** The lines, with the changes made here that are not in the spreadsheet yet (L.waiting). */
+  function withWaiting(r) {
+    const out = (r.leads || []).slice();
+    (r.waiting || []).forEach(c => {
+      if (c.add) { if (!out.some(l => l.id === c.id)) out.push({ row: 0, id: c.id, cave: c.add.cave, station: c.add.station, area: '', scan: '', checked: '', fields: Object.assign({ status: 'open' }, tidy(c.fields)), open: FL.leadActive({ fields: c.fields }), waiting: c }); return; }
+      const w = c.was, i = out.findIndex(l => (w.id ? l.id === w.id : l.row === w.row && l.cave === w.cave && l.station === w.station));
+      if (i < 0) return;
+      const fields = tidy(Object.assign({}, out[i].fields, c.fields));
+      if (!fields.status) fields.status = 'open';
+      out[i] = Object.assign({}, out[i], { fields, open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
+    });
+    return out;
+  }
+  const tidy = f => Object.fromEntries(Object.entries(f).filter(([, v]) => v != null));
+  /** Where it is from, in a list. */
+  const sheetSays = x => { const L = x.sheet; return (L.waiting ? (L.waiting.state === 'stuck' ? 'could not be sent to the spreadsheet' : 'waiting to be sent to the spreadsheet') : 'from the spreadsheet') + (L.recent ? ` · recently added: ${L.recent}` : ''); };
   const lineUrl = row => { const s = sheet(); return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(s.id)}/edit` + (G.r && G.r.gid != null ? `#gid=${G.r.gid}` + (row ? `&range=${row}:${row}` : '') : ''); };
   const openLine = row => window.open(lineUrl(row), '_blank', 'noopener');
 
   // ── Reading ────────────────────────────────────────────────────────────────
   const redraw = () => { render(); X.refreshCard(); X.drawLeads(); if (window._info && window._info.changed) window._info.changed({ op: 'lead.set' }); };
+  const sig = o => o && JSON.stringify([o.leads, o.error, o.title, o.waiting]);
   async function read(byHand) {
     const s = sheet();
     if (!s || G.busy) return;
@@ -84,8 +102,7 @@
     G.busy = false;
     const now = sheet();
     if (pj.pid !== pid || !now || now.id !== s.id) { G.t = 0; return; }                // another project or spreadsheet meanwhile: read that one at the next tick
-    const same = o => o && JSON.stringify([o.leads, o.error, o.title]);
-    const changed = same(r) !== same(G.r);
+    const changed = sig(r) !== sig(G.r);
     G.r = r;
     if (changed || byHand) redraw(); else if (stamp && stamp.isConnected) stamp.textContent = readAt();
   }
@@ -94,6 +111,58 @@
     const s = sheet();
     if (s && (G.id !== s.id || G.pid !== pj.pid || Date.now() - G.t > EVERY)) read(false);
   }, 2000);
+
+  // ── Changing and adding ────────────────────────────────────────────────────
+  /** Can this lead (none: a new one) be kept in the spreadsheet from here? */
+  const sheetTakes = item => { const s = sheet(); return !!(s && !pj.at && !pj.readonly && (!item || item.sheet) && (item ? G.r && G.r.cols : true)); };
+  /** Where the lead window (project-caves.js editLead) puts it: { P, record, caveName, … }. item: a lead of the spreadsheet, or null for a new one at a station. */
+  function sheetStore(item, cid, station) {
+    const L = item && item.sheet, s = sheet(), pid = pj.pid;
+    const about = el('div', 'pj-form'), line = (k, v) => { if (!v) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', v)); about.appendChild(d); };
+    if (item && item.why) about.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + item.why + '.']));
+    if (L) { line('Area', L.area); line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes); }
+    return {
+      P: pj.P, about, title: item ? 'Lead at ' + item.where : null, text: !L ? `It goes into the spreadsheet “${s.name}”.` : L.row ? `From the spreadsheet, line ${L.row}.` : 'Waiting to be sent to the spreadsheet.',
+      caveName: X.caveName, open: L && L.row ? () => openLine(L.row) : null,
+      has: k => !(G.r && G.r.cols) || G.r.cols[k] !== undefined,
+      async record(op, data) {
+        if (op !== 'lead.set') return record(op, data);                  // a new choice for one of the project's lists
+        if (pj.pid !== pid) return null;
+        if (G.r && G.r.cols && G.r.cols.id === undefined && !(G.r.waiting || []).length) {
+          const ok = await dialog({ title: 'The first change FLEX makes in this spreadsheet', text: `FLEX adds three columns after the last one in “${s.name}”: Recently added, Notes, and a hidden one that tells it which line is which lead. It never deletes or moves a line.`,
+            buttons: [{ label: 'Cancel', value: null }, { label: 'Add them and save', value: 'ok', primary: true }] });
+          if (!ok) return null;
+        }
+        const known = !L && (G.r && G.r.leads || []).find(x => caveOf(x.cave) === cid);       // the cave as the spreadsheet spells it
+        const body = { sheet: s.id, who: X.who(), fields: data.fields };
+        if (L) Object.assign(body, { base: data.prev, was: { id: L.id, row: L.row, cave: L.cave, station: L.station, fields: item.fields } });
+        else body.add = { cave: known ? known.cave : X.caveName(cid), station };
+        let r;
+        try { r = await google('change', body); } catch (e) { toast('Could not save: ' + e.message); return null; }
+        took(pid, s.id, r);
+        const left = (r.waiting || []).length;
+        toast(r.waiting.some(c => c.state === 'stuck') ? 'It could not be sent. See ❓ Leads' : left ? 'Saved here. It goes to the spreadsheet when Google can be reached' : 'Saved in the spreadsheet');
+        return r;
+      },
+    };
+  }
+  function took(pid, id, r) { if (pj.pid !== pid || !sheet() || sheet().id !== id) return; G.r = r; G.id = id; G.pid = pid; G.t = Date.now(); redraw(); }
+  async function drop(c, again) {
+    const s = sheet(), pid = pj.pid;
+    try { took(pid, s.id, await google('drop', { sheet: s.id, qid: c.qid, again: !!again })); } catch (e) { toast(e.message); }
+  }
+  /** The changes that are not in the spreadsheet yet. */
+  function waitingRows(box, r) {
+    const w = r.waiting || [], n = w.filter(c => c.state !== 'stuck').length;
+    if (n) box.appendChild(el('div', 'pj-sub', `${n} change${n === 1 ? '' : 's'} waiting to be sent`));
+    w.filter(c => c.state === 'stuck').slice(0, 10).forEach(c => {
+      const d = el('div', 'pj-conflict'), p = c.add || c.was; d.dataset.f = 'stuck';
+      d.append(el('div', '', ['warn', `Not sent: ${[p.station, p.cave].filter(Boolean).join(' · ')}. ${c.why}.`]),
+        el('div', 'pj-sub', Object.keys(c.fields).map(k => `${(FL.LEAD_FIELDS.find(f => f.k === k) || {}).label || k}: ${k === 'status' ? FL.statusLabel(c.fields[k]) : [].concat(c.fields[k] == null ? '(empty)' : c.fields[k]).join(', ')}`).join(' · ')));
+      const b = el('div', 'pj-row'); b.append(btn('Try again', () => drop(c, true), 'small'), btn('Forget this change', () => drop(c), 'small')); d.appendChild(b);
+      box.appendChild(d);
+    });
+  }
 
   // ── Connecting ─────────────────────────────────────────────────────────────
   /** The Google app's file, once per computer. */
@@ -121,7 +190,7 @@
     body.append(a);
     let open = true, out = null;
     const d = dialog({ title: id ? 'Sign in and pick the spreadsheet' : 'Pick the Leads spreadsheet', body, buttons: [{ label: 'Cancel', value: null }],
-      text: 'Sign in on Google’s page and pick it there. FLEX can open only what you pick, and does not change it.' }).then(() => { open = false; });
+      text: 'Sign in on Google’s page and pick it there. FLEX can open only what you pick.' }).then(() => { open = false; });
     while (open) {
       await new Promise(r => setTimeout(r, 1200));
       if (!open) break;
@@ -165,7 +234,7 @@
     if (!pj.pid || pj.at) return;
     const s = sheet();
     if (!s) {
-      if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', 'Leads spreadsheet…'], () => connect(), 'small'), { title: 'Show the leads of a Google Sheet here. FLEX reads it and does not change it.' })).dataset.f = 'sheet-add';
+      if (!pj.readonly) box.appendChild(Object.assign(btn(['plus', 'Leads spreadsheet…'], () => connect(), 'small'), { title: 'Show the leads of a Google Sheet here. Leads you change or add in FLEX go there.' })).dataset.f = 'sheet-add';
       return;
     }
     const mine = G.id === s.id && G.pid === pj.pid ? G.r : null, r = el('div', 'pj-sheet'); r.dataset.f = 'sheet';
@@ -175,6 +244,7 @@
     if (mine && mine.error) {
       const c = el('div', 'pj-conflict', ['warn', mine.error + (mine.at ? '. These are the leads from the last time.' : '.')]); r.appendChild(c);
     } else if (mine && !mine.leads.length) r.appendChild(el('div', 'pj-sub', 'No leads in it yet.'));
+    if (mine) waitingRows(r, mine);
     const b = el('div', 'pj-row');
     if (mine && /^(signin|access|app)$/.test(mine.code || '')) b.appendChild(btn(mine.code === 'app' ? 'Google app file…' : 'Sign in and pick it…', async () => { if (mine.code !== 'app' || await askApp()) connect(s.id); }, 'small primary'));
     b.append(btn('Open', () => openLine(), 'small'), btn('Read again', () => read(true), 'small'), Object.assign(btn('⋯', more, 'small'), { title: 'Another spreadsheet, take it away, sign out' }));
@@ -186,7 +256,7 @@
     if (x.why) body.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + x.why + '.']));
     line('Area', L.area);
     FL.LEAD_FIELDS.forEach(f => line(f.label, f.k === 'status' ? FL.statusLabel(x.fields.status) : x.fields[f.k]));
-    line('Scan', L.scan); line('Checked', L.checked);
+    line('Scan', L.scan); line('Checked', L.checked); line('Recently added', L.recent); line('Notes', L.notes);
     const r = await dialog({ title: 'Lead at ' + x.where, body, wide: true, text: `From the spreadsheet, line ${L.row}. Change it there.`,
       buttons: [{ label: 'Close', value: null }, { label: 'Open in the spreadsheet', value: 'go', primary: true }] });
     if (r) openLine(L.row);
@@ -196,6 +266,6 @@
   st.textContent = `.pj-sheet { padding: 6px 8px; margin: 4px 0; border: 1px solid rgba(255,255,255,.15); border-radius: 7px; }`;
   document.head.appendChild(st);
 
-  Object.assign(X, { sheetLeads, sheetLead, sheetRow });
-  window._pjSheet = { leads: sheetLeads, open: sheetLead, read, connect, state: G };
+  Object.assign(X, { sheetLeads, sheetLead, sheetRow, sheetTakes, sheetStore, sheetSays });
+  window._pjSheet = { leads: sheetLeads, open: x => X.editLead(null, x.where, x), read, connect, state: G };
 })();

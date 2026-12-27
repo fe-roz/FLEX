@@ -116,10 +116,10 @@
         const t = FL.parseTarget(x.target);
         const r = el('div', 'pj-item' + (x.active ? '' : ' closed'));
         r.appendChild(el('div', 'pj-item-t', x.sheet ? x.where : t.kind === 'feature' ? targetLabel(x.target) : `${t.name || '?'} · ${caveName(t.cave)}`));
-        r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '') + (x.sheet ? ' · from the spreadsheet' : '')));
+        r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '') + (x.sheet ? ' · ' + X.sheetSays(x) : '')));
         if (x.sheet && x.why) r.appendChild(el('div', 'pj-sub', 'Not on the map: ' + x.why));
         r.addEventListener('click', () => {
-          if (x.sheet) { if (!x.why && stationPos(t.cave, t.name)) flyTo(t.cave, t.name); editLead(null, null, x); return; }
+          if (x.sheet) { if (!x.why && stationPos(t.cave, t.name)) flyTo(t.cave, t.name); editLead(null, x.where, x); return; }
           if (t.kind !== 'feature') return flyTo(t.cave, t.name);
           const f = pj.P.features[t.feature];
           if (f && window._pjf) window._pjf.highlight({ kind: f.kind, coords: f.coords }, true);

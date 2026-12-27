@@ -197,8 +197,8 @@
       const t = FL.parseTarget(x.target), r = el('div', 'pj-item');
       r.appendChild(el('div', 'pj-item-t', ['help', x.sheet ? x.sheet.station || x.sheet.area || '?' : t.name || '?']));
       r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '')));
-      if (x.sheet) r.appendChild(el('div', 'pj-sub', 'from the spreadsheet' + (x.why ? ' · not on the map: ' + x.why : '')));
-      r.addEventListener('click', () => (x.sheet && x.why ? editLead(null, null, x) : flyTo(c.cid, t.name)));
+      if (x.sheet) r.appendChild(el('div', 'pj-sub', X.sheetSays(x) + (x.why ? ' · not on the map: ' + x.why : '')));
+      r.addEventListener('click', () => (x.sheet && x.why ? editLead(null, x.where, x) : flyTo(c.cid, t.name)));
       return r;
     }));
     docGroupsInto(box, docsForCard({ level: 'cave', cid: c.cid }));
