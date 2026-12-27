@@ -45,10 +45,10 @@
   const itemNames = r => (r.mode === 'list' ? str(r.list).split('\n').map(s => s.trim()).filter(Boolean) : (r.contents || []).map(c => c.name));
   const OLD_T = '2000-01-01T00:00:00.000Z';       // "edited long ago": for an exported list that was already out of date
 
-  /** The library target an exported inventory gets here: a station of the project's cave (caveId, linked by the export's cave name), or the surface point it names; '' when there is none yet. */
+  /** The library target an exported inventory gets here: a station of the project's cave (caveId, linked by the export's cave name), or the surface point or whole cave it names; '' when there is none yet. */
   function libTarget(exp, caveId) {
     if (exp && exp.station) return caveId ? FL.T.station(caveId, str(exp.station)) : '';
-    return /^feature:./.test(str(exp && exp.target)) ? str(exp.target) : '';
+    return /^(feature|cave):./.test(str(exp && exp.target)) ? str(exp.target) : '';
   }
 
   /**
@@ -201,7 +201,7 @@
     if (!sync) return map;
     if (X0.map !== map || X0.sync !== sync) {
       const was = new Map(map.map(x => [str(x && x.id), x])), out = new Map(was);
-      sync.forEach(x => { if (!x || !x.id || !x.gear) return; const m = was.get(str(x.id)); if (!m || !m.gear || str(x.gear.at) > str(m.gear.at)) out.set(str(x.id), Object.assign({}, m && m.target === x.target ? { station: m.station, cave: m.cave, xyz: m.xyz } : {}, x)); });
+      sync.forEach(y => { if (!y || !y.id || !y.gear) return; const x = y.of ? Object.assign({}, y, { target: y.of }) : y, m = was.get(str(x.id)); if (!m || !m.gear || str(x.gear.at) > str(m.gear.at)) out.set(str(x.id), Object.assign({}, m && m.target === x.target ? { station: m.station, cave: m.cave, xyz: m.xyz } : {}, x)); });
       X0 = { map, sync, list: [...out.values()] };
     }
     return X0.list;
@@ -237,7 +237,8 @@
       it.cave = l.byId[t.cave] != null ? l.byId[t.cave] : null;           // a cave of the project that is not on this map: not drawn
     }
     if (t.kind === 'place' && !(exp && exp.station)) { it.kind = 'place'; it.place = str(t.place); }       // a cache off the map (a storage unit, a truck): no chest, its card from ⋯ More and Find
-    it.where = it.kind === 'station' ? it.station + (it.cave ? ' · ' + it.cave : '') : it.kind === 'place' ? (it.place || 'somewhere') + ' (off the map)' : 'a surface point';
+    if (t.kind === 'cave' && !(exp && exp.station)) { it.kind = 'cave'; it.cave = l.byId[t.cave] != null ? l.byId[t.cave] : null; }       // the cave as a whole: no chest, on the cave's card and in Find
+    it.where = it.kind === 'cave' ? ffTargetLabel(it.rec.target) : it.kind === 'station' ? it.station + (it.cave ? ' · ' + it.cave : '') : it.kind === 'place' ? (it.place || 'somewhere') + ' (off the map)' : 'a surface point';
     it.list = FL.invLine(it.rec, 4);
   }
 
@@ -297,7 +298,7 @@
     const { op, ...data } = FL.invLogRemoveBody(it.id, cur);
     return !!ffRecord(op, data);
   }
-  /** Change the inventory itself: next = any of { name, desc, mode, list }. */
+  /** Change the inventory itself: next = any of { name, desc, mode, list, target }. */
   async function commitSet(id, next) {
     const it = get(id);
     if (!it) return false;
@@ -448,7 +449,7 @@
   /** Where a chest stands: { pos (scene frame), st (its station, or null) }: the station's own place, else where the export put it, else a library surface point's; null when it has none on this map. */
   function placeOf(it) {
     const exp = it.exp, near = exp ? V3(exp.xyz) : null;
-    if (it.kind === 'place') return null;
+    if (it.kind === 'place' || it.kind === 'cave') return null;
     if (it.kind === 'station') {
       if (it.cave == null) return null;
       const st = stationFor(it.cave, it.station, near);
@@ -730,7 +731,7 @@
     if (C.edit && rec.gear) el.appendChild(mk('div', 'ic-note', 'Its name and its lines are changed in the spreadsheet.'));
     else if (C.edit) {
       const ea = mk('div', 'ic-acts ic-edit-acts');
-      ea.appendChild(btn('✎ Rename…', 'ic-rename', () => renameDialog(it.id)));
+      ea.appendChild(btn(it.kind === 'cave' ? '✎ Rename, station…' : '✎ Rename…', 'ic-rename', () => renameDialog(it.id)));
       if (rec.mode === 'list') {
         ea.appendChild(btn('☰ Edit the list…', 'ic-editlist', () => listDialog(it.id)));
         ea.appendChild(btn('▦ Keep as a dated log', 'ic-mode', () => setMode(it.id, 'log')));
@@ -892,7 +893,9 @@
     const st = { mode: cur ? cur.mode : 'log' }, body = mk('div', 'inv-form');
     const name = input(cur ? cur.name : '', 'e.g. Rope cache'), desc = input(cur ? cur.desc : '', 'Where exactly, what it is kept in…', 2), list = input(cur ? cur.list : '', 'One thing per line', 5);
     name.classList.add('inv-name-in'); desc.classList.add('inv-desc-in'); list.classList.add('inv-list-in');
+    const stn = o.whole != null ? ffStationInput(o.whole) : null;           // kept for that cave as a whole: its station, when somebody knows it
     if (!o.listOnly) body.append(field('Name', name), field('Description', desc));
+    if (stn) body.appendChild(stn.row);
     const listF = field('The list', list);
     if (o.askMode) {
       const lab = mk('label', 'inv-all'), cb = mk('input'); cb.type = 'checkbox'; cb.className = 'inv-mode-cb';
@@ -904,17 +907,19 @@
     if (o.askMode || o.listOnly) body.appendChild(listF);
     const r = await modal({ title, body, buttons: [{ label: 'Cancel', value: null }, { label: 'Save', value: 'ok', primary: true, cls: 'inv-save' }], wide: true });
     if (!r) return null;
-    return { name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value };
+    return { name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value, station: stn ? stn.value() : '' };
   }
-  /** "Add inventory here" on a station's card (behind its ✎ Edit). */
+  /** "Add inventory here" on a station's card (behind its ✎ Edit), or for a cave as a whole on its card. */
   async function addHere(st) {
     if (!PG.pid()) { toast('This map has no project yet: ⋯ More → Project & sync.'); return; }
-    const target = typeof ffStTarget === 'function' ? ffStTarget(st) : null;
+    let target = typeof ffStTarget === 'function' ? ffStTarget(st) : null;
     if (!target) { toast('Link this cave to the project first (⋯ → Project & sync)'); return; }
     await ensureAuthor();
-    const r = await invDialog('New inventory at ' + (st.name || 'this station'), null, { askMode: true });
+    const at = st.whole ? ffTargetLabel(target) : st.name;
+    const r = await invDialog('New inventory at ' + (at || 'this station'), null, { askMode: true, whole: st.whole ? st.cave : null });
     if (!r) return;
-    const body = FL.invSetBody(null, { target, name: r.name || 'Inventory at ' + shortName(st.name, 30), desc: r.desc, mode: r.mode, list: r.list });
+    if (r.station) target = FL.T.station(FL.parseTarget(target).cave, r.station);
+    const body = FL.invSetBody(null, { target, name: r.name || 'Inventory at ' + shortName(r.station || at, 30), desc: r.desc, mode: r.mode, list: r.list });
     const { op, ...data } = body;
     data.inv = FL.uid(12);
     if (!ffRecord(op, data)) return;
@@ -957,9 +962,10 @@
     const it = get(id);
     if (!it) return;
     await ensureAuthor();
-    const r = await invDialog('Rename · ' + (it.rec.name || 'Inventory'), it.rec, {});
+    const whole = it.kind === 'cave' && it.cave != null ? it.cave : null;
+    const r = await invDialog((whole != null ? 'Rename or give it a station · ' : 'Rename · ') + (it.rec.name || 'Inventory'), it.rec, { whole });
     if (!r) return;
-    await commitSet(id, { name: r.name || it.rec.name, desc: r.desc });
+    await commitSet(id, Object.assign({ name: r.name || it.rec.name, desc: r.desc }, r.station ? { target: FL.T.station(FL.parseTarget(it.rec.target).cave, r.station) } : {}));
   }
   async function listDialog(id) {
     const it = get(id);
@@ -992,6 +998,7 @@
   // ── The rest of the page: station card, find, display, change log ───────────────────────────────────
   /** Inventories at a station (a station object of the map). */
   function at(st) {
+    if (st && st.whole) return model().v.filter(it => it.kind === 'cave' && it.cave != null && it.cave === str(st.cave));
     if (!st || !st.name) return [];
     return model().v.filter(it => it.kind === 'station' && it.station === st.name && it.cave != null && it.cave === str(st.cave));
   }
@@ -1004,7 +1011,7 @@
     row.appendChild(mk('div', 'ff-note-m', list.length === 1 ? [list[0].rec.mode === 'list' ? 'a simple list' : list[0].list || 'nothing recorded', list[0].rec.stale ? 'possibly out of date' : ''].filter(Boolean).join(' · ') : list.map(i => i.rec.name || 'Inventory').join(', ')));
     row.addEventListener('click', async () => {
       if (list.length === 1) { open(list[0].id); return; }
-      const v = await ffChoose('Inventories at ' + st.name, null, list.map(i => ({ label: '📦 ' + (i.rec.name || 'Inventory'), sub: i.list || '', value: i.id })));
+      const v = await ffChoose('Inventories at ' + (st.whole ? list[0].where : st.name), null, list.map(i => ({ label: '📦 ' + (i.rec.name || 'Inventory'), sub: i.list || '', value: i.id })));
       if (v) open(v);
     });
     box.appendChild(row);
@@ -1018,7 +1025,7 @@
   }
   /** 🔍 Find: matches as the Find panel's own rows ({ e, score }, e shaped like its index entries). */
   function findMatches(q) {
-    const list = model().v.filter(it => S.sprites.has(it.id) || it.kind === 'place');
+    const list = model().v.filter(it => S.sprites.has(it.id) || it.kind === 'place' || (it.kind === 'cave' && it.cave != null));
     return search(list, q).map(h => {
       const it = get(h.inv), name = it.rec.name || 'Inventory';
       return { score: h.score - 0.25, e: { kind: h.kind, inv: h.inv, text: h.text, lc: h.text.toLowerCase(),
@@ -1029,7 +1036,7 @@
   function go(id) {
     const it = get(id);
     if (!it) return;
-    if (it.kind === 'place') { open(it.id); return; }          // off the map: nowhere to fly, its card straight away
+    if (it.kind === 'place' || it.kind === 'cave') { open(it.id); return; }          // off the map: nowhere to fly, its card straight away
     const sp = S.sprites.get(it.id);
     if (!sp) { toast('That place isn’t on this map'); return; }
     if (!S.group.visible) setVisible(true);

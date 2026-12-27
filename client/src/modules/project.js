@@ -26,7 +26,7 @@
 
   // ── For project-segments.js (segments and the review queue) ───────────────
   window._pjApi = { pj, FL, el, btn, esc, when, toast, dialog, choose, record, recordMany, render, refreshCard, openCard, flyTo,
-    caveFor, caveName, partsOf, stationPos, stationsOf, tiedToStations: (...a) => X.tiedToStations(...a), docEl, docGroupsInto, docsForCard, stationsOfSurvey, docOpen, docByPage, describe, headsFor, targetLabel,
+    caveFor, caveName, partsOf, stationPos, stationsOf, tiedToStations: (...a) => X.tiedToStations(...a), stationInput: (...a) => X.stationInput(...a), docEl, docGroupsInto, docsForCard, stationsOfSurvey, docOpen, docByPage, describe, headsFor, targetLabel,
     editNote, noteEl, declAt, yearOf, imps, who, ensureAuthor, linkFile, editCave, newProject, openFolder, refresh, editLead, renameProject, editDescription, setProject, importSync, acceptAbove, reload, archive, post, closeCard,
     stopVideos, videoEl, fileOpen, galleryClose, addPages, editTags, leadEl, leadsAt, leadSummary, blobUrl, docSub,
     filesToPages, storeBytes, pickFiles, cardTarget, drawLeads, exportLeadId, exportLeadFields };

@@ -538,6 +538,7 @@
         <summary class="help-section">STATIONS</summary>
         <div class="help-row"><span class="help-icon">✏️</span><span class="help-desc">On a station’s card, ✏️ Add note is always there, and so is 📄 its documents (scanned notes and photos that are in the export; PDFs stay in FLEX).</span></div>
         <div class="help-row"><span class="help-icon">✎</span><span class="help-desc">Everything else waits behind the small <b>✎ Edit</b> button, which is off again when you close the card: changing a note, ❓ leads (status, size…), rigging notes (drop, rope, anchors), 📐 survey a new passage from here, and in a document turning pages, tags and removing.</span></div>
+        <div class="help-row"><span class="help-icon">🕳</span><span class="help-desc">No station for it? Open the cave’s own card (🔍 its name, or tap the cave on a station’s card), then ✎ Edit → <b>Rigging</b> or <b>📦 Inventory</b>. Open it there later and fill in <b>Station</b> to move it onto one.</span></div>
       </details>
       <details class="help-sec">
         <summary class="help-section">DOCUMENTS</summary>
@@ -3587,6 +3588,7 @@ function findSearch(q) {
   }
   if (window.ViewerInv) out.push(...ViewerInv.findMatches(q));      // inventories: by name and by what is in them
   if (typeof ffRigMatches === 'function') out.push(...ffRigMatches(q));
+  if (typeof ffCaveMatches === 'function') out.push(...ffCaveMatches(q));
   out.sort((a, b) => a.score - b.score || a.e.text.length - b.e.text.length || a.e.text.localeCompare(b.e.text));
   return out.slice(0, 60).map(o => o.e);
 }
@@ -3595,6 +3597,9 @@ function findGo(e) {
   if (e.kind === 'label') {
     flyToPoint({ x: e.xyz[0], y: e.xyz[1], z: e.xyz[2] }, 80);
     showToast(e.text);
+    findPicked();
+  } else if (e.cave != null && window.FlexDocs) {          // a cave, or a rigging note of one as a whole: its card
+    FlexDocs.openCave(e.cave);
     findPicked();
   } else if (e.inv && window.ViewerInv) {
     ViewerInv.go(e.inv);
@@ -3616,7 +3621,7 @@ document.getElementById('fp-q').addEventListener('input', ev => {
       if (q.trim()) { const n = document.createElement('div'); n.className = 'fp-note'; n.textContent = 'Nothing found.'; box.appendChild(n); }
       return;
     }
-    const icons = { station: '◎', lead: '?', label: '🏷', inventory: '📦', invitem: '📦', rig: '↧' };
+    const icons = { station: '◎', lead: '?', label: '🏷', inventory: '📦', invitem: '📦', rig: '↧', cave: '🕳' };
     hits.forEach(e => box.appendChild(fpRow(icons[e.kind], e.text, e.sub, () => findGo(e))));
   }, 120);
 });
@@ -5537,7 +5542,7 @@ function ffInverse(e) {
     }
     case 'lead.del':     return { op: 'lead.restore', lead: e.lead, base: [e.id] };
     case 'lead.restore': return { op: 'lead.del', lead: e.lead, base: [e.id] };
-    case 'rig.set':      return e.prev ? { op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] } : null;
+    case 'rig.set':      return e.prev ? Object.assign({ op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] }, e.prevTarget ? { target: e.prevTarget, prevTarget: e.target } : {}) : null;
     case 'rig.del':      return { op: 'rig.restore', rig: e.rig, base: [e.id] };
     case 'rig.restore':  return { op: 'rig.del', rig: e.rig, base: [e.id] };
     case 'doc.add':      return { op: 'doc.del', doc: e.doc, _where: 'docs' };
@@ -5610,7 +5615,7 @@ function ffDescribeOp(e) {
     case 'lead.set':     return (e.prev ? 'Lead at ' : 'New lead at ') + leadAt(e.lead) + (e.fields ? ': ' + Object.keys(e.fields).map(k => k === 'status' ? FL.statusLabel(e.fields.status) : k).join(', ') : '');
     case 'lead.del':     return `Removed lead at ${leadAt(e.lead)}`;
     case 'lead.restore': return `Restored lead at ${leadAt(e.lead)}`;
-    case 'rig.set':      return (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt(e.rig) + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : '');
+    case 'rig.set':      return e.prevTarget ? `Moved rigging from ${ffTargetLabel(e.prevTarget)} to ${ffTargetLabel(e.target)}` : (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt(e.rig) + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : '');
     case 'rig.del':      return `Removed rigging note at ${rigAt(e.rig)}`;
     case 'rig.restore':  return `Restored rigging note at ${rigAt(e.rig)}`;
     case 'doc.add':      return `Document ${docName(e.doc)}, ${(e.pages || []).length} page${(e.pages || []).length === 1 ? '' : 's'}`;
@@ -5647,7 +5652,7 @@ function ffAfterChange(e) {
   if (/^lead\./.test(e.op)) { ffDecorateLeads(); if (typeof leadsRender === 'function' && document.getElementById('fp-lead-list')) leadsRender(); }
   if (ffPanelOpen && !ffDocsOpen) ffRenderPanel();
   if (ffDocsOpen) ffRenderDocs();
-  if (/^(note|lead|doc)\./.test(e.op)) ffRefreshCard();
+  if (/^(note|lead|rig|doc)\./.test(e.op)) ffRefreshCard();
   if (/^inv\./.test(e.op) && window.ViewerInv) ViewerInv.changed(e);      // the chests, the inventory card, the station card
   if (e.op === 'rmark.set' && window.RidgeMarks) { RidgeMarks.refresh(); if (sheetOpen === 'gps') fieldExportButtons(); }   // the badges and the card; the KML button
 }
@@ -5731,7 +5736,9 @@ async function ffLinkOne(name) {
 }
 // Station ↔ cave id
 const ffStCave = st => (st ? ffLinks.byName[st.cave || ''] || null : null);
-const ffStTarget = st => { const c = ffStCave(st); return c && st.name ? FL.T.station(c, st.name) : null; };
+// (st in the rigging and inventory windows: a station, or { cave, name: '', whole: true } for a cave as a whole, libs/viewer-docs.js.)
+const ffWholeCave = cave => ({ cave: cave || '', name: '', whole: true });
+const ffStTarget = st => { const c = ffStCave(st); return c && st.name ? FL.T.station(c, st.name) : c && st.whole ? FL.T.cave(c) : null; };
 const ffStCodes = st => [FL.surveyCode(st.surveyName)].filter(Boolean);
 
 let ffSheetAt = new Map();                 // … its leads by station (target)
@@ -5838,17 +5845,32 @@ function ffLeadSummary(f) {
 }
 const ffEditLead = (st, item) => ffEditRecord(FL.LISTS.leads, st, item), ffEditRig = (st, item) => ffEditRecord(FL.LISTS.rigging, st, item);
 // The window of a lead or a rigging note (K: flexlib LISTS): its fields, then lead.set or rig.set.
+/** The line "Station" in the window of something kept for a cave as a whole: { row, value() → the station's name, '' for the whole cave }. */
+function ffStationInput(cave) {
+  const row = el('div', 'ff-lf'), inp = el('input', 'ff-input'), dl = el('datalist'), names = [];
+  stationMap.forEach(s => { if (s.name && (s.cave || '') === (cave || '')) names.push(s.name); });
+  inp.dataset.k = 'station'; inp.type = 'text'; inp.placeholder = 'The whole cave'; inp.autocomplete = 'off'; inp.autocapitalize = 'characters';
+  dl.id = 'ff-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
+  inp.addEventListener('input', () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); });
+  row.append(el('div', 'ff-lf-l', 'Station (leave empty for the whole cave)'), inp, dl);
+  return { row, value() {
+    const v = inp.value.trim(), hit = v && (names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()));
+    if (v && !hit) showToast(`No station ${v} in this cave. It stays with the whole cave`);
+    return hit || '';
+  } };
+}
 async function ffEditRecord(K, st, item) {
   const rig = K.op === 'rig', At = rig ? 'Rigging at ' : 'Lead at ';
   await ffEnsureAuthor();
   const cid = ffStCave(st);
   if (!cid) { showToast('Link this cave to the project first (⋯ → Project & sync)'); return; }
   const lists = FL.leadLists(ffP);
-  const rec = item && item.rec;
+  const rec = item && item.rec, here = ffStTarget(st) || FL.T.station(cid, st.name), stn = rig && st.whole ? ffStationInput(st.cave) : null;
   const cur = Object.assign({}, item ? item.fields : rig ? {} : { status: 'open' });
   const vals = ffClone(cur);
   const form = el('div', 'ff-leadform');
   const conflicts = (rec && rec.conflicts) || {};
+  if (stn) form.appendChild(stn.row);
   K.fields.forEach(fd => {
     const row = el('div', 'ff-lf');
     row.appendChild(el('div', 'ff-lf-l', fd.label));
@@ -5907,7 +5929,7 @@ async function ffEditRecord(K, st, item) {
     hist.addEventListener('click', () => ffLeadHistory(rec));
     form.appendChild(hist);
   }
-  const r = await ffDialog({ title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.name || 'station'), body: form, wide: true,
+  const r = await ffDialog({ title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.whole ? ffTargetLabel(here) : st.name || 'station'), body: form, wide: true,
     text: rec ? `${rig ? 'Added by' : 'Found'} ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
     buttons: [{ label: 'Cancel', value: null }, ...(rec || (rig && item && !line) ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
   if (!r) return;
@@ -5919,15 +5941,17 @@ async function ffEditRecord(K, st, item) {
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
     if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !line && !onMap && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
   });
-  if (!Object.keys(changed).length && (line || onMap || (rec && !rec.conflicts) || !item)) return;
+  const to = stn ? stn.value() : '';
+  if (!Object.keys(changed).length && (!item || (!to && (line || onMap || (rec && !rec.conflicts))))) return;
   if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
   const data = { [K.op]: id, fields: changed, base: rec ? rec.heads : [] };
   if (line) {                                      // the spreadsheet is its main copy: say which line, and what it said
     const was = ffP[K.theirs][id];
-    Object.assign(data, { target: FL.T.station(cid, st.name), prev, base: was ? was.heads : [], sheet: { id: line.id, row: line.row, cave: line.cave, station: line.station, fields: item.ld.fields } });
-  } else if (onMap) Object.assign(data, { target: FL.T.station(cid, st.name), prev, base: onMap });
-  else if (!rec) { data.target = FL.T.station(cid, st.name); if (item && item.ld) data.source = 'export'; }
+    Object.assign(data, { target: here, prev, base: was ? was.heads : [], sheet: { id: line.id, row: line.row, cave: line.cave, station: line.station, fields: item.ld.fields } });
+  } else if (onMap) Object.assign(data, { target: here, prev, base: onMap });
+  else if (!rec) { data.target = here; if (item && item.ld) data.source = 'export'; }
   else data.prev = prev;
+  if (to) { data.target = FL.T.station(cid, to); if (item) data.prevTarget = here; }
   ffRecord(K.op + '.set', data);
 }
 function ffLeadHistory(rec) {
@@ -5940,7 +5964,7 @@ function ffLeadHistory(rec) {
 }
 
 // ── Rigging notes ─────────────────────────────────────────────────────────────
-// One a drop, at its station, in order from the entrance: { id, fields, sheet (a line of the spreadsheet), rec, heads }. From the
+// One a drop, at its station (or for the cave as a whole, on the cave's card), in order from the entrance: { id, fields, sheet (a line of the spreadsheet), rec, heads }. From the
 // map (the spreadsheet's lines, or the project's own notes), a later sync file, and this phone's log. No marker on the map: on the station's card and in 🔍.
 let _ffRigs = null, ffRigGen = 0;       // by station (target); built once per replay, when first asked for
 function ffRigIndex() {
@@ -5954,14 +5978,14 @@ function ffRigIndex() {
     if (ld.sheet) {
       const line = ld.id.slice(6), own = ffP.rigs[line] || ffP.sheetRigs[line];
       seen.add(line);
-      put(ld.target, { id: ld.id, rec: null, ld, sheet: ld.sheet, fields: FL.sheetFields(ffP, ld.fields, own, ffP.sheetRigs[ld.id]), changed: !!ffP.sheetRigs[ld.id] });
+      put(FL.movedTo(ffP, ld.target, ffP.sheetRigs[ld.id]), { id: ld.id, rec: null, ld, sheet: ld.sheet, fields: FL.sheetFields(ffP, ld.fields, own, ffP.sheetRigs[ld.id]), changed: !!ffP.sheetRigs[ld.id] });
       return;
     }
     const rec = ffP.rigs[ld.id] || ffP.sheetRigs[ld.id], heads = Array.isArray(ld.heads) ? ld.heads : [];
     seen.add(ld.id);
     if (rec && rec.deleted) return;
     if (rec && heads.every(h => ffP.byId.has(h))) put(rec.target, { id: ld.id, rec, ld: null, fields: rec.fields });      // the whole of it is on this phone
-    else put(ld.target, { id: ld.id, rec: null, ld, fields: FL.sheetFields(ffP, ld.fields, rec), heads: heads.concat(rec ? rec.heads : []), changed: !!rec });
+    else put(FL.movedTo(ffP, ld.target, rec), { id: ld.id, rec: null, ld, fields: FL.sheetFields(ffP, ld.fields, rec), heads: heads.concat(rec ? rec.heads : []), changed: !!rec });
   });
   Object.values(ffP.rigs).concat(Object.values(ffP.sheetRigs).filter(R => !R.sheet)).forEach(R => { if (!seen.has(R.id) && !R.deleted) put(R.target, { id: R.id, rec: R, ld: null, fields: R.fields }); });
   by.forEach(a => a.sort(FL.byDrop));
@@ -5983,11 +6007,20 @@ function ffRigMatches(q) {
   const out = [];
   if (typeof ffP === 'undefined' || !ffP || typeof stationMap === 'undefined' || !stationMap) return out;
   const by = ffRigIndex(), every = q.length > 2 && ('rigging'.startsWith(q) || q === 'rope');
-  if (by.size) stationMap.forEach(st => ffRigsAt(st).forEach(x => {
+  const add = (st, x) => {
     const text = ffRigTitle(x.fields), lc = text.toLowerCase(), i = lc.indexOf(q);
-    if (i >= 0 || every) out.push({ score: i === 0 ? 1 : 2, e: { kind: 'rig', text, lc, sub: ['Rigging at ' + (st.name || 'station'), FL.ropeLine(x.fields, U.len)].filter(Boolean).join(' · '), st } });
-  }));
+    if (i >= 0 || every) out.push({ score: i === 0 ? 1 : 2, e: { kind: 'rig', text, lc, sub: ['Rigging at ' + (st.whole ? ffTargetLabel(ffStTarget(st)) : st.name || 'station'), FL.ropeLine(x.fields, U.len)].filter(Boolean).join(' · '), ...(st.whole ? { cave: st.cave } : { st }) } });
+  };
+  if (by.size) { stationMap.forEach(st => ffRigsAt(st).forEach(x => add(st, x))); Object.keys(ffLinks.byName).map(ffWholeCave).forEach(st => ffRigsAt(st).forEach(x => add(st, x))); }
   return out;
+}
+/** 🔍: the caves of this map, by the project's name or the map's. */
+function ffCaveMatches(q) {
+  if (typeof ffPid === 'undefined' || !ffPid || !ffP) return [];
+  return Object.entries(ffLinks.byName).map(([cave, cid]) => {
+    const text = ffTargetLabel(FL.T.cave(cid)), lc = text.toLowerCase(), i = lc.indexOf(q);
+    return i >= 0 || cave.toLowerCase().includes(q) ? { score: lc === q ? -0.6 : i === 0 ? 0.4 : 1.5, e: { kind: 'cave', text, lc, sub: 'Cave', cave } } : null;
+  }).filter(Boolean);
 }
 // Lead markers: stations with an active lead (export or project) show the "?".
 function ffDecorateLeads() {

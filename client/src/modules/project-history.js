@@ -42,7 +42,7 @@
       'lead.del': () => 'Removed lead at ' + at(pj.P.leads, e.lead),
       'lead.sheet': () => { const l = at(pj.P.leads[e.lead] ? pj.P.leads : pj.P.sheetLeads, e.lead); return e.send ? `Lead at ${l}: to go in the spreadsheet` : e.keep ? `Lead at ${l}: kept in FLEX, not sent to the spreadsheet` : `Lead at ${l}: in the spreadsheet now`; },
       'lead.restore': () => 'Restored lead at ' + at(pj.P.leads, e.lead),
-      'rig.set': () => (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt() + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : ''),
+      'rig.set': () => e.prevTarget ? `Moved rigging from ${targetLabel(e.prevTarget)} to ${targetLabel(e.target)}` : (e.prev ? 'Rigging at ' : 'New rigging note at ') + rigAt() + (e.fields ? ': ' + Object.keys(e.fields).map(k => (FL.RIG_FIELDS.find(f => f.k === k) || { label: k }).label.replace(/(,| \().*$/, '').toLowerCase()).join(', ') : ''),
       'rig.del': () => 'Removed rigging note at ' + rigAt(),
       'rig.restore': () => 'Restored rigging note at ' + rigAt(),
       'rig.sheet': () => `Rigging at ${rigAt()}: ` + (e.send ? 'to go in the spreadsheet' : e.keep ? 'kept in FLEX, not sent to the spreadsheet' : 'in the spreadsheet now'),
@@ -113,7 +113,7 @@
       case 'lead.set': return e.prev ? { op: 'lead.set', lead: e.lead, fields: e.prev, prev: e.fields, base: [e.id] } : null;
       case 'lead.del': return { op: 'lead.restore', lead: e.lead, base: [e.id] };
       case 'lead.restore': return { op: 'lead.del', lead: e.lead, base: [e.id] };
-      case 'rig.set': return e.prev ? { op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] } : null;
+      case 'rig.set': return e.prev ? Object.assign({ op: 'rig.set', rig: e.rig, fields: e.prev, prev: e.fields, base: [e.id] }, e.prevTarget ? { target: e.prevTarget, prevTarget: e.target } : {}) : null;
       case 'rig.del': return { op: 'rig.restore', rig: e.rig, base: [e.id] };
       case 'rig.restore': return { op: 'rig.del', rig: e.rig, base: [e.id] };
       case 'inv.set': case 'inv.log': case 'inv.del': case 'inv.restore': return FL.invUndo(e);

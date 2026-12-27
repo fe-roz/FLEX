@@ -1671,7 +1671,7 @@ INV_PHOTO_EXT = ('jpg', 'jpeg', 'png', 'webp')       # the page images an export
 
 
 def convert_rigging(raw):
-    """The rigging notes at the exported stations (viewer.html ffRigIndex): checked, passed on as they are. sheet: which line of the
+    """The rigging notes at the exported stations and of the exported caves as a whole (viewer.html ffRigIndex): checked, passed on as they are. sheet: which line of the
     project's Rigging spreadsheet; heads: for a note of the project's own, the log entries it stands on."""
     out = []
     for r in (raw or [])[:5000]:
@@ -1698,7 +1698,7 @@ def convert_inventories(raw, utm_center_e, utm_center_n, zone):
         out: the same without lon/lat/elev, with "xyz": [x, y, z]
 
     An inventory at a station has "station" (and the export's cave name); one at a surface point has a target
-    "feature:<id>" and no station. Photos travel as docs_<sha256>.<ext> beside the other page images (docs.json "pages").
+    "feature:<id>" and no station; one for a cave as a whole has a target "cave:<id>", no position, and gets no xyz. Photos travel as docs_<sha256>.<ext> beside the other page images (docs.json "pages").
     Anything malformed is left out rather than guessed at; the log is kept whole and in the order FLEX sent (by date).
     """
     def s(v, n):
@@ -1717,10 +1717,10 @@ def convert_inventories(raw, utm_center_e, utm_center_n, zone):
     for iv in raw or []:
         if not isinstance(iv, dict) or not iv.get("id"):
             continue
-        ie, inn, _ = latlon_to_utm(num(iv.get("lat")), num(iv.get("lon")), zone)
-        entry = {"id": s(iv["id"], 40),
-                 "xyz": [ie - utm_center_e, inn - utm_center_n, num(iv.get("elev"))],
-                 "name": s(iv.get("name"), 80), "mode": "list" if iv.get("mode") == "list" else "log"}
+        entry = {"id": s(iv["id"], 40), "name": s(iv.get("name"), 80), "mode": "list" if iv.get("mode") == "list" else "log"}
+        if not str(iv.get("target") or "").startswith("cave:"):
+            ie, inn, _ = latlon_to_utm(num(iv.get("lat")), num(iv.get("lon")), zone)
+            entry["xyz"] = [ie - utm_center_e, inn - utm_center_n, num(iv.get("elev"))]
         for key, n in (("station", 120), ("cave", 120), ("target", 200), ("desc", 2000), ("list", 8000), ("checked", 30)):
             if iv.get(key):
                 entry[key] = s(iv[key], n)

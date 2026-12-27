@@ -73,6 +73,46 @@ const srv = http.createServer((q, r) => {
   await openCard('A8'); await p.locator('.ff-rig').first().click(); await modal('Remove'); await p.waitForTimeout(300);
   ok('one that came with the map can be removed', (await at('A8')).map(x => x.id).join() === id, await at('A8'));
 
+  // The cave as a whole: no station yet
+  const cave0 = await p.evaluate(() => { const t = FL.T.cave(ffLinks.byName['Cave Ridge']);
+    CAVES_DATA.rigging.push({ id: 'own2', target: t, fields: { where: 'Deep pitch', rope: 40 }, heads: ['pc.8'] });
+    CAVES_DATA.inventories = (CAVES_DATA.inventories || []).concat({ id: 'chest9', target: t, name: 'Dig kit', mode: 'log', contents: [{ name: 'Hammer', qty: 1 }], log: [{ id: 'l1', date: '2026-01-01', by: 'Bo', action: 'left', items: [{ name: 'Hammer', qty: 1 }], text: '' }] }); ffRigGen++; ViewerInv.redraw(); return t; });
+  const caveCard = async edit => { await p.evaluate(() => { closeFind(); FlexDocs.openCave('Cave Ridge'); }); if (edit && !(await p.locator('.ff-edit-actions').count())) await p.click('#ff-edit-btn'); await p.waitForTimeout(150); return p.textContent('#ffd-card'); };
+  const whole = () => p.evaluate(() => ffRigsAt(ffWholeCave('Cave Ridge')).map(i => ({ id: i.id, where: i.fields.where, rope: i.fields.rope })));
+  await p.evaluate(() => findSearch('cave ridge').filter(r => r.kind === 'cave').slice(0, 1).forEach(findGo)); await p.waitForTimeout(200);
+  ok('🔍 a cave opens its card, with what the map brought for the cave', /Rigging: Deep pitch/.test(await p.textContent('#ffd-card')) && /Dig kit.*Hammer/.test(await p.textContent('#ffd-card')), await p.textContent('#info-panel'));
+  ok('its buttons wait behind Edit', !(await p.locator('#ff-add-rig').count()));
+  await caveCard(true); if (process.env.SHOT) { await p.waitForTimeout(500); await p.screenshot({ path: path.join(process.env.SHOT, 'phone cave card.png') }); }
+  await p.click('#ff-add-rig');
+  ok('a new one is for the cave', /New rigging note at Cave Ridge/.test(await p.textContent('.ff-modal')), await p.textContent('.ff-modal'));
+  await put('where', 'Big drop'); await put('rope', '25'); await modal('Save'); await p.waitForTimeout(300);
+  let e2 = (await ops()).pop();
+  ok('kept with the cave only, and on the card at once', e2.target === cave0 && !e2.prevTarget && (await whole()).length === 2 && /Big drop/.test(await p.textContent('#ffd-card')), [e2, await whole()]);
+  await caveCard(true); await p.locator('.ff-rig', { hasText: 'Big drop' }).click(); await put('station', 'nowhere9'); await modal('Save'); await p.waitForTimeout(200);
+  ok('a station that is not there: it stays', (await whole()).length === 2 && (await ops()).pop().id === e2.id);
+  const s8 = await p.evaluate(() => ffRigsAt(stationMap.get('Cave Ridge|A8')).length);
+  for (const n of ['Big drop', 'Deep pitch']) { await caveCard(true); await p.locator('.ff-rig', { hasText: n }).click(); await put('station', 'a8'); await modal('Save'); await p.waitForTimeout(300); }
+  e2 = (await ops()).pop();
+  ok('moved onto a station, its own and the map\'s', !(await whole()).length && (await at('A8')).length === s8 + 2 && e2.prevTarget === cave0 && /:A8$/.test(e2.target) && !Object.keys(e2.fields).length, [await whole(), await at('A8'), e2]);
+  ok('the log says so', /^Moved rigging from Cave Ridge to A8/.test(await p.evaluate(x => ffDescribe(x), e2)), await p.evaluate(x => ffDescribe(x), e2));
+  await p.evaluate(x => ffUndo(x), e2); await p.waitForTimeout(200);
+  ok('undone: with the cave again', (await whole()).map(x => x.id).join() === 'own2', await whole());
+  await caveCard(true); await p.click('#ff-inv-add'); await p.locator('.inv-modal input').first().fill('Rope cache'); if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone cave inventory.png') });
+  await p.click('.inv-save'); await p.waitForTimeout(300);
+  let iv = await p.evaluate(() => ViewerInv.list().filter(i => i.kind === 'cave').map(i => [i.rec.name, i.rec.target, i.where, !!ViewerInv.sprites().find(s => s.id === i.id)]));
+  ok('inventories of the cave: no chest', iv.length === 2 && iv.every(x => x[1] === cave0 && x[2] === 'Cave Ridge' && !x[3]) && await p.evaluate(() => ViewerInv.isOpen()), iv);
+  ok('found by name and by what is in them', (await p.evaluate(() => [findSearch('rope cache').length, findSearch('hammer').length])).every(n => n >= 1));
+  for (const n of ['Rope cache', 'Dig kit']) {
+    await p.evaluate(x => { ViewerInv.closeCard(); ViewerInv.open(ViewerInv.list().find(i => i.rec.name === x).id); }, n);
+    await p.click('.ic-edit'); await p.click('.ic-rename'); await p.fill('.inv-modal [data-k=station]', 'A10'); await p.click('.inv-save'); await p.waitForTimeout(400);
+  }
+  iv = await p.evaluate(() => ViewerInv.list().filter(i => /Rope cache|Dig kit/.test(i.rec.name)).map(i => [i.kind, i.station, i.rec.contents.length, !!ViewerInv.sprites().find(s => s.id === i.id)]));
+  ok('given a station: a chest there, with what was in it', iv.length === 2 && iv.every(x => x[0] === 'station' && x[1] === 'A10' && x[3]) && iv.some(x => x[2] === 1), iv);
+  await p.evaluate(() => { ViewerInv.closeCard(); });
+  // (the rest looks at the two from before)
+  await p.evaluate(() => { CAVES_DATA.rigging = CAVES_DATA.rigging.filter(r => r.id !== 'own2'); ffRigGen++; });
+  for (const r of await p.evaluate(() => ffRigsAt(stationMap.get('Cave Ridge|A8')).filter(x => x.fields.where === 'Big drop').map(x => x.id).concat('own2'))) await p.evaluate(x => { ffRecord('rig.del', { rig: x, base: [] }); }, r);
+
   // Home, and back with a later reading
   const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => { ffMakeSyncFile('all'); })]);
   const z = await JSZip.loadAsync(fs.readFileSync(await dl.path())), man = JSON.parse(await z.file('manifest.json').async('string'));

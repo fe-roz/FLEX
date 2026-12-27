@@ -155,6 +155,7 @@ const csvRow = a => a.map(csvCell).join(',');
 function invWhere(FL, P, target) {
   const t = FL.parseTarget(target);
   if (t.kind === 'station') { const c = P.caves && P.caves[t.cave]; return (c && c.name ? c.name : 'a cave') + ', station ' + t.name; }
+  if (t.kind === 'cave') { const c = P.caves && P.caves[t.cave]; return c && c.name ? c.name : 'a cave'; }
   if (t.kind === 'feature') { const f = P.features && P.features[t.feature]; return (f && f.name ? f.name : 'a surface point') + ' (surface)'; }
   if (t.kind === 'place') return (t.place || 'somewhere') + ' (off the map)';
   return '';

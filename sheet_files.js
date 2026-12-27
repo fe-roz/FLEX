@@ -221,6 +221,7 @@ async function leads(id, o = {}, K = LEADS) {
 //   - A line is known by its FLEX ID; one without (typed by hand) by its contents, and gets an ID with its first change.
 //   - What was saved is looked after for five minutes. If a synced copy from somewhere else has replaced the file and FLEX's
 //     change is not in it, the change goes in once more. (Two people saving in the same moment can still lose one.)
+//   - A line without a station can be given one (`station`); one that has another by then keeps it, and FLEX's goes in Notes.
 //   - If FLEX can't tell which line it is, it writes nothing and says so (state 'stuck'), and the person decides.
 // The first change adds the columns that are missing, after the last one: Recently added, Notes, FLEX ID (hidden). The tab's
 // filter is widened over them, so sorting with it keeps each line together.
@@ -252,6 +253,7 @@ function cleanFields(K, o) {
 function keepChange(K, o) {
   const t = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), w = waiting(K, o.sheet);
   const c = { qid: crypto.randomBytes(8).toString('hex'), t: new Date().toISOString(), day: today(), who: t(o.who, 60) || 'someone', state: 'waiting', fields: cleanFields(K, o.fields) };
+  if (o.station && !o.add && K === RIGS) c.station = t(o.station, 80);
   if (o.from) {
     const f = o.from;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f.lead || '') || !Array.isArray(f.upto) || f.upto.length > 500) throw bad('not a lead of the project');
@@ -263,7 +265,7 @@ function keepChange(K, o) {
     if (!c.add.cave && K !== FILES) throw bad('Which cave is it in?');
   } else {
     const was = o.was || {}, mine = was.id && w.find(x => x.add && x.id === was.id && x.state === 'waiting');
-    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); return saveWaiting(K, o.sheet, w); }          // its new line isn't sent yet: it goes with these
+    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); if (c.station && !mine.add.station) mine.add.station = c.station; return saveWaiting(K, o.sheet, w); }          // its new line isn't sent yet: it goes with these
     c.base = cleanFields(K, o.base); c.was = { id: was.id ? t(was.id, 80) : undefined, row: was.row | 0, cave: t(was.cave, 200), station: t(was.station, 200), fields: cleanFields(K, was.fields) };
   }
   w.push(c); saveWaiting(K, o.sheet, w);
@@ -357,10 +359,13 @@ function sendOne(K, B, c) {
     if (same(now, mine)) return;
     if (same(now, c.base[k])) { put[k] = mine; c.put[k] = now === undefined ? null : now; } else clash.push(k);
   });
-  const { cells, left } = cellsFor(L, put, x), odd = clash.concat(left);
-  if (odd.length) { const n = plus(cells.notes !== undefined ? cells.notes : x.notes, `check this: ${odd.map(k => said(K, L, k, c.fields[k])).join(', ')} (${by})`); if (n) cells.notes = n; }
+  const { cells, left } = cellsFor(L, put, x), odd = clash.concat(left).map(k => said(K, L, k, c.fields[k]));
+  const place = c.station && lower(c.station) !== lower(x.station), sits = place && !x.station && L.cols.station !== undefined;
+  if (sits) cells.station = c.station; else if (place) odd.push('Station ' + c.station);
+  if (odd.length) { const n = plus(cells.notes !== undefined ? cells.notes : x.notes, `check this: ${odd.join(', ')} (${by})`); if (n) cells.notes = n; }
   if (Object.keys(cells).length) {
-    if (!x.id) { c.was.id = 'f' + crypto.randomBytes(6).toString('hex'); cells.id = FL.sheetIdCell(c.was.id, x.cave, x.station); }
+    if (!x.id) c.was.id = 'f' + crypto.randomBytes(6).toString('hex');
+    if (!x.id || sits) cells.id = FL.sheetIdCell(c.was.id, x.cave, sits ? c.station : x.station);          // (the ID has a mark of the cave and station)
     writeCells(B, x.row, cells); readLine(K, B, x.row);
   }
 }

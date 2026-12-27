@@ -131,7 +131,7 @@
         if (i < 0) return;
         const fields = tidy(Object.assign({}, out[i].fields, c.fields));
         if (!K.rig && !fields.status) fields.status = 'open';
-        out[i] = Object.assign({}, out[i], { fields, open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
+        out[i] = Object.assign({}, out[i], { fields, station: out[i].station || c.station || '', open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
       });
       return out;
     }
@@ -178,8 +178,8 @@
     function spelled(cid) { const known = (G.r && G.r.leads || []).find(x => caveOf(x.cave) === cid); return known ? known.cave : X.caveName(cid); }
     /** Can this lead (none: a new one) be kept in the spreadsheet from here? */
     const sheetTakes = item => { const s = sheet(); return !!(s && !pj.at && !pj.readonly && (!item || item.sheet) && (item ? G.r && G.r.cols : true)); };
-    /** Where the lead window (project-caves.js editLead) puts it: { P, record, caveName, … }. item: a lead of the spreadsheet, or null for a new one at a station. */
-    function sheetStore(item, cid, station) {
+    /** Where the lead window (project-caves.js editLead) puts it: { P, record, caveName, … }. item: a lead of the spreadsheet, or null for a new one. */
+    function sheetStore(item, cid) {
       const L = item && item.sheet, s = sheet(), pid = pj.pid;
       const about = el('div', 'pj-form'), line = (k, v) => { if (!v) return; const d = el('div', 'pj-f'); d.append(el('div', 'pj-f-l', k), el('div', 'pj-item-t', v)); about.appendChild(d); };
       if (item && item.why) about.appendChild(el('div', 'pj-conflict', ['warn', 'Not on the map: ' + item.why + '.']));
@@ -193,8 +193,9 @@
           if (pj.pid !== pid) return null;
           if (firstTime() && !(await askFirst())) return null;
           const body = { kind: K.kind, who: X.who(), fields: data.fields };
-          if (L) Object.assign(body, { base: data.prev, was: { id: L.id, row: L.row, cave: L.cave, station: L.station, fields: item.fields } });
-          else body.add = { cave: spelled(cid), station };
+          const at = FL.parseTarget(data.target), to = at.kind === 'station' ? at.name : '';
+          if (L) Object.assign(body, data.prevTarget && to ? { station: to } : {}, { base: data.prev, was: { id: L.id, row: L.row, cave: L.cave, station: L.station, fields: item.fields } });
+          else body.add = { cave: spelled(cid), station: to };
           let r;
           try { r = await ask('change', s, body); } catch (e) { toast('Could not save: ' + e.message); return null; }
           took(pid, s.id, r);
@@ -230,17 +231,17 @@
         const r = await ask('change', s, { kind: K.kind, list: list.map(o => {
           if (K.toSend) return { from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields, was: o.was, base: o.base, add: o.add };
           const t = FL.parseTarget(o.target), c = { from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields };
-          return Object.assign(c, o.was ? { was: o.was, base: o.base } : { add: { cave: spelled(t.cave), station: t.kind === 'station' ? t.name : '' } });
+          return Object.assign(c, o.was ? Object.assign({ was: o.was, base: o.base }, o.station ? { station: o.station } : {}) : { add: { cave: spelled(t.cave), station: t.kind === 'station' ? t.name : '' } });
         }) });
         took(pid, s.id, r);
         const left = list.filter(o => (r.held || []).includes(o.lead) && (r.waiting || []).some(c => c.from && c.from.lead === o.lead)).length, n = list.length - left;
         if (n) toast(`${n} ${n === 1 ? K.one : K.many} from the project went into the spreadsheet`);
       } finally { G2.busy = false; }
     }
-    /** The spreadsheet's open leads for a phone: in the map made for it, and in a sync file. */
+    /** The spreadsheet's open leads for a phone (and the rigging notes that name only a cave): in the map made for it, and in a sync file. */
     function forPhone() {
       const seen = new Set(), at = (G.r && G.r.at) || '';
-      return { at, leads: sheetLeads().filter(x => x.active && FL.parseTarget(x.target).kind === 'station').map(x => {
+      return { at, leads: sheetLeads().filter(x => x.active && (FL.parseTarget(x.target).kind === 'station' || (K.rig && FL.parseTarget(x.target).kind === 'cave'))).map(x => {
         const L = x.sheet;
         let id = L.id || 'h' + FL.sheetIdCell('', L.cave, `${L.station}|${JSON.stringify(L.fields)}`).slice(1);      // no ID yet: by what it says
         while (seen.has(id)) id += '_';

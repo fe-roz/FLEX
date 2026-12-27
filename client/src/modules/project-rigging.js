@@ -1,4 +1,4 @@
-// FLEX project (rigging notes: one a drop, at the station it starts from).
+// FLEX project (rigging notes: one a drop, at the station it starts from, or for the cave as a whole until it gets one).
 // Part of project.js, split into classic scripts that load in order (index.html);
 // they share their functions through window._pjParts until project.js has loaded.
 //
@@ -17,6 +17,7 @@
   const all = () => (pj.pid ? FL.liveRigs(pj.P).map(R => ({ id: R.id, rec: R, fields: R.fields, target: R.target })).concat(SH.sheetLeads()).sort(FL.byDrop) : []);
   const at = target => all().filter(x => x.target === target);
   const ofCave = cid => all().filter(x => FL.parseTarget(x.target).cave === cid);
+  /** The window of one; without a name (or x): a new one for the cave itself. */
   const edit = (cid, name, x) => editRecord('rigging', cid, name, x || null);
   const placeOf = x => { const t = FL.parseTarget(x.target); return x.sheet ? x.where : t.kind === 'station' ? `${t.name} · ${caveName(t.cave)}` : X.targetLabel(x.target); };
   const canAdd = () => !!pj.pid && !pj.at && !pj.readonly;
@@ -40,7 +41,7 @@
     box.appendChild(el('div', 'pj-h', cave ? `Rigging (${list.length})` : 'Rigging'));
     list.slice(0, 60).forEach(x => box.appendChild(rowEl(x, cave)));
   }
-  const cardButton = c => { const b = btn('Rigging', () => edit(c.cid, c.name)); b.dataset.act = 'rig'; b.title = 'Add a rigging note: the drop, rope and anchors here'; return b; };
+  const cardButton = c => { const cave = c.level === 'cave', b = btn('Rigging', () => edit(c.cid, cave ? null : c.name)); b.dataset.act = 'rig'; b.title = cave ? 'Add a rigging note for the cave. It can get its station later' : 'Add a rigging note: the drop, rope and anchors here'; return b; };
 
   // ── In ❓ Leads ─────────────────────────────────────────────────────────────
   function csv() {
@@ -54,7 +55,7 @@
     section(root, 'Rigging', false, b => {
       SH.sheetRow(b);
       const list = all();
-      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Select the station at the top of a drop and choose Rigging.'));
+      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Select the station at the top of a drop, or the whole cave, and choose Rigging.'));
       const by = new Map(); list.forEach(x => { const c = x.sheet ? x.sheet.cave || '?' : caveName(FL.parseTarget(x.target).cave); (by.get(c) || by.set(c, []).get(c)).push(x); });
       [...by].sort((p, q) => p[0].localeCompare(q[0])).forEach(([, xs]) => xs.slice(0, 100).forEach(x => b.appendChild(rowEl(x, true))));
       const r = el('div', 'pj-row');
@@ -91,14 +92,17 @@
   /** For a map: the spreadsheet's, or FLEX's own by their ids. own: without them (a sync file has them in its log). */
   function forPhone(own = true) {
     const s = SH.forPhone();
-    return { at: s.at, notes: s.leads.concat(own ? FL.liveRigs(pj.P).filter(R => FL.parseTarget(R.target).kind === 'station').map(R => ({ id: R.id, target: R.target, fields: FL.clone(R.fields), heads: R.heads })) : []) };
+    return { at: s.at, notes: s.leads.concat(own ? FL.liveRigs(pj.P).filter(R => /^(station|cave)$/.test(FL.parseTarget(R.target).kind)).map(R => ({ id: R.id, target: R.target, fields: FL.clone(R.fields), heads: R.heads })) : []) };
   }
   /** Those at the stations of one loaded cave file: [{ s: the station, data }] (export-ui.js). stnByName: name → station. */
   function exportAt(imp, stnByName) {
     if (!pj.pid) return [];
-    return forPhone().notes.map(d => { const t = FL.parseTarget(d.target), s = stnByName.get(t.name); return s && X.caveFor(imp, s.survey || '') === t.cave ? { s, data: d } : null; }).filter(Boolean);
+    return forPhone().notes.map(d => { const t = FL.parseTarget(d.target), s = t.kind === 'station' && stnByName.get(t.name); return s && X.caveFor(imp, s.survey || '') === t.cave ? { s, data: d } : null; }).filter(Boolean);
   }
 
+  /** Those of these caves (project cave ids) as a whole, with no station. */
+  const exportCaves = cids => (pj.pid ? forPhone().notes.filter(d => { const t = FL.parseTarget(d.target); return t.kind === 'cave' && cids.includes(t.cave); }) : []);
+
   Object.assign(X, { rigsAt: at, rigCardSection: cardSection, rigCardButton: cardButton, rigPane: paneSection, drawRigs: draw });
-  window._pjRig = { all, at, ofCave, edit, rowEl, forPhone, exportAt, canAdd, draw, sheet: SH };
+  window._pjRig = { all, at, ofCave, edit, rowEl, forPhone, exportAt, exportCaves, canAdd, draw, sheet: SH };
 })();

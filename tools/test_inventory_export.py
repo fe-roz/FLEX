@@ -81,6 +81,8 @@ old = run({k: v for k, v in payload.items() if k != 'inventories'})
 check('an old payload (no inventories) converts as before: no key', 'inventories' not in old and len(old['surveys']) == 1)
 only = run({'surveys': [], 'inventories': [surf]})
 check('a chest alone (no surveys) is enough', len(only['inventories']) == 1 and only['surveys'] == [])
+whole = et.convert_inventories([{'id': 'iv4', 'target': 'cave:cave1', 'name': 'Dig kit', 'contents': [{'name': 'Hammer', 'qty': 1}], 'log': []}], ce, cn, zone)
+check('for a cave as a whole: its cave, no made-up position', len(whole) == 1 and whole[0]['target'] == 'cave:cave1' and 'xyz' not in whole[0] and whole[0]['contents'][0]['name'] == 'Hammer', whole)
 check('convert_inventories(None) is empty', et.convert_inventories(None, ce, cn, zone) == [] and et.convert_inventories([], ce, cn, zone) == [])
 
 # ── photos as pages of a docs input with no entries ──────────────────────────
