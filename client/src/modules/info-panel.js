@@ -206,6 +206,7 @@
       if (p.kind === 'feature') { const f = pj.P.features[p.feature]; if (f && !f.removed && f.coords && f.coords[0]) out.push({ id: L.id, target: L.target, at: f.coords[0], label: 'Lead at ' + A.targetLabel(L.target) }); }
       else if (p.kind === 'station') st.add(p.cave + '|' + p.name);
     });
+    if (window._pjSheet) window._pjSheet.leads().forEach(x => { if (x.active && !x.why) { const p = FL.parseTarget(x.target); st.add(p.cave + '|' + p.name); } });
     FL.liveCaves(pj.P).forEach(cv => A.partsOf(cv.id).forEach(({ imp }) => (imp.parsed.leads || []).forEach(ld => { if (!ld.done) st.add(cv.id + '|' + ld.station); })));
     st.forEach(k => {
       const i = k.indexOf('|'), cid = k.slice(0, i), name = k.slice(i + 1);
@@ -459,12 +460,13 @@
   function leadSubject(id) {
     const FX = window._flexLeads, hit = FX ? FX.lookup(id) : (pj.P && pj.P.leads[id] ? { L: pj.P.leads[id], row: leadItem(pj.P.leads[id]), store: undefined } : null);
     if (!hit) return null;
-    const L = hit.L, store = hit.store, mine = !!(store && store.mine), isFile = !!hit.file;
+    const L = hit.L, store = hit.store, mine = !!(store && store.mine), isFile = !!hit.file, sheet = hit.sheet;
     const at = FX ? FX.labelOf(L.target) : A.targetLabel(L.target), p = FL.parseTarget(L.target), f = p.kind === 'feature' ? pj.P.features[p.feature] : null;
     const fields = L.fields || {};
     const facts = [['Status', FL.statusLabel(fields.status || 'open')], ['At', at]];
     if (mine) facts.push(['Kept in', 'My data']);
     else if (isFile) facts.push(['From', 'the survey file']);
+    else if (sheet) facts.push(['From', `the spreadsheet, line ${sheet.sheet.row}`]);
     if (fields.priority) facts.push(['Priority', String(fields.priority)]);
     if (fields.types && fields.types.length) facts.push(['Needs', fields.types.join(', ')]);
     if (fields.w != null || fields.h != null) facts.push(['Size', `${fields.h != null ? fmtHt(fields.h) + ' high' : '?'} × ${fields.w != null ? fmtHt(fields.w) + ' wide' : '?'}`]);
@@ -472,7 +474,7 @@
     let pos = f && f.coords && f.coords[0] ? f.coords[0] : null;
     if (!pos && p.kind === 'station' && FX && window.Cesium) { const sp = FX.stationPos(p.cave, p.name); if (sp) pos = cartoOf(sp); }
     if (pos) facts.push(...posFacts(pos, 'point', true, true));
-    const t = FL.T.lead(id), rec = !mine && !isFile;
+    const t = FL.T.lead(id), rec = !mine && !isFile && !sheet;
     return {
       key: 'lead:' + id, kind: 'lead', icon: '❓', title: 'Lead at ' + (p.kind === 'station' ? p.name : at), line: A.leadSummary(fields), facts, desc: fields.desc || '', target: t,
       pos, self: { lead: id, target: L.target }, ref: f && FE() ? FE().refOf({ source: 'project', id: f.id }) : null, refIsHost: true,
@@ -494,9 +496,11 @@
     if (c.level === 'cave') {
       const t = FL.T.cave(c.cid), dfc = A.docsForCard ? A.docsForCard(c) : null;
       const leads = Object.values(pj.P.leads).filter(L => !L.deleted && FL.parseTarget(L.target).cave === c.cid && FL.leadActive(L));
-      return { key: t, kind: 'cave', icon: '🕳', title: cave, line: 'Cave', facts: [['Open leads', String(leads.length)]], desc: (pj.P.caves[c.cid] || {}).desc || '', target: t,
+      const listed = leads.map(L => ({ item: leadItem(L), label: A.targetLabel(L.target) }))
+        .concat((window._pjSheet ? window._pjSheet.leads() : []).filter(x => x.active && FL.parseTarget(x.target).cave === c.cid).map(x => ({ item: x, label: x.where })));      // and the spreadsheet's
+      return { key: t, kind: 'cave', icon: '🕳', title: cave, line: 'Cave', facts: [['Open leads', String(listed.length)]], desc: (pj.P.caves[c.cid] || {}).desc || '', target: t,
         cave: cv, related: () => caveRelated(c),
-        notes: FL.notesOn(pj.P, t), leads: leads.slice(0, 30).map(L => ({ item: leadItem(L), label: A.targetLabel(L.target) })), docsFor: dfc, docs: dfc ? dfc.docs : docsOn(t), canAdd: true };
+        notes: FL.notesOn(pj.P, t), leads: listed.slice(0, 30), docsFor: dfc, docs: dfc ? dfc.docs : docsOn(t), canAdd: true };
     }
     if (c.survey) {
       const t = FL.T.survey(c.cid, c.code), dfs = A.docsForCard ? A.docsForCard(c) : null;

@@ -252,6 +252,8 @@
     if (P && !P.deleted) return { L: P, row: rowOf(P, undefined), store: undefined };
     const M = mineLeadsMap()[id];
     if (M && !M.deleted) return { L: M, row: rowOf(M, mineStore), store: mineStore };
+    const g = window._pjSheet && window._pjSheet.leads().find(x => x.id === id);       // the project's spreadsheet (project-sheet.js)
+    if (g) return { L: { id, target: g.target, fields: g.fields }, row: g, store: undefined, sheet: g };
     const f = fileLeadFor(id);
     if (f) return { L: { id, target: f.target, fields: f.row.fields, file: true }, row: f.row, store: f.row.store, file: f };
     return null;

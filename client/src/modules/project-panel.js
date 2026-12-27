@@ -6,7 +6,7 @@
   'use strict';
   const X = window._pjParts;
   if (!X) return;                          // project-ui-kit.js found no flexlib.js
-  const { el, $, esc, pj, review, choose, setProject, btn, who, ensureAuthor, importSync, FL, archive, history, acceptAbove, allLeads, targetLabel, caveName, leadSummary, flyTo, editLead, addPages, docEl, makeSync, describe, when, dialog, post, api, record, toast } = X;
+  const { el, $, esc, pj, review, choose, setProject, btn, who, ensureAuthor, importSync, FL, archive, history, acceptAbove, allLeads, targetLabel, caveName, leadSummary, flyTo, editLead, addPages, stationPos, docEl, makeSync, describe, when, dialog, post, api, record, toast } = X;
 
   // ── The panel ──────────────────────────────────────────────────────────────
   function section(parent, title, open, build) {
@@ -110,13 +110,16 @@
       b.appendChild(tabs);
       const shown = all.filter(x => pj.leadShow === 'all' || (pj.leadShow === 'active') === x.active)
         .sort((a, b2) => (Number(a.fields.priority) || 9) - (Number(b2.fields.priority) || 9));
+      X.sheetRow(b);
       if (!shown.length) b.appendChild(el('div', 'pj-note', 'None.'));
       shown.slice(0, 200).forEach(x => {
         const t = FL.parseTarget(x.target);
         const r = el('div', 'pj-item' + (x.active ? '' : ' closed'));
-        r.appendChild(el('div', 'pj-item-t', t.kind === 'feature' ? targetLabel(x.target) : `${t.name || '?'} · ${caveName(t.cave)}`));
-        r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '')));
+        r.appendChild(el('div', 'pj-item-t', x.sheet ? x.where : t.kind === 'feature' ? targetLabel(x.target) : `${t.name || '?'} · ${caveName(t.cave)}`));
+        r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '') + (x.sheet ? ' · from the spreadsheet' : '')));
+        if (x.sheet && x.why) r.appendChild(el('div', 'pj-sub', 'Not on the map: ' + x.why));
         r.addEventListener('click', () => {
+          if (x.sheet) { if (!x.why && stationPos(t.cave, t.name)) flyTo(t.cave, t.name); editLead(null, null, x); return; }
           if (t.kind !== 'feature') return flyTo(t.cave, t.name);
           const f = pj.P.features[t.feature];
           if (f && window._pjf) window._pjf.highlight({ kind: f.kind, coords: f.coords }, true);
@@ -230,8 +233,8 @@
   function leadsCsv() {
     const cols = ['cave', 'station'].concat(FL.LEAD_FIELDS.map(f => f.k), ['confidence', 'source', 'updated_by', 'updated']);
     const q = v => { const s = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const rows = allLeads().map(x => { const t = FL.parseTarget(x.target); return [caveName(t.cave), t.name].concat(FL.LEAD_FIELDS.map(f => x.fields[f.k]),
-      [x.fields.confidence, x.rec ? x.rec.source || '' : 'export', x.rec ? x.rec.updated.who : '', x.rec ? x.rec.updated.t : '']).map(q).join(','); });
+    const rows = allLeads().map(x => { const t = FL.parseTarget(x.target); return (x.sheet ? [x.sheet.cave, x.sheet.station] : [caveName(t.cave), t.name]).concat(FL.LEAD_FIELDS.map(f => x.fields[f.k]),
+      [x.fields.confidence, x.rec ? x.rec.source || '' : x.sheet ? 'spreadsheet' : 'export', x.rec ? x.rec.updated.who : '', x.rec ? x.rec.updated.t : '']).map(q).join(','); });
     const a = el('a'); a.href = URL.createObjectURL(new Blob([cols.join(',') + '\n' + rows.join('\n') + '\n'], { type: 'text/csv' }));
     a.download = `leads-${(pj.P.name || 'project').replace(/[^A-Za-z0-9]+/g, '-')}.csv`; document.body.appendChild(a); a.click(); a.remove();
   }

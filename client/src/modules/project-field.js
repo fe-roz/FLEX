@@ -129,6 +129,7 @@
       // an adopted file lead (source 'export') is drawn from its record, with its edits; flex-leads.js hides the file's own marker
       add(L.target, L.fields, false, null, L.id, !act);
     });
+    X.sheetLeads().forEach(x => { if (!x.why && (x.active || showClosed)) add(x.target, x.fields, false, null, x.id, !x.active); });       // the spreadsheet's (project-sheet.js)
     Object.values(pj.P.proposals).forEach(p => {
       const e = p.entry;
       if (p.state !== 'open' || e.op !== 'lead.set' || pj.P.leads[e.lead]) return;

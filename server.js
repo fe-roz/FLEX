@@ -12,6 +12,7 @@ const PROXY_TIMEOUT_MS = 20000;
 const settings = require('./settings');
 const library = require('./library');
 const caltopoApi = require('./caltopo_api');
+const googleSheets = require('./google_sheets');   // the Leads spreadsheet: Google sign-in and reading (keys in user_files)
 const mine = require('./mine');                 // My data: the Recent list and survey cache once moved in   // private CalTopo maps (signed requests; key in user_files)
 
 // ── CalTopo session cookie (stored in memory + persisted to file) ─────────────
@@ -140,6 +141,8 @@ const server = http.createServer((req, res) => {
     // ── Project library (notes, leads, documents; library.js) ────────────────
     } else if (sanitizedPath.startsWith('/api/caltopo/')) {
         caltopoApi.handle(req, res, sanitizedPath.slice('/api/caltopo/'.length), parsedUrl.query);
+    } else if (sanitizedPath.startsWith('/api/google/')) {
+        googleSheets.handle(req, res, sanitizedPath.slice('/api/google/'.length), parsedUrl.query);
     } else if (sanitizedPath.startsWith('/api/mine/')) {
         mine.handle(req, res, sanitizedPath.slice('/api/mine/'.length), parsedUrl.query);
     } else if (sanitizedPath.startsWith('/api/lib/')) {
@@ -191,11 +194,27 @@ function sanitizePath(urlPath) {
     return '/';
 }
 
+/** Keys, sign-ins and settings (the files right in user_files, the read spreadsheets, the CalTopo session): never sent as files. */
+function isPrivateFile(filePath) {
+    let real = filePath;
+    try { real = fs.realpathSync.native(filePath); } catch (_) {}      // the name as it is on disk (Windows: any case, short names)
+    return [real, filePath].some(f => {
+        const p = path.relative(__dirname, f).toLowerCase().split(path.sep);
+        return p[0] === '.caltopo_session' || (p[0] === 'user_files' && (p.length === 2 || p[1] === 'sheets'));
+    });
+}
+/** Is this address FLEX itself? The proxy answers any website, so it must not hand out FLEX's own pages. */
+function isThisServer(u) {
+    if (Number(u.port || (u.protocol === 'https:' ? 443 : 80)) !== Number(settings.server.port)) return false;
+    const h = String(u.hostname || '').toLowerCase();
+    return h === 'localhost' || h.startsWith('127.') || Object.values(os.networkInterfaces()).flat().some(i => i && i.address === h);
+}
+
 function handleFileRequest(req, res, sanitizedPath) {
     const filePath = path.join(__dirname, sanitizedPath === '/' ? 'index.html' : sanitizedPath);
 
     fs.stat(filePath, (err, stats) => {
-        if (err || !stats.isFile()) {
+        if (err || !stats.isFile() || isPrivateFile(filePath)) {
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('404 Not Found');
             return;
@@ -251,7 +270,7 @@ function handleProxyRequest(req, res, targetUrl) {
 
     const parsedTargetUrl = url.parse(targetUrl);
 
-    if (!isWhitelisted(parsedTargetUrl.hostname)) {
+    if (!isWhitelisted(parsedTargetUrl.hostname) || isThisServer(parsedTargetUrl)) {
         res.writeHead(403, { 'Content-Type': 'text/plain' });
         res.end('Forbidden: Domain not whitelisted');
         return;

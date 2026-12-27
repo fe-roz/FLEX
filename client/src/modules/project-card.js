@@ -195,9 +195,10 @@
       .sort((a, b) => (Number(a.fields.priority) || 9) - (Number(b.fields.priority) || 9));
     sec(`Open leads (${ls.length})`, ls.slice(0, 30).map(x => {
       const t = FL.parseTarget(x.target), r = el('div', 'pj-item');
-      r.appendChild(el('div', 'pj-item-t', ['help', t.name || '?']));
+      r.appendChild(el('div', 'pj-item-t', ['help', x.sheet ? x.sheet.station || x.sheet.area || '?' : t.name || '?']));
       r.appendChild(el('div', 'pj-sub', leadSummary(x.fields) + (x.fields.desc ? ' — ' + x.fields.desc : '')));
-      r.addEventListener('click', () => flyTo(c.cid, t.name));
+      if (x.sheet) r.appendChild(el('div', 'pj-sub', 'from the spreadsheet' + (x.why ? ' · not on the map: ' + x.why : '')));
+      r.addEventListener('click', () => (x.sheet && x.why ? editLead(null, null, x) : flyTo(c.cid, t.name)));
       return r;
     }));
     docGroupsInto(box, docsForCard({ level: 'cave', cid: c.cid }));
