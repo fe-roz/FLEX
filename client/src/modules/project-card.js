@@ -205,11 +205,16 @@
       r.addEventListener('click', () => (x.sheet && x.why ? editLead(null, x.where, x) : flyTo(c.cid, t.name)));
       return r;
     }));
-    X.rigCardSection(box, c);
+    X.rigCardSection(box, Object.assign({}, c, { level: 'cave' }));
+    if (window._inventory) window._inventory.caveSection(box, c.cid);
     docGroupsInto(box, docsForCard({ level: 'cave', cid: c.cid }));
     X.filesCardSection(box, c);
     const row = el('div', 'pj-row pj-card-btns');
     row.appendChild(btn(['pencil', 'Note'], () => editNote(target)));
+    if (!pj.at && !pj.readonly) {                                     // for the cave itself: no station needed
+      row.appendChild(X.rigCardButton({ level: 'cave', cid: c.cid }));
+      if (window._inventory) row.appendChild(window._inventory.caveButton(c.cid));
+    }
     row.appendChild(btn(['doc', 'Add pages'], () => addPages({ tags: [target] })));
     row.appendChild(btn(['tag', 'From inbox'], () => tagFromInbox(target)));
     box.appendChild(row);

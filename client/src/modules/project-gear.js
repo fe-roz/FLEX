@@ -161,11 +161,11 @@
     const rec = pj.P.inventories[I.id], has = rec && !rec.orphan;
     return recordFor(I, 'inv.set', Object.assign({ inv: I.id, target: target || I.target, auto: !target, gear: I.gear, fields: has ? {} : { name: I.name }, prev: has ? { target: rec.target } : null, base: has ? rec.heads.slice() : [] }));
   }
-  /** For a phone's sync file: every inventory with its counts as they are now. */
+  /** For a phone's sync file: every inventory with its counts as they are now. of: the cave it is for as a whole (an older app knows only `target`, and lists it off the map). */
   function forPhone() {
     const r = mine(), at = r && r.at;
     if (!at) return [];
-    return list().filter(I => !I.noCounts).map(I => Object.assign(FL.invPayload(I, at), /^(station|feature|place)$/.test(FL.parseTarget(I.target).kind) ? {} : { target: FL.T.place(I.name) }));
+    return list().filter(I => !I.noCounts).map(I => Object.assign(FL.invPayload(I, at), /^(station|feature|place)$/.test(FL.parseTarget(I.target).kind) ? {} : Object.assign({ target: FL.T.place(I.name) }, FL.parseTarget(I.target).kind === 'cave' ? { of: I.target } : {})));
   }
   /** Inventories kept in FLEX from before the spreadsheet: only when a person says so. */
   const older = () => { const go = new Set(FL.gearNew(pj.P).map(I => I.id)); return FL.liveInventories(pj.P).filter(I => !FL.inGear(pj.P, I) && FL.gearCouldGo(I) && !go.has(I.id)); };

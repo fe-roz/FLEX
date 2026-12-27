@@ -1,5 +1,6 @@
-// inventory.js — inventories: a small chest at a cave station, a surface point or a place off the map (a storage unit,
-// a truck: target place:<where>, no marker; its card opens in the details panel), with a dated log of what was
+// inventory.js — inventories: a small chest at a cave station, a surface point, a cave as a whole (target cave:<id>, until
+// somebody gives it a station) or a place off the map (a storage unit, a truck: target place:<where>); the last two have no
+// marker, their card opens in the details panel. Each with a dated log of what was
 // left, taken and checked there (the rules, replay and the maths are in viewer_build/libs/flexlib.js, "Inventories").
 // Works like leads (flex-leads.js): where it is kept, the marker, the right-click item, the list in ❓ Leads, the export.
 //
@@ -255,13 +256,15 @@
   const field = (label, node) => { const r = el('div', 'pj-f'); r.appendChild(el('div', 'pj-f-l', label)); r.appendChild(node); return r; };
   const input = (value, ph, area) => { const i = el(area ? 'textarea' : 'input', 'pj-input'); if (area) i.rows = area; i.value = value || ''; if (ph) i.placeholder = ph; return i; };
 
-  /** The inventory itself: name, description, and whether it is a dated log or a simple list. cur: the replayed inventory, or null. */
-  async function inventoryDialog(title, cur, canRemove) {
+  /** The inventory itself: name, description, and whether it is a dated log or a simple list. cur: the replayed inventory, or null. cid: it is this cave's, with no station yet. */
+  async function inventoryDialog(title, cur, canRemove, cid) {
     const st = { mode: cur ? cur.mode : 'log' };
     const body = el('div', 'pj-form inv-form');
     const name = input(cur ? cur.name : '', 'e.g. Rope cache'), desc = input(cur ? cur.desc : '', 'Where exactly, what it is kept in…', 2), list = input(cur ? cur.list : '', 'One thing per line', 5);
     name.dataset.f = 'name'; desc.dataset.f = 'desc'; list.dataset.f = 'list';
+    const stn = cid ? A.stationInput(cid) : null;                      // kept for the whole cave: its station, when somebody knows it
     body.append(field('Name', name), field('Description', desc));
+    if (stn) body.appendChild(stn.row);
     if (cur && cur.conflicts) Object.keys(cur.conflicts).forEach(k => body.appendChild(el('div', 'pj-conflict', ['warn', `${k}: edited on two devices — ` + cur.conflicts[k].map(c => `“${short(c.v, 40)}” (${c.who})`).join(' / ') + '. Saving keeps what is in the box.'])));
     const listBox = el('div'); listBox.appendChild(field('The list', list));
     const sw = window.uiSwitch ? window.uiSwitch(st.mode === 'list', on => { st.mode = on ? 'list' : 'log'; listBox.style.display = on ? '' : 'none'; }, 'Keep it as a simple list instead of a dated log', { small: true }) : null;
@@ -273,7 +276,7 @@
     buttons.push({ label: 'Save', value: 'ok', primary: true });
     const r = await modal({ title, body, buttons, wide: true, enter: true });
     if (!r) return null;
-    return { remove: r === 'rm', name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value };
+    return { remove: r === 'rm', name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value, station: stn && r !== 'rm' ? stn.value() : '' };
   }
 
   // ── Adding and changing inventories ────────────────────────────────────────
@@ -281,14 +284,16 @@
     if (!(await A.ensureAuthor())) return null;
     await mineLoad();
     // The spreadsheet may have it already: then it only needs its place.
-    const loose = store.mine ? [] : sheetList().filter(I => !I.noCounts && !/^(station|feature)$/.test(FL.parseTarget(I.target).kind));
+    const loose = store.mine ? [] : sheetList().filter(I => !I.noCounts && I.target !== target && !/^(station|feature)$/.test(FL.parseTarget(I.target).kind));
     if (loose.length && A.choose) {
       const v = await A.choose('Inventory at ' + label, 'One the spreadsheet has already, or a new one?', [{ label: 'A new inventory…', sub: 'It gets a tab in the spreadsheet.', value: '+' }].concat(loose.map(I => ({ label: I.name, sub: FL.invLine(I, 3) || 'nothing in it', value: I.id }))));
       if (!v) return null;
       if (v !== '+') { if (await window._pjGear.place(loose.find(I => I.id === v), target)) setTimeout(() => open({ inv: { id: v } }), 150); return v; }
     }
-    const r = await inventoryDialog('New inventory at ' + label, null, false);
+    const cid = FL.parseTarget(target).kind === 'cave' ? FL.parseTarget(target).cave : null;
+    const r = await inventoryDialog('New inventory at ' + label, null, false, cid);
     if (!r) return null;
+    if (r.station) target = FL.T.station(cid, r.station);
     const body = FL.invSetBody(null, { target, name: r.name || 'Inventory at ' + short(label.split(' · ')[0], 30), desc: r.desc, mode: r.mode, list: r.list });
     const { op, ...data } = body;
     data.inv = FL.uid(12);
@@ -305,6 +310,12 @@
     await mineLoad();
     const w = stationWhere(imp, code, station);
     return createAt(w.target, w.store, w.label);
+  }
+  /** For a cave as a whole (a project cave's id): no station yet, so no chest on the map. */
+  async function addAtCave(cid) {
+    if (!pj.pid || pj.readonly) { toast(pj.pid ? 'This project is read-only' : 'Open a project first'); return null; }
+    await mineLoad();
+    return createAt(FL.T.cave(cid), projectStore, A.caveName(cid));
   }
   /** A cache somewhere with no map position (a storage unit, a truck): the open project's, or My data's with none open. */
   async function addOffMap() {
@@ -336,10 +347,11 @@
       if (b === 'auto') await window._pjGear.place(inv, null);
       return;
     }
-    const r = await inventoryDialog('Inventory · ' + labelOf(inv.target), inv, true);
+    const t = FL.parseTarget(inv.target), cid = t.kind === 'cave' ? t.cave : null;
+    const r = await inventoryDialog('Inventory · ' + labelOf(inv.target), inv, true, cid);
     if (!r) return;
     if (r.remove) { await store.record('inv.del', { inv: inv.id, base: inv.heads.slice() }); toast('Inventory removed'); return; }
-    const body = FL.invSetBody(inv, { name: r.name || inv.name, desc: r.desc, mode: r.mode, list: r.list });
+    const body = FL.invSetBody(inv, Object.assign({ name: r.name || inv.name, desc: r.desc, mode: r.mode, list: r.list }, r.station ? { target: FL.T.station(cid, r.station) } : {}));
     if (!body) return;
     const { op, ...data } = body;
     data.inv = inv.id;
@@ -680,6 +692,14 @@
     list.forEach(x => put(rowEl(x)));
   }
   const cardButton = c => btn(['chest', 'Inventory'], () => addAtStation(c.imp, c.code || '', c.name));
+  /** The card of a whole cave: every inventory in it, its own first, and the button. */
+  function caveSection(box, cid) {
+    const own = FL.T.cave(cid), list = all().filter(x => FL.parseTarget(x.inv.target).cave === cid).sort((a, b) => (b.inv.target === own) - (a.inv.target === own));
+    if (!list.length) return;
+    box.appendChild(el('div', 'pj-h', `Inventories (${list.length})`));
+    list.slice(0, 60).forEach(x => box.appendChild(rowEl(x)));
+  }
+  const caveButton = cid => { const b = btn(['chest', 'Inventory'], () => addAtCave(cid)); b.dataset.act = 'inv'; b.title = 'Add an inventory for the cave. It can get its station later'; return b; };
   /** The station card with no project (or a cave outside it): its inventories above, and the button beside Lead. */
   function cardNoProject(box, c) {
     if (!c || !c.imp || c.survey || c.level === 'cave' || !c.name) return;
@@ -694,7 +714,7 @@
     section(root, 'Inventories', true, b => {
       if (window._pjGear) window._pjGear.row(b);
       const list = all();
-      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Right-click a station or a surface point on the map and choose Add inventory here…, or add a cache off the map (storage, a truck). The chest keeps a dated log of what was left, taken and checked there.'));
+      if (!list.length) b.appendChild(el('div', 'pj-note', 'None yet. Right-click a station or a surface point on the map and choose Add inventory here…, press Inventory on a selected cave, or add a cache off the map (storage, a truck). The chest keeps a dated log of what was left, taken and checked there.'));
       else {
         const old = list.filter(x => x.inv.stale).length;
         b.appendChild(el('div', 'pj-sub', `${list.length} inventor${list.length === 1 ? 'y' : 'ies'}` + (old ? ` · ${old} possibly out of date` : '')));
@@ -740,6 +760,11 @@
       out.push({ lon: c[0], lat: c[1], elev: h, data: payload(inv, store) });
     });
     return out;
+  }
+
+  /** Those of these caves (project cave ids) as a whole: with no station they have no place on the map. */
+  function exportCaves(cids) {
+    return all().filter(({ inv, store }) => { const t = FL.parseTarget(inv.target); return !store.mine && !inv.noCounts && t.kind === 'cave' && cids.includes(t.cave); }).map(({ inv, store }) => payload(inv, store));
   }
 
   // ── Right-click a surface point: Add inventory here… ───────────────────────
@@ -801,6 +826,6 @@
   }, 400);
   wrapMenu();
 
-  window._inventory = { all, lookup, load: mineLoad, redraw, visible, setVisible, addAtStation, addAtFeature, addEntry, editEntry, editInventory, setMode, subject, card, cardSection, cardButton, cardNoProject,
-    paneSection, exportAt, exportSurface, stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints, addOffMap };
+  window._inventory = { all, lookup, load: mineLoad, redraw, visible, setVisible, addAtStation, addAtFeature, addEntry, editEntry, editInventory, setMode, subject, card, cardSection, cardButton, cardNoProject, caveSection, caveButton, addAtCave,
+    paneSection, exportAt, exportSurface, exportCaves, stationPos, labelOf, open, lightbox, photoPages, atStation, carryPoints, addOffMap };
 })();

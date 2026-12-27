@@ -80,6 +80,38 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   const ex = () => p.evaluate(() => window._pjRig.exportAt(window._caveImports[0], new Map(window._caveImports[0].parsed.stations.map(x => [x.name, x]))).map(x => [x.s.name, x.data.fields.where, !!x.data.sheet, (x.data.heads || []).length]));
   ok('a map for a phone takes them, with what they stand on', JSON.stringify(await ex()) === '[["BW1","First step",false,1],["BW14","Bell pitch",false,1]]', await ex());
 
+  // The cave as a whole: its card has the buttons, no station needed
+  const caveCard = () => p.evaluate(() => { window._pjApi.openCard({ imp: window._caveImports[0], code: 'BW', cid: 'c1', level: 'cave' }); return document.getElementById('pj-card').textContent; });
+  const last = op => p.evaluate(o => window._pj.proj.filter(x => x.op === o).pop(), op);
+  await caveCard(); await p.evaluate(() => document.querySelector('#pj-card [data-act=rig]').click()); await p.waitForSelector('.pj-modal-box');
+  ok('from the cave\'s card: for the cave, a station if known', /New rigging note at Lantern Cave/.test(await p.textContent('.pj-modal-box')) && await p.inputValue('.pj-modal-box [data-k=station]') === '', await p.textContent('.pj-modal-box'));
+  await put('where', 'Deep pitch'); await put('rope', '40'); await shot('rigging for a cave', '.pj-modal-box'); await press('.pj-modal button', 'Save'); await idle();
+  await p.waitForFunction(() => window._pjRig.at('cave:c1').length === 1);
+  await p.evaluate(() => document.querySelector('#pj-card [data-act=inv]').click()); await p.waitForSelector('.inv-modal');
+  await p.fill('.inv-modal [data-f=name]', 'Dig kit'); await press('.inv-modal button', 'Save'); await idle();
+  await p.waitForFunction(() => window._inventory.all().some(x => x.inv.target === 'cave:c1'));
+  let cc = await caveCard();
+  ok('both on the cave\'s card, in the list, and said in the history', /Deep pitch · Lantern Cave/.test(cc) && /Inventories \(1\)Dig kitLantern Cave/.test(cc) && (await section()).items.some(t => /Deep pitch · Lantern Cave/.test(t)) && await p.evaluate(e => window._pjApi.describe(e), await last('rig.set')) === 'New rigging note at Lantern Cave: name of the drop, rope', cc);
+  if (process.env.SHOT) { await p.waitForTimeout(300); await shot('cave card', '#pj-card'); }
+  const forCave = () => p.evaluate(() => [window._pjRig.exportCaves(['c1']).map(x => [x.target, x.fields.where]), window._pjRig.exportCaves(['c2']).length, window._inventory.exportCaves(['c1']).map(x => [x.target, x.name])]);
+  ok('a phone\'s map takes them with their cave', JSON.stringify(await forCave()) === '[[["cave:c1","Deep pitch"]],0,[["cave:c1","Dig kit"]]]' && (await ex()).length === 2, await forCave());
+  const out = await p.evaluate(() => { const i = window._caveImports[0], f = i._convertFn; i.parsed.segments = [{ survey: 'BW', points: [{ name: 'BW1', n: 1, e: 0, v: 0 }, { name: 'BW2', n: 2, e: 0, v: 0 }] }];
+    const Ce = window.Cesium; window.Cesium = { Cartographic: { fromCartesian: p => ({ longitude: p.x / 1e5, latitude: p.y / 1e5, height: p.z }) }, Math: { toDegrees: v => v } };
+    try { return window._exportCaves(-180, -90, 180, 90); } finally { i.parsed.segments = []; window.Cesium = Ce; } });
+  ok('and the map itself has them', (out.rigging || []).some(x => x.target === 'cave:c1') && (out.inventories || []).some(x => x.target === 'cave:c1'), out);
+  const openWhole = () => p.evaluate(() => { window._pjRig.edit('c1', undefined, window._pjRig.at('cave:c1')[0]); });
+  await openWhole(); await p.waitForSelector('.pj-modal-box'); await put('station', 'zz1'); await press('.pj-modal button', 'Save'); await idle();
+  ok('a station that is not there: it stays', await p.evaluate(() => window._pjRig.at('cave:c1').length) === 1);
+  await openWhole(); await p.waitForSelector('.pj-modal-box'); await put('station', 'bw2'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pjRig.at('station:c1:BW2').length === 1 && !window._pjRig.at('cave:c1').length);
+  const mvd = await last('rig.set');
+  ok('moved onto its station, spelled as the cave has it, and said', mvd.target === 'station:c1:BW2' && mvd.prevTarget === 'cave:c1' && await p.evaluate(e => window._pjApi.describe(e), mvd) === 'Moved rigging from Lantern Cave to BW2 · Lantern Cave', mvd);
+  await p.evaluate(() => { window._inventory.editInventory(window._inventory.all().find(x => x.inv.target === 'cave:c1')); }); await p.waitForSelector('.inv-modal');
+  await p.fill('.inv-modal [data-k=station]', 'BW14'); await press('.inv-modal button', 'Save'); await idle();
+  await p.waitForFunction(() => window._inventory.all().some(x => x.inv.target === 'station:c1:BW14' && x.inv.name === 'Dig kit'));
+  ok('the inventory too; both still on the cave\'s card', /Deep pitch · BW2/.test(cc = await caveCard()) && /Dig kitBW14/.test(cc), cc);
+  await p.evaluate(id => window._pjApi.record('rig.del', { rig: id, base: [] }), mvd.rig); await p.waitForFunction(() => window._pjRig.all().length === 2);
+
   // 2. With a spreadsheet
   await press('button', 'Rigging spreadsheet…');
   await p.waitForSelector('text=Use “Sample Ridge - Overview”?'); await press('.pj-modal button', 'Use it');
@@ -97,6 +129,14 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await edit('BW2'); await put('where', 'Far drop'); await put('rope', '18'); await press('.pj-modal button', 'Save');
   await p.waitForFunction(() => window._pjRigSheet.lines().length === 5);
   await now(); ok('a new one goes there, not in the log', rows[6][2] === 'Far drop' && !/Far drop/.test(lib.read('p-p1')), rows[6]);
+  await p.evaluate(() => { window._pjRig.edit('c1', null); }); await p.waitForSelector('.pj-modal-box'); await put('where', 'Some pitch'); await put('rope', '12'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pjRig.at('cave:c1').length === 1);
+  await now(); ok('for the cave as a whole: Cave filled in, Station empty', rows[7][0] === 'Lantern Cave' && rows[7][2] === 'Some pitch' && !rows[7][3], rows[7]);
+  ok('a phone\'s map and sync file take that line', await p.evaluate(() => window._pjRig.exportCaves(['c1']).length === 1 && window._pjRig.forPhone(false).notes.some(x => x.target === 'cave:c1')));
+  await idle(); await openWhole(); await p.waitForSelector('.pj-modal-box'); await put('station', 'BW1'); await press('.pj-modal button', 'Save');
+  await p.waitForFunction(() => window._pjRig.at('station:c1:BW1').some(x => x.fields.where === 'Some pitch'));
+  await now(); ok('given its station there', rows[7][3] === 'BW1' && rows[7][6] === 12 && !rows[8], rows[7]);
+  await SB.edit(BOOK, (b, t) => { for (let c = 0; c < rows[7].length; c++) b.set(t('Rigging'), 8, c, ''); }); await press('[data-f=rigsheet] button', 'Read again'); await p.waitForFunction(() => window._pjRigSheet.lines().length === 5);
   if (process.env.SHOT) {                              // the section on its own, copied (its pane is closed here)
     await p.evaluate(() => { const s = [...document.querySelectorAll('.lp-section')].find(x => x.querySelector('[data-f=rigsheet]') && !x.querySelector('.lp-section')), w = document.createElement('div'); w.id = 'shotbox'; w.style.cssText = 'position:fixed;left:0;top:0;width:340px;z-index:99999;background:#1c2022;padding:8px'; [...s.children].forEach(c => { const k = c.cloneNode(true); k.classList.add('open'); w.appendChild(k); }); document.body.appendChild(w); });
     await shot('rigging list', '#shotbox'); await p.evaluate(() => document.getElementById('shotbox').remove());
@@ -104,7 +144,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await press('[data-f=rigsheet] button', '⋯'); await press('.pj-modal button', 'Put the 2 rigging notes kept in FLEX');
   await p.waitForFunction(() => (window._pjRigSheet.state.r.held || []).length >= 2 && !window._pjRigSheet.state.busy);
   await p.waitForTimeout(100); await press('[data-f=rigsheet] button', 'Read again');                 // looked at once more, then the log notes it
-  await p.waitForFunction(() => window._pjRigSheet.lines().length === 7 && !Object.keys(window._pj.P.rigs).length);
+  await p.waitForFunction(() => window._pjRigSheet.lines().length === 7 && !window.FlexLib.liveRigs(window._pj.P).length);
   await now(); ok('FLEX\'s own go in when asked; then only the spreadsheet\'s are shown', rows.some(r => r[2] === 'Bell pitch' && r[6] === 35) && await p.evaluate(() => window._pjRig.all().length) === 7, rows);
   ok('a phone\'s map has the spreadsheet\'s lines', (await ex()).filter(x => x[2]).length === 6, await ex());
   ok('no errors on the page', !errs.length, errs);

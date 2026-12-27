@@ -686,6 +686,12 @@
 
     surveys = surveys.filter(sv => sv.shots.length || (sv.stations && sv.stations.length) || (sv.leads && sv.leads.length));
     if (window._inventory) for (const x of window._inventory.exportSurface()) if (inBox(x.lon, x.lat)) invOut.push(Object.assign(x.data, { lon: x.lon, lat: x.lat, elev: x.elev }));
+    // … and what is kept for a cave as a whole, with no station: it goes with any part of the cave.
+    if (pjx) {
+      const there = new Set(surveys.map(sv => sv.cave)), cids = [...pjCaves].filter(([name]) => there.has(name)).map(([, id]) => id);
+      if (window._pjRig) rigOut.push(...window._pjRig.exportCaves(cids));
+      if (window._inventory) invOut.push(...window._inventory.exportCaves(cids));
+    }
     const out = { surveys };
     if (invOut.length) out.inventories = invOut;
     if (rigOut.length) out.rigging = rigOut;
@@ -751,6 +757,7 @@
     return { version: 1, folders, items, total: live.length };
   }
   window._exportFeatures = _collectFeatures;          // tests
+  window._exportCaves = _collectCavesInBbox;          // tests
 
   // ── Reference map layers for the phone (ref-layers.js): one tick box a layer ──
   // Ticked to start: the ones on the map and shown now (looked at again each time the Export panel opens).

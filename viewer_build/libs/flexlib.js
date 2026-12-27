@@ -408,6 +408,8 @@
     { k: 'tie', label: 'Station tie (when it isn’t certain)', kind: 'text' },
   ];
   // ── Rigging notes: one a drop ─────────────────────────────────────────────
+  // At its station (target station:…), or for the cave as a whole while nobody knows the station (cave:…). Given a station
+  // later, the entry says where the note was: rig.set { target, prevTarget }.
   // rig.set / rig.del / rig.restore { rig, target, fields, prev, base } work as lead.set and the rest do, and so does the
   // project's Rigging spreadsheet (sheet.set kind 'rigging', rig.sheet). A project without one keeps them here.
   const RIG_FIELDS = [
@@ -684,6 +686,8 @@
     }));
     return out;
   }
+  /** Where a note is now, for one that says `target`: moved since by this record (rig.set prevTarget), or still there. */
+  const movedTo = (S, target, L) => ((L && L.history) || []).map(id => S.byId.get(id)).reduce((t, e) => (e && e.prevTarget === t && e.target ? e.target : t), target);
   /** Leads kept in FLEX that could go in the spreadsheet: at a station or a cave, not a survey file's own. */
   const couldGo = L => !L.deleted && L.source !== 'export' && /^(station|cave)$/.test(parseTarget(L.target || '').kind);
   /** What is not in the spreadsheet yet: { lead, upto, who, target, fields } (a new line), or with { base, was } a change to one. K: which list (`lead`: the record's id, of either). */
@@ -696,6 +700,7 @@
     });
     Object.values(S[K.theirs]).forEach(L => {
       const left = L.history.map(id => S.byId.get(id)).filter(e => !(L.sent || []).includes(e.id)), fields = {}, base = {};
+      const moved = left.filter(e => e.prevTarget && parseTarget(e.target).kind === 'station').pop(), station = moved ? parseTarget(moved.target).name : '';      // it has a station now
       left.forEach(e => {
         if (e.op !== K.op + '.set') return;
         Object.keys(e.fields || {}).forEach(k => {
@@ -705,7 +710,7 @@
         });
       });
       Object.keys(fields).forEach(k => { if (sameValue(fields[k], base[k])) { delete fields[k]; delete base[k]; } });
-      if (Object.keys(fields).length) out.push({ lead: L.id, upto: left.map(e => e.id), who: L.updated.who, target: L.target, fields, base, was: L.sheet ? clone(L.sheet) : { id: L.id } });
+      if (Object.keys(fields).length || station) out.push(Object.assign({ lead: L.id, upto: left.map(e => e.id), who: L.updated.who, target: L.target, fields, base, was: L.sheet ? clone(L.sheet) : { id: L.id } }, station ? { station } : {}));
     });
     return out;
   }
@@ -1053,9 +1058,10 @@
     Object.values(LISTS).forEach(K => Object.values(recs[K.op]).forEach(r => {
       const first = r.entries[0];
       const L = { id: r.id, target: first.target, fields: {}, fieldBy: {}, created: { who: first.who, t: first.t },
-                  history: r.entries.map(e => e.id), deleted: false };
+                  history: r.entries.map(e => e.id), deleted: false }, left = new Set();
       r.entries.forEach(e => {
-        if (e.target) L.target = e.target;
+        // (a phone names the place it knew with every change: one it was moved from since does not move it back)
+        if (e.target && (e.prevTarget || !left.has(e.target))) { if (e.prevTarget) { left.add(e.prevTarget); left.delete(e.target); } L.target = e.target; }
         if (e.op === K.op + '.del') { L.deleted = true; return; }
         if (e.op === K.op + '.restore') { L.deleted = false; return; }
         Object.keys(e.fields || {}).forEach(k => { L.fields[k] = clone(e.fields[k]); L.fieldBy[k] = { who: e.who, t: e.t }; });
@@ -3034,7 +3040,7 @@
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,

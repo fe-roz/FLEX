@@ -31,6 +31,17 @@ const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() 
   const B = FL.caveBundle(S, FL.replayDocs([]), 'c1'), moved = FL.caveMoveEntries(B, FL.replayProject([], 'q'), {});
   ok('a cave moved to another project takes them along', B.counts.rigs === 2 && moved.filter(e => e.op === 'rig.set').length === 2 && FL.caveMoveClear(B, S).filter(e => e.op === 'rig.del').length === 2, moved);
 
+  // ── For a cave as a whole, and its station later ─────────────────────────
+  const w1 = E({ op: 'rig.set', rig: 'w1', target: 'cave:c1', fields: { where: 'Some pitch', rope: 20 }, base: [] }, 'pc');
+  const mv = E({ op: 'rig.set', rig: 'w1', target: 'station:c1:BW5', prevTarget: 'cave:c1', fields: {}, prev: {}, base: [w1.id] });
+  const stale = E({ op: 'rig.set', rig: 'w1', target: 'cave:c1', fields: { rope: 22 }, prev: { rope: 20 }, base: [w1.id] }, 'b');      // a phone that never saw the move
+  S = FL.replayProject([cave, w1], 'p');
+  ok('kept with the cave only', S.rigs.w1.target === 'cave:c1' && FL.caveBundle(S, FL.replayDocs([]), 'c1').counts.rigs === 1 && /Rigging \(1\)/.test(IX.html(IX.model(FL, S, FL.replayDocs([])), '', null)));
+  S = FL.replayProject([cave, w1, mv, stale], 'p');
+  ok('moved onto a station; a later change by somebody who did not know leaves it there', S.rigs.w1.target === 'station:c1:BW5' && S.rigs.w1.fields.rope === 22, S.rigs.w1);
+  S = FL.replayProject([cave, w1, mv, E({ op: 'rig.set', rig: 'w1', target: 'cave:c1', prevTarget: 'station:c1:BW5', fields: {}, prev: {}, base: [mv.id] })], 'p');
+  ok('and back (undo)', S.rigs.w1.target === 'cave:c1');
+
   // ── The spreadsheet, as read ─────────────────────────────────────────────
   const L = FL.readRigSheet(SB.RIG()), a = L.leads[1];
   ok('a line a drop; one with only a number says nothing', L.leads.length === 4 && L.leads.map(x => x.row).join() === '2,3,4,6', L.leads);
@@ -77,6 +88,20 @@ const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() 
   ok('and said to be, so the log can note it', r.sent.length === 2 && r.sent.some(f => f.lead === 'r9'), r.sent);
   S = FL.replayProject([cave, r1, set, late, ch].concat(r.sent.map(f => E({ op: 'rig.sheet', rig: f.lead, upto: f.upto, sheet: BOOK }))), 'p');
   ok('then nothing is left to send, and the spreadsheet\'s line is the one shown', !FL.sheetOutbox(S, FL.LISTS.rigging).length && Object.keys(S.rigs).join() === 'r1' && !!S.sheetRigs.r9);
+
+  // ── A line with a cave and no station, given one later ───────────────────
+  r = await api('change', { kind: 'rigging', ...C.of(file), who: 'Ana', fields: { where: 'Some pitch', rope: 20 }, add: { cave: 'Lantern Cave', station: '' } });
+  let wl = r.leads.find(l => l.fields.where === 'Some pitch');
+  ok('Cave filled in, Station empty', wl && wl.cave === 'Lantern Cave' && wl.station === '' && !!wl.id && (await now()).Rigging[wl.row - 1][3] !== 'BW5', wl);
+  const sh = E({ op: 'rig.set', rig: 'sheet-' + wl.id, target: 'station:c1:BW5', prevTarget: 'cave:c1', fields: {}, prev: {}, sheet: { id: wl.id, row: wl.row, cave: wl.cave, station: '', fields: wl.fields } });
+  const mo = FL.sheetOutbox(FL.replayProject([cave, set, sh], 'p'), FL.LISTS.rigging);
+  ok('moved on a phone: only the station goes', mo.length === 1 && mo[0].station === 'BW5' && !Object.keys(mo[0].fields).length, mo);
+  r = await api('change', { kind: 'rigging', sheet: BOOK, list: mo.map(o => ({ from: { lead: o.lead, upto: o.upto }, who: o.who, fields: o.fields, was: o.was, base: o.base, station: o.station })) });
+  const w2 = r.leads.find(l => l.row === wl.row);
+  ok('its Station cell is filled in, and it is still the same line', w2.station === 'BW5' && w2.id === wl.id && w2.fields.rope === 20 && (await now()).Rigging[wl.row - 1][3] === 'BW5' && !r.waiting.length, w2);
+  r = await api('change', { kind: 'rigging', ...C.of(file), who: 'Ana', fields: {}, base: {}, station: 'BW6', was: { id: w2.id, row: w2.row, cave: w2.cave, station: '', fields: w2.fields } });
+  const w3 = r.leads.find(l => l.row === wl.row);
+  ok('it has another station by now: that one stays, ours in Notes', w3.station === 'BW5' && /check this: Station BW6 \(Ana/.test(w3.fields.notes), w3);
 
   // ── Into a map for a phone ───────────────────────────────────────────────
   const out = JSON.parse(execFileSync('python3', ['-c', `

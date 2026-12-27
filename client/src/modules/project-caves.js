@@ -382,6 +382,23 @@
     return d;
   }
 
+  /** The line "Station" in the window of something kept for a cave as a whole (a rigging note, an inventory): { row, value() → the station's own spelling, '' for the whole cave }. */
+  function stationInput(cid) {
+    const row = el('div', 'pj-f'), inp = el('input', 'pj-input'), dl = el('datalist'), ps = partsOf(cid), names = [...new Set(ps.flatMap(({ imp, codes }) => ((imp.parsed && imp.parsed.stations) || []).filter(s => s.name && codes.has(s.survey || '')).map(s => s.name)))];
+    inp.dataset.k = 'station'; inp.placeholder = 'The whole cave'; inp.autocomplete = 'off';
+    dl.id = 'pj-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
+    const suggest = () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); };
+    inp.addEventListener('input', suggest);
+    row.append(el('div', 'pj-f-l', 'Station (leave empty for the whole cave)'), inp, dl);
+    return { row, value() {
+      const v = inp.value.trim();
+      if (!v || !names.length) return v;                       // (its survey is not loaded: as typed)
+      const hit = names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase());
+      if (!hit) toast(`There is no station ${v} in ${caveName(cid)}. It stays with the whole cave`);
+      return hit || '';
+    } };
+  }
+
   // ── Leads ──────────────────────────────────────────────────────────────────
   // store: where the lead is kept. Default: the open project. flex-leads.js passes
   // My data's ({ P (its replayed state), record(op, data), caveName(cid), mine: true }).
@@ -395,10 +412,13 @@
     const S = item && item.sheet ? SH.sheetStore(item, cid) : !item && !store && SH.sheetTakes() ? SH.sheetStore(null, cid, name) : store || { P: pj.P, record, caveName };
     const lists = FL.leadLists(S.P);
     const rec = item && item.rec;
+    // A rigging note for the cave as a whole: it can be given its station here, now or later.
+    const whole = !!(K.rig && cid && (item ? FL.parseTarget(item.target).kind === 'cave' : !name)), stn = whole ? stationInput(cid) : null;
     const cur = Object.assign({}, item ? item.fields : K.rig ? {} : { status: 'open' });
     const vals = JSON.parse(JSON.stringify(cur));
     const form = el('div', 'pj-form');
     const conflicts = (rec && rec.conflicts) || {};
+    if (stn) form.appendChild(stn.row);
     K.fields.forEach(fd => {
       if (fd.k === 'tie' && !vals.tie) return;           // only when there is one (archive leads)
       if (S.has && !S.has(fd.k)) return;                 // a spreadsheet without that column
@@ -462,7 +482,7 @@
     }
     if (rec && !S.mine) form.appendChild(btn(`History (${rec.history.length})`, () => history(rec.history, K.rig ? 'Rigging history' : 'Lead history')));
     if (S.about) form.prepend(S.about);
-    const r = await dialog({ title: S.title || (rec || item ? K.At : `New ${K.one} at `) + name + (cid ? ' · ' + S.caveName(cid) : ''), body: form, wide: true,
+    const r = await dialog({ title: S.title || (rec || item ? K.At : `New ${K.one} at `) + (whole ? S.caveName(cid) : name + (cid ? ' · ' + S.caveName(cid) : '')), body: form, wide: true,
       text: S.text ? S.text : rec ? `${K.rig ? 'Added by' : 'Found'} ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
       buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), ...(S.open ? [{ label: 'Open in the spreadsheet', value: 'go' }] : []), { label: 'Save', value: 'ok', primary: true }] });
     if (!r) return;
@@ -475,13 +495,15 @@
       const a = vals[fd.k], b = cur[fd.k];
       if (JSON.stringify(norm(a)) !== JSON.stringify(norm(b)) || (!rec && !S.has && norm(a) != null)) { changed[fd.k] = norm(a); prev[fd.k] = norm(b); }
     });
-    if (!Object.keys(changed).length && ((rec && !rec.conflicts) || (item && item.sheet))) return;
+    const station = stn ? stn.value() : '';
+    if (!Object.keys(changed).length && !station && ((rec && !rec.conflicts) || (item && item.sheet))) return;
     if (rec && rec.conflicts) Object.keys(rec.conflicts).forEach(k => { if (!(k in changed)) changed[k] = vals[k] == null ? null : vals[k]; });
     if (!item && !Object.keys(changed).length) return;                      // an empty new one
     const data = { [K.op]: id, fields: changed, base: rec ? rec.heads : [] };
-    if (!rec) { data.target = (item && item.target) || FL.T.station(cid, name); if (item && item.ld) data.source = 'export'; }
+    if (!rec) { data.target = (item && item.target) || (whole ? FL.T.cave(cid) : FL.T.station(cid, name)); if (item && item.ld) data.source = 'export'; }
     else data.prev = prev;
     if (S.has) data.prev = prev;
+    if (station) { data.target = FL.T.station(cid, station); if (item) data.prevTarget = item.target; }
     await S.record(K.op + '.set', data);
   }
   function leadEl(cid, name, x) {
@@ -502,6 +524,6 @@
 
   Object.assign(X, {
     multiCave, editSystem, caveSystems, systemsDialog,
-    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, tiedToStations, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
+    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, tiedToStations, stationInput, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
   });
 })();

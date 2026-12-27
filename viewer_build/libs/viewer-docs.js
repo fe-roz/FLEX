@@ -392,7 +392,8 @@
     const c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3()).length();
     flyToPoint(c, Math.max(30, size * 0.9));
   }
-  function cardButtons(box, target, extra) {
+  /** more: buttons for the Edit row. */
+  function cardButtons(box, target, extra, more) {
     const row = mk('div', 'fp-row');
     const nb = mk('button', 'fp-btn active', '✏️ Add note'); nb.id = 'ff-add-note';
     nb.addEventListener('click', () => ffEditNote(target));
@@ -409,6 +410,7 @@
       const ab = mk('button', 'fp-btn', '＋ Add pages here'); ab.id = 'ffd-add-pages';
       ab.title = 'Photos, scans or PDFs about this; they are tagged to it';
       ab.addEventListener('click', () => ffAddPages(null, null, [target]));
+      (more || []).forEach(b => r2.appendChild(b));
       r2.appendChild(ab);
       box.appendChild(r2);
     }
@@ -449,7 +451,16 @@
     else {
       const target = FL.T.cave(cid);
       notesInto(box, target);
-      cardButtons(box, target, []);
+      // Rigging and inventories of the cave as a whole: kept with no station until somebody gives them one.
+      const st = ffWholeCave(CARD.cave), INV = window.ViewerInv;
+      ffRigsAt(st).forEach(x => box.appendChild(ffRigEl(st, x, CARD.edit)));
+      if (INV) INV.stationLine(box, st);
+      const rb = mk('button', 'fp-btn', 'Rigging'); rb.id = 'ff-add-rig'; rb.title = 'A rigging note for the cave; it can get its station later';
+      rb.addEventListener('click', () => ffEditRig(st, null));
+      const ib = INV && mk('button', 'fp-btn', '📦 Inventory');
+      if (ib) { ib.id = 'ff-inv-add'; ib.title = 'Keep a log of what is stored in this cave; it can get its station later'; ib.addEventListener('click', () => INV.addHere(st)); }
+      const show = mk('button', 'fp-btn', '🎯 Show'); show.addEventListener('click', () => showOnMap(surveyBounds(CARD.cave, new Set(inf.all))));
+      cardButtons(box, target, inf.all.length ? [show] : [], ib ? [rb, ib] : [rb]);
       const sec = mk('div', 'ffd-box'); sec.id = 'ffd-cave';
       if (!groupsInto(sec, caveDocs(CARD.cave), { limit: 4 })) sec.appendChild(mk('div', 'ffd-empty', 'No documents for this cave or the project yet.'));
       if (inf.surveys.length) {                                   // after the documents: a big cave has many surveys
