@@ -22,6 +22,7 @@
 // _fetchCaveDecl, _reanchorCave, _setCaveColourMode, _caveColourModeNow.
 import { lrudAtTo, effectiveLrud, stationEffectiveLrud } from './cave-passages.js';
 import { caveElevAt } from './cave-depth.js';
+import { shotAt, endAt, CUT_DEPTH_M } from './cave-layers.js';
 
 // ── Cave display options ─────────────────────────────────────────────────────
 export const SURVEY_PALETTE = [
@@ -43,6 +44,7 @@ export function defaultDisplayOptions(parsed) {
 
 export const CAVE_STATION_NEAR_LIMIT = 3000;   // above this many stations: dots only near the camera
 export const CAVE_STATION_NEAR_M     = 1500;   // ... within this distance (m)
+export const STATION_REACH_M         = 30.48;  // a click at a station this close (100 ft) selects it at once
 
 // Colour by: 'survey' (each survey's colour), 'elev' (elevation), 'depth'
 // (depth below ground) or 'hard' (passage difficulty from the LRUDs, scored as
@@ -316,31 +318,43 @@ export function setupCaveDisplay({
       `File: ${imp.name}`,
     ].filter(Boolean).join('<br>');
   }
+  // ── What a click on a shot is at ───────────────────────────────────────────
+  // The camera this close to a station: a click at it goes straight to it (selection.js).
+  function _inReach(pos) { return Cesium.Cartesian3.distance(cesiumViewer.camera.positionWC, pos) <= STATION_REACH_M; }
+  function _shotUnder(positions, screenPos) {
+    const scene = cesiumViewer.scene, cam = cesiumViewer.camera, C3 = Cesium.Cartesian3;
+    const toWin = Cesium.SceneTransforms.worldToWindowCoordinates || Cesium.SceneTransforms.wgs84ToWindowCoordinates;
+    const depth = p => C3.dot(C3.subtract(p, cam.positionWC, new C3()), cam.directionWC);
+    const onScreen = (p, d) => { const w = d >= CUT_DEPTH_M ? toWin(scene, p) : null; return w ? { x: w.x, y: w.y, depth: d } : null; };
+    const deps = positions.map(depth);
+    // A shot with one end behind the camera (in a passage): its point just in front of it.
+    const cut = (j, d) => { const t = (d - deps[j]) / (deps[j + 1] - deps[j]); if (!(t >= 0 && t <= 1)) return null;
+      const s = onScreen(C3.lerp(positions[j], positions[j + 1], t, new C3()), d + 1e-6); return s && Object.assign(s, { t }); };
+    return shotAt(positions.map((p, i) => onScreen(p, deps[i])), screenPos, cut);
+  }
+  // A station as something to select, at its own place (a click at a shot's end, G, a card's button).
+  const _stationEnt = (imp, s, pos) => ({ name: s.name || imp.name, position: pos, description: _stationDescHtml(imp, s),
+    properties: { isCaveSurvey: true, surveyName: imp.name, surveyCode: s.survey || '', stationName: s.name || '' } });
+  window._caveStation = (imp, name, code) => {
+    const all = imp.parsed.stations.filter(s => s.name === name), s = all.find(x => (x.survey || '') === code) || all[0];
+    const pos = s && typeof imp._convertFn === 'function' ? imp._convertFn(s.n, s.e, s.v) : null;
+    return pos ? new Cesium.Entity(_stationEnt(imp, s, pos)) : null;
+  };
+  window._caveInReach = _inReach;
+
   // Pick id for one chain of shots: a click opens the shot nearest the click.
   function _caveShotPickId(imp, seg, pts, positions, segLabel, surface) {
     return lazyPick(screenPos => {
-      let k = 0, kt = 0;
-      if (screenPos) {
-        const toWin = Cesium.SceneTransforms.worldToWindowCoordinates || Cesium.SceneTransforms.wgs84ToWindowCoordinates;
-        const scr = positions.map(p => toWin(cesiumViewer.scene, p));
-        let best = Infinity;
-        for (let j = 0; j + 1 < scr.length; j++) {
-          const a = scr[j], b = scr[j + 1];
-          if (!a || !b) continue;
-          const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
-          let t = L2 ? ((screenPos.x - a.x) * dx + (screenPos.y - a.y) * dy) / L2 : 0;
-          t = Math.max(0, Math.min(1, t));
-          const d = Math.hypot(a.x + t * dx - screenPos.x, a.y + t * dy - screenPos.y);
-          if (d < best) { best = d; k = j; kt = t; }
-        }
-      }
+      const hit = screenPos ? _shotUnder(positions, screenPos) : null;
+      const k = hit ? hit.k : 0, kt = hit ? hit.t : 0, end = endAt(hit);
       const A = pts[k], B = pts[k + 1];
       return {
         name: (A.name && B.name) ? `${A.name} → ${B.name}` : segLabel,
         position: Cesium.Cartesian3.midpoint(positions[k], positions[k + 1], new Cesium.Cartesian3()),
         description: _shotDescHtml(imp, A, B, segLabel, surface),
         properties: { isCaveSurvey: true, surveyName: imp.name, surveyCode: seg.survey || '', isSurface: !!surface,
-                      fromStation: A.name || '', toStation: B.name || '', nearStation: (kt < 0.5 ? A.name : B.name) || A.name || B.name || '' },
+                      fromStation: A.name || '', toStation: B.name || '', nearStation: (kt < 0.5 ? A.name : B.name) || A.name || B.name || '',
+                      atStation: end >= 0 && _inReach(positions[k + end]) ? (end ? B : A).name || '' : '' },
       };
     }, true);
   }
@@ -372,8 +386,7 @@ export function setupCaveDisplay({
       if (!pos) continue;
       dots.push({
         position: pos, color: hard ? hardColour(s) : colourAt ? colourAt(pos, 1) : base, label: s.name || '',
-        id: lazyPick(() => ({ name: s.name || imp.name, position: pos, description: _stationDescHtml(imp, s),
-                              properties: { isCaveSurvey: true, surveyName: imp.name, surveyCode: s.survey || '', stationName: s.name || '' } })),
+        id: lazyPick(() => _stationEnt(imp, s, pos)),
       });
     }
     imp._stationLayer = addStationLayer(cesiumViewer.scene, dots, {

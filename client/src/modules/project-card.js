@@ -224,8 +224,9 @@
     const pos = stationPos(cid, name), V = window.cesiumViewer;
     if (!pos || !V) { toast('That station isn’t loaded'); return; }
     V.camera.flyToBoundingSphere(new Cesium.BoundingSphere(pos, 25), { duration: 1.2 });
-    const imp = (partsOf(cid)[0] || {}).imp;
+    const parts = partsOf(cid), imp = (parts.find(p => stationsOf(p.imp, name).length) || parts[0] || {}).imp;
     const s = imp && stationsOf(imp, name)[0];
+    if (s && window._sel && window._sel.toStation(imp, s.survey, name)) return;      // selected on the map too, so it can be seen there
     openCard({ imp, code: s ? s.survey || '' : '', cid, name });
   }
 
