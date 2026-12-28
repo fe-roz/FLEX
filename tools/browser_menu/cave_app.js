@@ -64,7 +64,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     window._ws.loadCave('Example Cave', plt, { mode: 'anchor', station: 'P0_0', survey: 'P0', lat: 45.1234, lon: -100.5678, elev: 600, declination: 0 }, null);
     window.cesiumViewer.camera.cancelFlight();
   }, PLT + extra);
-  await p.waitForFunction(() => window._caveImports[0] && window._caveImports[0]._linePrim, null, { timeout: 60000 });
+  await p.waitForFunction(() => { const i = (window._caveImports || [])[0]; window.cesiumViewer.scene.requestRender(); return i && i._linePrim && i._linePrim.ready; }, null, { timeout: 60000 });
 
   // Look down at a station from dist metres, tilted; the picture settled.
   const look = async (st, dist, pitch = -60) => {
