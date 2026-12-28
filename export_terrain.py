@@ -333,7 +333,7 @@ def fetch_ept_points(ept_path, utm_bbox, bbox_latlon=None, progress=print,
 # ──────────────────────────────────────────────────────────────────────────────
 
 def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
-              extent=None, return_valid=False):
+              extent=None, return_valid=False, poly_utm=None, reach_m=20.0):
     """
     Build a ground DEM using cloth-simulation-from-below (CSF).
 
@@ -351,6 +351,12 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
     of wherever the points happen to reach; points outside it are ignored. With
     `return_valid` the result gains a mask of cells that held at least one
     return, before any filling -- the only honest record of where data was.
+
+    `poly_utm` is the export polygon, when only the ground inside it is kept.
+    The heights inside it, and up to `reach_m` outside its line (what the spike
+    filter and the mesh look at), are then exactly those without it; the empty
+    cells further out than anything can carry in from get a rougher, much
+    faster fill (see fill_empty_cells).
     """
     progress(f"  Building CSF cloth DEM at {resolution}m resolution...")
     if extent is not None:
@@ -370,16 +376,16 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
 
     # Fill empty cells (no returns) with nearest-neighbour interpolation
     rows, cols = min_z.shape
-    xi, yi = np.meshgrid(np.arange(rows), np.arange(cols), indexing='ij')
     valid = np.isfinite(min_z)
-    valid_raw = valid.copy()
     if not valid.any():
         sys.exit("ERROR: no points fall inside the export rectangle")
-    if not valid.all():
-        interp = NearestNDInterpolator(
-            list(zip(xi[valid], yi[valid])), min_z[valid]
-        )
-        min_z[~valid] = interp(xi[~valid], yi[~valid])
+    near = None
+    if poly_utm is not None:
+        # One smoothing pass moves a height by one cell, so a filled cell
+        # further from the polygon than csf_iterations cells never matters.
+        near = cells_near_polygon(poly_utm, x_bins, y_bins, csf_iterations * resolution + reach_m)
+    fill_empty_cells(min_z, valid, near)
+    del near
 
     # ── Cloth simulation ──────────────────────────────────────────────────────
     # Initialise cloth at min_z everywhere (already at ground for ground cells,
@@ -399,8 +405,31 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
     progress(f"  CSF done — {n_corrected:,} tree/canopy cells corrected")
     progress(f"  DEM grid: {rows}×{cols} ({rows*cols:,} cells)")
     if return_valid:
-        return cloth, x_bins, y_bins, x_min, y_min, valid_raw
+        return cloth, x_bins, y_bins, x_min, y_min, valid
     return cloth, x_bins, y_bins, x_min, y_min
+
+
+def fill_empty_cells(z, valid, near=None):
+    """Give every empty cell of the grid `z` (in place) the height of the
+    nearest cell with a return.
+
+    The search tree gets slow far from the data, where a great many cells are
+    almost equally near: a shaped export area in a big box spent hours on
+    ground that is cut away later. So only the cells in `near` (all, without
+    it) use it. The others get a nearest cell from a distance transform, which
+    takes the same time however far it looks; the two differ only in which of
+    several equally near cells they take."""
+    from scipy.ndimage import distance_transform_edt
+    todo = ~valid if near is None else ~valid & near
+    if todo.any():
+        # scipy's own, not a tree picked here: which of several equally near
+        # cells it takes depends on the tree, and that differs between versions.
+        z[todo] = NearestNDInterpolator(np.argwhere(valid), z[valid])(np.argwhere(todo))
+    if near is not None:
+        todo = ~valid & ~near
+        if todo.any():
+            i, j = distance_transform_edt(~valid, return_distances=False, return_indices=True)
+            z[todo] = z[i[todo], j[todo]]
 
 
 def border_nodata_mask(valid, resolution, block_m=4.0, min_blocks=8, progress=print):
@@ -530,6 +559,25 @@ def points_near_polygon(x, y, poly_utm, rect, reach, resolution):
     ix = np.clip(((x - gx[0]) // cc).astype(np.int64), 0, len(gx) - 1)
     iy = np.clip(((y - gy[0]) // cc).astype(np.int64), 0, len(gy) - 1)
     return near[ix, iy]
+
+
+def cells_near_polygon(poly_utm, x_bins, y_bins, reach):
+    """Mask [len(x_bins)-1, len(y_bins)-1] of the grid cells inside the polygon
+    or within `reach` metres of it, and some more: it is worked out on blocks
+    of cells, always rounded outward."""
+    from scipy.ndimage import distance_transform_edt
+    b = 16
+    nx, ny = len(x_bins) - 1, len(y_bins) - 1
+    size = b * float(x_bins[1] - x_bins[0])
+    bx, by = -(-nx // b), -(-ny // b)
+    inside = polygon_inside_grid(poly_utm, x_bins[0] + (np.arange(bx) + 0.5) * size,
+                                 y_bins[0] + (np.arange(by) + 0.5) * size)
+    ring = densify_ring(poly_utm, size / 2)            # parts too thin to hold a block's centre
+    i = np.clip((ring[:, 0] - x_bins[0]) // size, 0, bx - 1).astype(np.int64)
+    j = np.clip((ring[:, 1] - y_bins[0]) // size, 0, by - 1).astype(np.int64)
+    inside[i, j] = True
+    near = distance_transform_edt(~inside) * size <= reach + 2 * size
+    return np.repeat(np.repeat(near, b, axis=0), b, axis=1)[:nx, :ny]
 
 
 def polygon_edge_distance(px, py, poly):
@@ -1294,6 +1342,18 @@ def auto_hillshade_cell(n_ground, covered_m2, width_m, height_m,
     if lim_mp > cell:
         cell, reason = math.ceil(lim_mp * 100) / 100, f'capped at {max_mpix:.0f} MP'
     return cell, reason, want
+
+
+def covered_area(drop, x_bins, y_bins, poly_utm, part):
+    """Square metres of kept ground inside `part` (e0, n0, e1, n1): cells with
+    data (`drop` marks the others) whose centre is in the polygon, if any."""
+    dx, dy = float(x_bins[1] - x_bins[0]), float(y_bins[1] - y_bins[0])
+    i0, i1 = (int(np.clip(round((e - x_bins[0]) / dx), 0, drop.shape[0])) for e in (part[0], part[2]))
+    j0, j1 = (int(np.clip(round((n - y_bins[0]) / dy), 0, drop.shape[1])) for n in (part[1], part[3]))
+    kept = ~drop[i0:i1, j0:j1]
+    if poly_utm is not None and kept.size:
+        kept &= polygon_inside_grid(poly_utm, x_bins[i0:i1] + dx / 2, y_bins[j0:j1] + dy / 2)
+    return float(kept.sum()) * dx * dy
 
 
 def push_pull_fill(zsum, wsum, relax=8):
@@ -2361,7 +2421,7 @@ def project_terrain(x, y, z, ground_mode, out_dir, bbox, poly_ll=None, resolutio
     else:
         # DEM, exactly as the export builds it
         dem, x_bins, y_bins, x0, y0, valid = build_dem(x, y, z, resolution, progress=say(2),
-                                                       extent=rect, return_valid=True)
+                                                       extent=rect, return_valid=True, poly_utm=poly_utm)
     drop = border_nodata_mask(valid, resolution, progress=say(2))
     del valid
     if spike_threshold > 0:
@@ -2782,7 +2842,7 @@ def main():
             dem, x_bins, y_bins, x0, y0, valid = build_dem(
                 x, y, z, args.resolution,
                 progress=lambda m: print(f"[2/7] {m}"),
-                extent=rect, return_valid=True,
+                extent=rect, return_valid=True, poly_utm=poly_utm,
             )
             drop = border_nodata_mask(valid, args.resolution,
                                       progress=lambda m: print(f"[2/7] {m}"))
@@ -3025,12 +3085,23 @@ def main():
                 k, n = parts_done[0], tcols * trows * (2 if hs_bytes and hs_mode == 'url' else 1)
                 parts_done[0] += 1
                 return part_progress(lambda m: print(f"[4c/7] {m}"), k, n, f"Part {k + 1} of {n}")
+            def tile_hillshade(g, frac):
+                # The cell follows how close the returns lie, so it needs the
+                # ground this tile really holds: a shaped area fills one tile
+                # and hardly touches the next, which an even share made far too coarse.
+                held = covered_area(drop, x_bins, y_bins, poly_utm, (g.e0, g.n0, g.e1, g.n1))
+                if held < 0.005 * g.width * g.height:
+                    # A sliver: the returns just outside the line would count too much. As dense as the rest.
+                    n = int(((x >= g.e0) & (x < g.e1) & (y >= g.n0) & (y < g.n1)).sum())
+                    held = n * covered_m2 / max(1, len(x))
+                # The even share stays the upper limit, so no tile gets coarser than it was.
+                return build_lidar_hillshade(x, y, z, g, min(held, covered_m2 * frac), mode=ground_mode,
+                                             max_px=args.hillshade_max_px, progress=lambda m: print(f"[4c/7] {m}"))[0]
             tile_files, tile_hs = make_tiles(
                 grid, tcols, trows, lambda e0, n0, e1, n1: UtmGrid(e0, n0, e1, n1, zone, south),
                 lambda g: fetch_satellite_texture(g, tex_size=args.tex_size, source=args.satellite_source,
                                                   progress=next_part()),
-                (lambda g, frac: build_lidar_hillshade(x, y, z, g, covered_m2 * frac, mode=ground_mode,
-                                                       max_px=args.hillshade_max_px)[0]) if hs_bytes and hs_mode == 'lidar'
+                tile_hillshade if hs_bytes and hs_mode == 'lidar'
                 else (lambda g, frac: fetch_imagery(g, args.tex_size, source='xyz', url_template=args.hillshade_url, progress=next_part()))
                 if hs_bytes and hs_mode == 'url' else None,
                 (lambda im, g: blank_outside(im, g, poly_utm)) if poly_utm is not None else None,
