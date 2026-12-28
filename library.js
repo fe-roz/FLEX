@@ -83,10 +83,11 @@ function safeName(name) {
 }
 // The project folder's layout (locked 2026-12-20): every file has one home by what it is; what it is about
 // (cave, survey, station, trip) is a FLEX tag. _Originals/ is made only while a project is being sorted.
-// Folders made before 2026-12-27 have the older list; they stay as they are until "Add shared folder" is pressed.
-const LAYOUT = ['Survey Data', 'Sketches', 'Carto', 'GIS', 'Media', 'Trip Reports', 'Library', 'Leads, Inventory and Rigging', 'Misc', 'Inbox'];
-const LAYOUT_IN = ['Carto/Finished Maps', 'Carto/Finished Maps/Older Maps', 'Carto/Working Carto'];
-const LAYOUT_OLD = ['Trip Packets', 'Inventory', 'FLEX'];
+// Leads, gear, rigging and the file list are in the workbook at the top. Folders made before 2026-12-28 have an older list;
+// they stay as they are until "Add shared folder" is pressed.
+const LAYOUT = ['Inbox', 'Survey Data', 'Sketches', 'Carto', 'GIS', 'Library', 'Media', 'Trips', 'Misc'];
+const LAYOUT_IN = ['Carto/Finished Maps', 'Carto/Finished Maps/Older Maps', 'Carto/Working Carto', 'Trips/Trip Reports'];
+const LAYOUT_OLD = ['Trip Reports', 'Trip Packets', 'Leads, Inventory and Rigging', 'Inventory', 'FLEX'];
 // A shared folder is for people, with or without FLEX: what FLEX makes for itself goes inside .flex (.flex/made/). A project in
 // FLEX's own folder on this computer has it in FLEX/, and so does a shared one from before 2026-12-28 for what is there already.
 const ownPlace = d => FILES.within(PROJECTS_DIR, d) || projects().some(p => p.private && p.dir && absDir(p.dir) === d);
@@ -109,7 +110,8 @@ const isEmptyFolder = d => fs.readdirSync(d).every(n => n.startsWith('.') || /^(
  *  in a folder people have organized already. */
 function makeFolder(dir, id, name, { layout = true, shared = layout } = {}) {
   FILES.guardWrite(dir);
-  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(layout ? LAYOUT.concat(LAYOUT_IN) : [])) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  const older = ['Trip Reports', 'Trip Packets'].some(d => fs.existsSync(path.join(dir, d)));          // its trips have a place: no second one
+  for (const d of ['.flex/logs/project', '.flex/logs/docs', '.flex/renders', '.flex/blobs', '.flex/attic'].concat(layout ? LAYOUT.concat(LAYOUT_IN).filter(d => !older || !/^Trips\b/.test(d)) : [])) fs.mkdirSync(path.join(dir, d), { recursive: true });
   const pf = path.join(dir, '.flex', 'project.json');
   if (!fs.existsSync(pf)) fs.writeFileSync(pf, JSON.stringify({ id, name, created: new Date().toISOString(), folders: shared ? 'shared' : 'none' }, null, 1));
   const fi = path.join(dir, '.flex', 'files.json');

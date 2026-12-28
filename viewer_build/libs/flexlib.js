@@ -753,8 +753,9 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     if (home[0] && (!inside || home.filter(Boolean).length > files.length / 2)) set(home[0][1], home[0][2]);
     else if (inside && home.some(h => h && h[2] === 'Survey Data')) set('Survey data', 'Survey Data');
     else if (has(/topodroid|\btdr\b/i)) set('Survey data', 'Survey Data');
-    else if (has(/\b(trip|field) ?(report|notes)\b|\breport\b/i) && !has(/\b(geolog|science|study)/i)) set('trip-report', 'Trip Reports');
-    else if (has(/\b(leads?|gear|inventory|rigging)\b/i) && !papers) set('other', 'Leads, Inventory and Rigging');
+    else if (has(/\btrip ?packets?\b/i)) set('other', dirs.includes('Trip Packets') ? 'Trip Packets' : 'Trips/Trip Packets');
+    else if (has(/\b(trip|field) ?(report|notes)\b|\breport\b/i) && !has(/\b(geolog|science|study)/i)) set('trip-report', dirs.includes('Trips') ? 'Trips/Trip Reports' : 'Trip Reports');
+    else if (has(/\b(leads?|gear|inventory|rigging)\b/i) && !papers) set('other', 'Leads, Inventory and Rigging');                 // (an older project's folder: now they are in the workbook)
     else if (has(/\b(topo|geolog\w*|surface|contours?|aerial|hillshade|lidar)\b/i) && has(/\bmap\b/i)) set('GIS', 'GIS');
     else if (papers && has(/\bmap\b/i)) set('map', 'Carto/Finished Maps');
     else if (has(/\b(article|newsletter|journal|bulletin|paper|thesis|geology|hydrology|biology|dye trace|history)\b/i)) set('letter', 'Library');

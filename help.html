@@ -495,18 +495,18 @@ npm install</pre>
 <p><b>Project index.html:</b> for a project in FLEX's own folder on this computer, FLEX writes a page for reading without FLEX: the caves, and for each its leads (open first, closed folded away, with every field), rigging notes and links to every file tagged to it, then surface leads and project files tagged to no cave, with a search box. It is rewritten a moment after each change; change things in FLEX, not in the page. The page loads nothing from the internet.</p>
 <p id="move"><b>Move…</b> In <svg class="ico" width="14" height="14"><use href="#i-doc"/></svg> Docs › Project folder, each file and folder has a <b>Move…</b> button (on hover). Move files with it rather than in Explorer or Finder: FLEX moves the file, the document it belongs to keeps its pages and tags and finds its original in the new place, and every Compass project (<code>.mak</code>) in the folder that names a moved survey file is updated so Compass still opens it. Nothing is ever moved over an existing file.</p>
 <p>In a shared folder each computer writes only its own log in <code>.flex</code>, so nobody overwrites anybody. While a project is open FLEX looks for new changes from other computers every few seconds and says who added them. Copies a sync service makes when two computers write at once (<code>log-… (1).jsonl</code>) are read too, each change once.</p>
-<p>A shared project folder has the same layout everywhere. A file goes in the folder for <b>what it is</b>; what it is <b>about</b> (cave, survey, station, trip) is a tag in FLEX. In a project only in FLEX, or from an older FLEX (or someone else's), a folder is made when a file is first filed there.</p>
+<p>A new shared project folder has the same layout everywhere; one made earlier keeps the folders it has. A file goes in the folder for <b>what it is</b>; what it is <b>about</b> (cave, survey, station, trip) is a tag in FLEX. In a project only in FLEX, or from an older FLEX (or someone else's), a folder is made when a file is first filed there.</p>
 <pre>Sample Area/
+  Sample Area - Overview.xlsx   <span style="color:var(--muted)">leads, gear, rigging notes and the list of files</span>
+  Inbox/               <span style="color:var(--muted)">new files waiting to be sorted</span>
   Survey Data/         <span style="color:var(--muted)">the Compass project and every survey file (a cave's own in Survey Data/&lt;cave&gt;/)</span>
   Sketches/            <span style="color:var(--muted)">scanned notes and sketches (FLEX files them in Sketches/&lt;cave&gt;/…)</span>
   Carto/               <span style="color:var(--muted)">cave maps: Finished Maps/ (Older Maps/ inside) and Working Carto/</span>
   GIS/                 <span style="color:var(--muted)">surface and geology maps, DEMs, aerials</span>
+  Library/             <span style="color:var(--muted)">articles, reports, letters</span>
   Media/               <span style="color:var(--muted)">photos and video</span>
-  Library/             <span style="color:var(--muted)">articles, reports, permits, letters</span>
-  Trip Reports/
-  Leads, Inventory and Rigging/   <span style="color:var(--muted)">the project's spreadsheets</span>
-  Misc/                <span style="color:var(--muted)">files that belong nowhere else</span>
-  Inbox/               <span style="color:var(--muted)">new files waiting to be sorted</span>
+  Trips/               <span style="color:var(--muted)">Trip Reports/ inside, and Trip Packets/ if the project has them</span>
+  Misc/                <span style="color:var(--muted)">permits and files that belong nowhere else</span>
   .flex/               <span style="color:var(--muted)">FLEX's information — don't edit</span>
     project.json       <span style="color:var(--muted)">id and name</span>
     logs/              <span style="color:var(--muted)">one log per computer; only ever added to</span>
