@@ -128,6 +128,22 @@ async def main():
         ok('the scan was there to swipe', await ev('!!document.querySelector("#ff-gallery .ffg-stage")'))
         await wait(500); await ev('delete ffD.docs.__t; document.getElementById("__tap").remove()')
 
+        # The screen may go off after 5 minutes (the app counts them), not while a track is recorded or the map follows you
+        await ev('window.__ka = []; window.AndroidHost = { setKeepAwake: v => __ka.push(v) }')
+        state = lambda: ev('[gpsState, __ka.splice(0)]')
+        while await ev('gpsState') != 0: await gps()
+        await wait(700); await state()
+        await gps(); await wait(700); ok('screen: the pin alone does not hold it on', await state() == [1, []])
+        await gps(); await wait(700); ok('screen: held on in Follow', await state() == [2, [True]])
+        await gps(); await wait(700); ok('screen: still held in Head-up, said once', await state() == [3, []])
+        await gps(); await wait(700); ok('screen: let go when Follow ends', await state() == [0, [False]])
+        await ev('recStart()'); ok('screen: held on while recording', (await state())[1] == [True])
+        while await ev('gpsState') != 2: await gps()
+        while await ev('gpsState') != 0: await gps()
+        await wait(700); ok('screen: Follow on and off while recording changes nothing', await state() == [0, []])
+        await ev('recStop()'); ok('screen: let go when the recording stops', (await state())[1] == [False])
+        await ev('delete window.AndroidHost')
+
         # Fly: rests untouched, flies on with a stick held still
         await ev('document.getElementById("btn-fly").click()'); await rest()
         await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440)

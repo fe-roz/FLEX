@@ -99,7 +99,8 @@ maps, notes and tracks stay on the phone.
   tiles, to stay within iOS memory limits.
 - Update-only zips are not supported; import the full export again.
 - Exports without a `terrain.glb` file inside must be exported again.
-- The screen locks as usual; Android keeps it on.
+- The screen locks as usual; Android keeps it on for 5 minutes after the last
+  touch, and as long as a track is being recorded or Follow is on.
 
 ## Tests
 

@@ -202,6 +202,10 @@ needs no new storage and travels in the sync file as it is.
 The viewer is bundled in the app, not taken from each export, so a viewer fix
 reaches every map with one rebuild; it reads every older export layout.
 
+The screen goes off 5 minutes after the last touch (`ScreenSleep.kt`), or later
+if the phone's own screen timeout is longer. It stays on while a track is being
+recorded, in Follow and Head-up, and while a map is being imported.
+
 ## Build
 
 Android Studio or the SDK command-line tools, JDK 17.
@@ -216,7 +220,7 @@ publish it.
 
 To offer the build for download in FLEX (Process → 4 · Send to phone → FLEX
 Field app), copy it to `android/FLEX-Field-<versionName>.apk` in the FLEX folder
-that runs, for example `android/FLEX-Field-2.6.apk`. FLEX shows the highest
+that runs, for example `android/FLEX-Field-2.7.apk`. FLEX shows the highest
 version there, and warns when it is below `versionName` in
 `app/build.gradle.kts`, so raise that number with every build handed out.
 `*.apk` is git-ignored; keep it that way.
