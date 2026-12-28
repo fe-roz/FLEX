@@ -101,7 +101,7 @@ class ScanOcr(private val lib: LibStore, private val maps: MapStore) {
         val ext = ref.substringAfter('.', "").lowercase().let { if (it == "jpeg") "jpg" else it }
         if (LibStore.TOKEN_RE.matches(h)) return lib.tmpAny(h)
         if (!LibStore.HASH_RE.matches(h)) return null
-        val exts = if (ext in IMAGE_EXTS) listOf(ext) else IMAGE_EXTS
+        val exts = (listOf(ext) + IMAGE_EXTS).filter { it in IMAGE_EXTS }.distinct()      // an export carries a page as webp, whatever it is in the project
         val export = maps.exportDir(mapId)
         for (x in exts) {
             lib.blobFile("$h.$x")?.let { return it }

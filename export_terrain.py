@@ -3161,7 +3161,9 @@ def main():
             # Documents of the project that belong to these caves: docs.json + one file per page
             docs_json = None
             if args.docs and os.path.exists(args.docs):
-                docs_side, docs_files = load_docs(args.docs, progress=lambda m: print(f"[6/7] {m}"))
+                import export_pages
+                docs_side, docs_files = load_docs(args.docs, progress=lambda m: print(f"[6/7] {m}"),
+                                                  shrink=lambda ps: export_pages.shrink(ps, Path(tmp) / 'pages'))
                 if docs_side['entries'] or docs_side['pages']:          # pages alone: the photos of inventories
                     zf.writestr('docs.json', json.dumps(docs_side, separators=(',', ':')))
                     for zname, fpath in docs_files:

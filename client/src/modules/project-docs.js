@@ -248,6 +248,7 @@
       g = el('div'); g.id = 'pj-gallery';
       g.innerHTML = '<div class="pjg-bar"><div class="pjg-title"></div><div class="pjg-btns"></div></div><div class="pjg-stage"><button class="pjg-prev">‹</button><div class="pjg-view"></div><button class="pjg-next">›</button></div><div class="pjg-tags"></div>';
       document.body.appendChild(g);
+      galleryZoom(g.querySelector('.pjg-view'));
       g.querySelector('.pjg-prev').addEventListener('click', () => galleryShow(pj.gallery.i - 1));
       g.querySelector('.pjg-next').addEventListener('click', () => galleryShow(pj.gallery.i + 1));
       document.addEventListener('keydown', e => {
@@ -259,6 +260,29 @@
     }
     g.classList.add('open');
     galleryShow(pj.gallery.i);
+  }
+  // Zoom on a page: wheel at the pointer, drag to move, double click closer and back. The zoom is the page's (pj.gallery.at:
+  // which picture, z, x, y), so turning the page starts from the whole page and a redraw of the same one keeps it.
+  const galleryImg = v => v.querySelector(':scope > img.pjg-img');
+  function galleryPlace(v) {
+    const im = galleryImg(v), G = pj.gallery;
+    if (!im || !G) return;
+    const src = im.getAttribute('src'), rot = +im.dataset.rot || 0, turned = rot % 180 !== 0;
+    if (!G.at || G.at.src !== src) G.at = { src, z: 1, x: 0, y: 0 };
+    if (im.clientWidth) Object.assign(G.at, FL.pageKeepIn(G.at, { w: turned ? im.clientHeight : im.clientWidth, h: turned ? im.clientWidth : im.clientHeight }));
+    im.style.transform = `translate(${G.at.x}px, ${G.at.y}px) scale(${G.at.z}) rotate(${rot}deg)`;
+    im.style.cursor = G.at.z > 1 ? 'grab' : 'zoom-in';
+  }
+  function galleryZoom(v) {
+    let drag = null;
+    const zoom = (e, z) => { const G = pj.gallery, r = v.getBoundingClientRect(); Object.assign(G.at, FL.pageZoom(G.at, { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }, z)); galleryPlace(v); };
+    const on = () => pj.gallery && pj.gallery.at && galleryImg(v);
+    v.addEventListener('wheel', e => { if (!on()) return; e.preventDefault(); zoom(e, pj.gallery.at.z * Math.exp(-Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode ? 33 : 1))) / 500)); }, { passive: false });
+    v.addEventListener('dblclick', e => { if (on()) zoom(e, pj.gallery.at.z > 1 ? 1 : 3); });
+    v.addEventListener('pointerdown', e => { if (e.button || !on() || pj.gallery.at.z === 1) return; e.preventDefault(); v.setPointerCapture(e.pointerId); drag = { x: e.clientX - pj.gallery.at.x, y: e.clientY - pj.gallery.at.y }; });
+    v.addEventListener('pointermove', e => { if (!drag || !on()) return; pj.gallery.at.x = e.clientX - drag.x; pj.gallery.at.y = e.clientY - drag.y; galleryPlace(v); });
+    ['pointerup', 'pointercancel'].forEach(n => v.addEventListener(n, () => { drag = null; }));
+    window.addEventListener('resize', () => galleryPlace(v));
   }
   function galleryClose() { pj.gallery = null; const g = $('pj-gallery'); if (g) { stopVideos(g); g.classList.remove('open'); } }
   const isVideoName = n => /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(n || '');
@@ -316,9 +340,9 @@
     else if (p) {
       const im = el('img', 'pjg-img'); im.src = blobUrl(p);
       const rot = p.rot || 0;
-      im.style.transform = `rotate(${rot}deg)`;
+      im.dataset.rot = rot; im.draggable = false; im.addEventListener('load', () => galleryPlace(v));
       if (rot % 180) { im.style.maxWidth = 'calc(100vh - 140px)'; im.style.maxHeight = 'calc(100vw - 120px)'; }
-      v.appendChild(im);
+      v.appendChild(im); galleryPlace(v);
     }
     const tg = g.querySelector('.pjg-tags');
     const notes = FL.notesOn(pj.P, FL.T.doc(d.id));
@@ -345,7 +369,8 @@
     bb.appendChild(btn('✕', galleryClose));
     const v = g.querySelector('.pjg-view');
     const playing = v.querySelector('video');
-    if (!(playing && playing.dataset.src === url)) { stopVideos(v); v.textContent = ''; v.appendChild(vid ? videoEl(url, null) : Object.assign(el('img', 'pjg-img'), { src: url })); }
+    if (!(playing && playing.dataset.src === url)) { stopVideos(v); v.textContent = ''; v.appendChild(vid ? videoEl(url, null) : Object.assign(el('img', 'pjg-img'), { src: url, draggable: false })); }
+    const im = galleryImg(v); if (im) { im.addEventListener('load', () => galleryPlace(v)); galleryPlace(v); }
     g.querySelector('.pjg-tags').textContent = 'A file of the project folder (not a document yet).';
     g.querySelector('.pjg-prev').disabled = g.querySelector('.pjg-next').disabled = true;
   }

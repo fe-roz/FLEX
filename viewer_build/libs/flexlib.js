@@ -1324,6 +1324,18 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     ((d && d.pages) || []).forEach(p => ((p && p.targets) || []).forEach(t => { if (!out.includes(t)) out.push(t); }));
     return out;
   }
+  // Zooming a page picture that sits centred in its frame. v: { z, x, y } (times the fitted size, and how far its middle is
+  // from the frame's middle, in pixels). at: the point that stays put, from the frame's middle. An edge of the page goes to the middle of the frame, no farther.
+  const PAGE_ZOOM = 10;
+  function pageZoom(v, at, z) {
+    const n = Math.max(1, Math.min(PAGE_ZOOM, z)), k = n / v.z;
+    return n === 1 ? { z: 1, x: 0, y: 0 } : { z: n, x: at.x - (at.x - v.x) * k, y: at.y - (at.y - v.y) * k };
+  }
+  // page: its fitted size { w, h } as seen (turned pages: already swapped).
+  function pageKeepIn(v, page) {
+    const f = (o, p) => { const m = v.z > 1 ? p * v.z / 2 : 0; return Math.max(-m, Math.min(m, o)); };
+    return { z: v.z, x: f(v.x, page.w), y: f(v.y, page.h) };
+  }
   const hasPageTags = d => ((d && d.pages) || []).some(p => p && p.targets && p.targets.length);
   // Is a document in project S (tagged to it, or to anything of it)?
   function docInProject(d, S) {
@@ -3178,7 +3190,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     T, parseTarget, sameLeads, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, rigState, rigLook, surveyPath, ropeCurve, ROPE_GLSL, drawRigIcon, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
-    DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
+    pageZoom, pageKeepIn, DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
     segmentsOf, segmentIndex, segmentsAt, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,

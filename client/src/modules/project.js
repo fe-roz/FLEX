@@ -167,7 +167,8 @@
   .pj-video { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
   .pj-video video { background: #000; max-width: calc(100vw - 120px); max-height: calc(100vh - 160px); }
   .pj-video-note { font-size: 11px; opacity: .75; margin-top: 4px; display: none; }
-  .pjg-img { max-width: calc(100vw - 120px); max-height: calc(100vh - 140px); background: #fff; transition: transform .15s; }
+  .pjg-img { max-width: calc(100vw - 120px); max-height: calc(100vh - 140px); background: #fff; }
+  .pjg-view:has(> img.pjg-img) { overflow: hidden; }
   .pjg-pdf { width: calc(100vw - 120px); height: calc(100vh - 140px); border: 0; background: #fff; }
   .pjg-prev, .pjg-next { font-size: 40px; width: 50px; background: none; border: none; color: #fff; cursor: pointer; }
   .pjg-prev:disabled, .pjg-next:disabled { opacity: .15; }

@@ -37,12 +37,18 @@ def docs_page_file(h, ext):
     return f'docs_{h}.{ext}'
 
 
-def load_docs(path, progress=print):
+def load_docs(path, progress=print, shrink=None):
     """Read the job's docs input (written by export_docs.js): {project, caves,
     entries, pages: [{h, ext, path}]}. Returns (sidecar dict, [(zip name, Path)])
-    with only pages whose file exists and fits DOCS_TOTAL_CAP."""
+    with only pages whose file exists and fits DOCS_TOTAL_CAP. shrink(paths) ->
+    {path: smaller copy} (export_pages.py) is asked about the documents' pages;
+    a page keeps its own sha256 as its name, whatever its copy's type."""
     raw = json.loads(Path(path).read_text(encoding='utf-8'))
     pages, files, total, seen = [], [], 0, set()
+    small = {}
+    if shrink:
+        mine = {str(p.get('h')) for e in raw.get('entries') or [] for p in (e.get('pages') or []) + (e.get('add') or []) if isinstance(p, dict)}
+        small = shrink([p['path'] for p in raw.get('pages') or [] if p.get('path') and str(p.get('h')) in mine])      # (an inventory's photos: as they are)
     for pg in raw.get('pages') or []:
         h, ext, fp = str(pg.get('h') or ''), str(pg.get('ext') or ''), pg.get('path')
         if len(h) != 64 or ext not in DOCS_IMAGE_EXT or not fp or (h, ext) in seen:
@@ -50,9 +56,13 @@ def load_docs(path, progress=print):
         f = Path(fp)
         if not f.is_file():
             continue
+        if str(fp) in small:
+            f = small[str(fp)]
+            ext = f.suffix[1:]
         size = f.stat().st_size
         if total + size > DOCS_TOTAL_CAP:
-            progress(f"  Documents: page limit reached ({DOCS_TOTAL_CAP // 1048576} MB), some pages left out")
+            left = len(raw.get('pages') or []) - len(pages)
+            progress(f"  ⚠ Documents: page limit reached ({DOCS_TOTAL_CAP // 1048576} MB), {left} page(s) left out")
             break
         total += size
         seen.add((h, ext))
