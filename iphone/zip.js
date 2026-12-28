@@ -6,11 +6,25 @@ const END_RECORD = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 const END_RECORD_SIZE = 22;
 const DIRECTORY_ENTRY_SIZE = 46;
+const LARGE_FIELD = 0x0001, IS_LARGE = 0xffffffff;   // a number too big for its place is in the entry's extra field instead
 const LOCAL_HEADER_SIZE = 30;
 const MAX_COMMENT_SIZE = 0xffff;
 const STORED = 0, DEFLATED = 8;
 
 async function viewOf(blob) { return new DataView(await blob.arrayBuffer()); }
+
+/** The entry's packed size, size and offset. Python moves them to the extra field from 2 GB on. */
+function numbersOf(directory, at, extraStart) {
+  const numbers = { size: directory.getUint32(at + 24, true), packedSize: directory.getUint32(at + 20, true), offset: directory.getUint32(at + 42, true) };
+  const large = Object.keys(numbers).filter(key => numbers[key] === IS_LARGE);     // stored in this order
+  const extraEnd = extraStart + directory.getUint16(at + 30, true);
+  for (let field = extraStart; large.length && field + 4 <= extraEnd; field += 4 + directory.getUint16(field + 2, true)) {
+    if (directory.getUint16(field, true) !== LARGE_FIELD) continue;
+    large.splice(0).forEach((key, i) => { numbers[key] = Number(directory.getBigUint64(field + 4 + 8 * i, true)); });
+  }
+  if (large.length) throw new Error('That zip is damaged.');
+  return numbers;
+}
 
 /** Lists a zip's files as a Map: name → { method, packedSize, size, offset }. */
 async function listZip(file) {
@@ -34,9 +48,7 @@ async function listZip(file) {
     const name = new TextDecoder().decode(new Uint8Array(directory.buffer, at + DIRECTORY_ENTRY_SIZE, nameLength));
     entries.set(name, {
       method: directory.getUint16(at + 10, true),
-      packedSize: directory.getUint32(at + 20, true),
-      size: directory.getUint32(at + 24, true),
-      offset: directory.getUint32(at + 42, true),
+      ...numbersOf(directory, at, at + DIRECTORY_ENTRY_SIZE + nameLength),
     });
     at += DIRECTORY_ENTRY_SIZE + nameLength + directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
   }
