@@ -259,8 +259,10 @@
     // Notes, leads and documents hang on caves: a file nobody's cave covers becomes one.
     const covered = FL.liveCaves(pj.P).some(cv => (cv.sources || []).some(s => s.file === c.name)) || pj.P.aliases[c.name];
     if (!covered) {
-      const cid = FL.uid(10);
-      await record('cave.set', { cave: cid, name: c.name.replace(/\.(plt|json)$/i, '').slice(0, 60), sources: [{ file: c.name }] }, null, { quiet: true });
+      const name = c.name.replace(/\.(plt|json)$/i, '').slice(0, 60);
+      // A cave of that name with no file yet (made from the spreadsheet or by hand) is this one: its notes and leads stay with it.
+      const had = FL.caveForName(pj.P, c.name) || FL.caveForName(pj.P, name), bare = had && !(pj.P.caves[had].sources || []).length ? had : null, cid = bare || FL.uid(10);
+      await record('cave.set', Object.assign({ cave: cid }, bare ? {} : { name }, { sources: [{ file: c.name }] }), null, { quiet: true });
       await record('cave.alias', { cave: cid, alias: c.name }, null, { quiet: true });
     }
   }

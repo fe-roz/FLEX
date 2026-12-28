@@ -308,5 +308,5 @@
   setInterval(sync, 3000);                             // suggestions arriving, project data loading
   sync();
   const DOCK_OF = { '#perfCollapsible': 'perf', '#settingsCollapsible': 'settings', '#flex-guide': 'help' };
-  window._rail = { guide, guideClose, dock: dockOpen, dockClose, dockOpenName, open: sel => { if (DOCK_OF[sel]) { if (dockOpenName() !== DOCK_OF[sel]) dockOpen(DOCK_OF[sel]); return; } const b = rail.querySelector(`[data-target="${sel}"]`); const t = document.querySelector(sel); if (b && t && !t.classList.contains('show')) b.click(); } };
+  window._rail = { guide, guideClose, dock: dockOpen, dockClose, dockOpenName, open: sel => { if (DOCK_OF[sel]) { if (dockOpenName() !== DOCK_OF[sel]) dockOpen(DOCK_OF[sel]); return; } const b = rail.querySelector(`[data-target="${sel}"]`); const t = document.querySelector(sel); if (b && t && !t.classList.contains('show')) { viaTab = true; try { b.click(); } finally { viaTab = false; } } } };     // viaTab: with another tab of the icon open, the icon would close the panel
 })();
