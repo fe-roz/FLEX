@@ -579,7 +579,7 @@
   function showPhotos(photos, i) {
     css();
     const old = document.getElementById('inv-photo'); if (old) old.remove();
-    const w = mk('div'); w.id = 'inv-photo';
+    const w = mk('div'); w.id = 'inv-photo'; if (typeof noFlick === 'function') noFlick(w);       /* (viewer.html) */
     const img = mk('img'), cap = mk('div', 'ip-cap'), x = mk('button', 'ip-x', '✕'), pv = mk('button', 'ip-nav ip-prev', '‹'), nx = mk('button', 'ip-nav ip-next', '›');
     img.alt = 'photo';
     let k = i || 0, z = 1, tx = 0, ty = 0;
