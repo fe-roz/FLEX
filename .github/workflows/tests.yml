@@ -1,24 +1,25 @@
-# Runs FLEX's tests on every pull request (only those the change can affect) and on every push to main (all of them).
+# Runs FLEX's tests: all of them for main, only those the change can affect for a pull request into another branch.
+# Merging into main needs the check "Tests passed".
 # See tools/ci/README.md.
 name: Tests
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request stops the run of the push before. Every push to main is tested.
+# A new push to a pull request stops the run of the push before. Every push to main or dev is tested.
 concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
   # A pull request is checked out merged into its target: HEAD^1 is the target without it.
-  CHANGED: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+  CHANGED: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '--changed=HEAD^1' || '' }}
 
 jobs:
   pick:
@@ -111,7 +112,7 @@ jobs:
           python tools/flexfield_tests/test_screen_sleep.py
           python tools/test_export_update.py
 
-  # One result for the whole run. To make tests block merging, require this check: tools/ci/README.md.
+  # One result for the whole run: the check that main requires (tools/ci/README.md).
   result:
     name: Tests passed
     needs: [pick, suite, android]

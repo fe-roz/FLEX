@@ -122,6 +122,19 @@ and then opens export zips offline.
 
 ---
 
+## Changing FLEX: tests and branches
+
+**All tests must be green to merge into `main`.** Open a pull request into `main`
+and GitHub runs the whole suite, which takes a few minutes. Merge when the check
+**Tests passed** is green.
+
+Making many small changes? Merge them into the `dev` branch first. Pull requests
+into `dev` run only the tests your change can affect, and a red test does not
+block them. When `dev` is ready, open one pull request from `dev` into `main`.
+
+To run the same tests on your computer first: `node tools/run_tests.js --changed`.
+Setup, and how to add a test: [`tools/ci/README.md`](tools/ci/README.md).
+
 ## Status and credits
 
 Still rough in places. `PotreeCopied/` is a vendored copy of

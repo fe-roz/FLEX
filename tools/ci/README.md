@@ -2,12 +2,11 @@
 
 GitHub runs the tests by itself (`.github/workflows/tests.yml`):
 
-- **On a pull request:** only the tests your change can affect.
-- **On a push to `main`:** all of them, in case the picking missed something.
+- **Pull request into `main`:** all tests. They must be green to merge.
+- **Pull request into another branch, such as `dev`:** only the tests your change can affect. They do not block.
+- **Push to `main` or `dev`:** all tests.
 
-A red cross does not stop anyone from merging, for now.
-
-| Suite | What it tests | Runs when you change |
+| Suite | What it tests | Picked when you change |
 |---|---|---|
 | `js` | server, project library, map tools, phone viewer rules | a file one of its tests needs |
 | `python` | terrain, LiDAR, exports, trees, routes | a file one of its tests needs |
@@ -48,7 +47,14 @@ workflow or `package.json` runs everything.
 
 The summary of a run lists changed files that no test looks at.
 
-## Make them block merging
+## The rule that blocks merging
 
-On GitHub: Settings → Branches → add a rule for `main` → Require status checks to pass → **Tests passed**. That one
-check is always there and stands for all suites, also when a change needs none of them.
+An admin of the repo sets this once on GitHub: Settings → Branches → Add branch ruleset.
+
+1. Name it `main`, set Enforcement status to **Active**, and leave the bypass list empty.
+2. Target branches: include the default branch.
+3. Tick **Require a pull request before merging** (0 approvals is fine).
+4. Tick **Require status checks to pass** and **Require branches to be up to date before merging**, then add the
+   check **Tests passed**. It stands for all suites.
+
+From then on nobody can push straight to `main`.
