@@ -62,6 +62,35 @@ const LOG = [rig('R1', 'S1', { no: 1, where: 'Bell pitch', drop: 13, rope: 20, i
   ok('the end taken away: the mark stays', by('rig-R5').mark && !by('rope-R5').id && await p.evaluate(() => window._pj.P.rigs.R5.fields.end == null));
   await win('R2', async () => { await p.evaluate(() => [...document.querySelectorAll('.pj-modal-box .pj-chips button')].find(q => q.textContent.trim() === 'Yes').click()); }); e = await E();
   ok('rigged now: green, unbroken', by('rope-R2').color === '#3ddc6e' && by('rope-R2').gap === 0, by('rope-R2'));
+  // Picked on the map: the window steps aside, a click takes the nearest station, whatever is on it
+  const pt = st => p.evaluate(n => { const v = window.cesiumViewer, w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, window._pjApi.stationPos('c1', n)), r = v.canvas.getBoundingClientRect(); return [r.left + w.x, r.top + w.y]; }, st);
+  const picking = () => p.evaluate(() => ({ on: window._stationPick.on(), bar: (document.querySelector('.sp-bar') || {}).textContent || '', name: (document.querySelector('.sp-name') || {}).textContent || '', modal: [...document.querySelectorAll('.pj-modal')].filter(q => q.style.display !== 'none').length, rope: window.cesiumViewer.entities.values.filter(q => q.polyline && q.polyline.material.getType && q.polyline.material.getType() === 'FlexRope').length }));
+  const onMap = k => p.evaluate(k => document.querySelector(`.pj-modal-box [data-k=${k}]`).closest('.pj-f').querySelector('[data-act=pick-station]').click(), k);
+  const press = t => p.evaluate(t => [...document.querySelectorAll('.pj-modal button')].find(q => q.textContent.trim() === t).click(), t);
+  await look('S4', 70, -12); await clear();
+  const n1 = await p.evaluate(() => { window._pjRig.edit('c1', 'S3', null); return window._pjRig.all().length; }); await p.waitForSelector('.sp-bar');
+  let k = await picking(); ok('a new note at a station: straight to its end, the window out of the way', k.on && /end station, from S3/.test(k.bar) && !k.modal, k);
+  [x, y] = await pt('S5'); await p.mouse.move(x + 30, y + 12); await p.waitForTimeout(300); await p.mouse.move(x + 22, y + 9); await p.waitForTimeout(600);
+  k = await picking(); ok('under the mouse: the station named, the rope drawn to it', k.name === 'S5' && k.rope === 1, k); await shot('pick-end');
+  await p.mouse.click(x + 22, y + 9); await p.waitForTimeout(500);
+  k = await picking(); ok('a click beside it takes it', !k.on && !k.bar && k.modal === 1 && !k.rope && await val('end') === 'S5' && await val('station') === 'S3', [k, await val('end')]); await shot('pick-window');
+  // the start, at a station with a carabiner on it
+  await onMap('station'); [x, y] = await pt('S6'); await p.mouse.move(x, y - 20); await p.waitForTimeout(400); await p.mouse.click(x, y - 20); await p.waitForTimeout(500);
+  ok('a click on a carabiner takes its station', await val('station') === 'S6' && !(await picking()).on, await val('station'));
+  await onMap('station'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); k = await picking();
+  ok('Esc: back in the window, nothing changed', !k.on && k.modal === 1 && await val('station') === 'S6', k);
+  await onMap('end'); await p.mouse.click(520, 660); await p.waitForTimeout(300); k = await picking();
+  ok('no station there: still picking', k.on && !k.modal, k);
+  const views = () => p.evaluate(() => { const c = window.cesiumViewer.camera.positionWC; return [c.x, c.y, c.z].map(Math.round).join(); }), v0 = await views();
+  await p.mouse.move(400, 400); await p.mouse.down({ button: 'right' }); await p.mouse.move(400, 330, { steps: 4 }); await p.mouse.up({ button: 'right' }); await p.waitForTimeout(400);
+  await p.mouse.wheel(0, -400); await p.waitForTimeout(700);
+  ok('the map still moves while picking', (await views()) !== v0 && (await picking()).on, [v0, await views()]);
+  await p.keyboard.press('Escape'); await press('Cancel'); await p.waitForTimeout(200);
+  ok('cancelled: nothing kept', await p.evaluate(() => window._pjRig.all().length) === n1 && !(await p.evaluate(() => document.querySelector('.pj-modal'))));
+  await clear(); await look('S4', 70, -12); [x, y] = await pt('S4'); await p.mouse.click(x, y); await p.waitForTimeout(700); s = await state();
+  ok('and clicks select again', s.level === 'station' && s.station === 'S4', s);
+  await p.evaluate(() => { window._pjRig.edit('c1', 'S4', null); }); await p.waitForSelector('.sp-bar'); await p.evaluate(() => [...document.querySelectorAll('.sp-bar button')].find(q => /No end station/.test(q.textContent)).click()); await p.waitForTimeout(200);
+  ok('"No end station" goes on without', await val('end') === '' && (await picking()).modal === 1); await press('Cancel');
   ok('no errors, the shader compiles', !errs.length, errs);
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
