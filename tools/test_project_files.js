@@ -59,7 +59,7 @@ function doc(pid, rel, text) {
   ok('a folder with files in it already: no folders added', !at('GIS') && !at('Carto') && !at('Inbox') && !at('Trip Packets'), fs.readdirSync(to));
   ok('what FLEX made goes inside .flex, a survey export stays in sight, a file made by hand where it was', at('.flex', 'made', 'Maps', 'Hill', '1', '2', '3.png') && !at('FLEX', 'Maps') && at('Survey Data', 'Survey exports', 'Pit A', 'Pit A.csv') && at('FLEX', 'mine too.txt') && !at('Read me.txt') && !at('Project index.html') && at('.flex', 'Read me.txt'));
   lib.setProject('p5', 'New Area'); const to5 = mk(drive, 'New Area'); await F.addSharedFolder('p5', { path: to5 });
-  ok('an empty folder gets the folder list', lib.LAYOUT.every(d => fs.existsSync(path.join(to5, d))) && ['Carto/Finished Maps/Older Maps', 'Carto/Working Carto', 'GIS', 'Leads, Inventory and Rigging'].every(d => fs.existsSync(path.join(to5, d))) && fs.readdirSync(to5).sort().join() === lib.LAYOUT.concat('.flex').sort().join(), fs.readdirSync(to5));
+  ok('an empty folder gets the folder list', lib.LAYOUT.join() === 'Inbox,Survey Data,Sketches,Carto,GIS,Library,Media,Trips,Misc' && lib.LAYOUT.every(d => fs.existsSync(path.join(to5, d))) && ['Carto/Finished Maps/Older Maps', 'Carto/Working Carto', 'GIS', 'Trips/Trip Reports'].every(d => fs.existsSync(path.join(to5, d))) && fs.readdirSync(to5).sort().join() === lib.LAYOUT.concat('.flex').sort().join(), fs.readdirSync(to5));
   ok('its files and records came along; what was there stayed', lib.blobPath(a.h + '.pdf') === path.join(to, 'Sketches', 'Pit A', 'plan.pdf') && lines(lib.read('p-p1')).length === 1 && docPath('p1', a.id) === 'Sketches/Pit A/plan.pdf' && fs.readFileSync(path.join(to, 'mine.txt'), 'utf8') === 'already here');
   ok('the old folder stays as it was', snap(home) === homeBefore);
   const e = lib.append('p-p1', { op: 'note.set', note: 'n1', target: 'station:c1:A1', text: 'after', who: 'Tester' });
@@ -72,9 +72,9 @@ function doc(pid, rel, text) {
   ['Survey Data', 'Trip Packets', 'Inventory', 'Inbox'].forEach(d => mk(old, d));
   put(path.join(old, '.flex', 'project.json'), JSON.stringify({ id: 'old1', name: 'Older one' })); mk(old, '.flex', 'logs', 'project');
   lib.openFolder(old);
-  ok('an older project: left alone, its own folders protected', lib.projectsOut().find(p => p.id === 'old1').folders === 'older' && lib.layoutOf(old).join() === 'Survey Data,Inbox,Trip Packets,Inventory' && !fs.existsSync(path.join(old, 'GIS')), lib.layoutOf(old));
+  ok('an older project: left alone, its own folders protected', lib.projectsOut().find(p => p.id === 'old1').folders === 'older' && lib.layoutOf(old).join() === 'Inbox,Survey Data,Trip Packets,Inventory' && !fs.existsSync(path.join(old, 'GIS')), lib.layoutOf(old));
   await F.addSharedFolder('old1');
-  ok('…until Add shared folder, in place: the missing ones are added, none taken away', fs.existsSync(path.join(old, 'GIS')) && fs.existsSync(path.join(old, 'Trip Packets')) && lib.projDir('old1') === old && lib.projectsOut().find(p => p.id === 'old1').folders === 'shared');
+  ok('…until Add shared folder, in place: the missing ones are added, none taken away', fs.existsSync(path.join(old, 'GIS')) && fs.existsSync(path.join(old, 'Trip Packets')) && !fs.existsSync(path.join(old, 'Trips')) && lib.projDir('old1') === old && lib.projectsOut().find(p => p.id === 'old1').folders === 'shared');
 
   // ── Look-only folders ────────────────────────────────────────────────────
   const theirs = mk(dir, 'Their Drive');
