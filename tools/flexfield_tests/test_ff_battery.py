@@ -90,6 +90,8 @@ async def main():
         await gps(); ok('📍 on again: still one', await ev('__n.watch.size') == 1 and await ev('document.getElementById("gps-badge").classList.contains("show")'))
         await gps(); await gps(); await gps(); await ev('recStop()')
         ok('track ended: no receiver left', await ev('__n.watch.size') == 0)
+        await ev('startGps()'); await page.wait_for_function('!!gpsMarker', timeout=10000); await ev('stopGps()')
+        ok('started and stopped from code: the marker came, no receiver left', await ev('!gpsMarker && !gpsActive') and await ev('__n.watch.size') == 0)
         a = await n(); await rest(); await wait(800); a = await n(); await wait(800)
         ok('GPS off: everything rests', a == await n())
 

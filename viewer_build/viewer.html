@@ -1841,6 +1841,7 @@ function startGps() {
     return;
   }
 
+  gpsActive = true;                // fixes count from here until stopGps(), whoever calls it
   // Pin → Follow → Head-up: the receiver is already on. A second watch would never be cleared and
   // keep the GPS running after 📍 is switched off. In low power, a tap makes it precise again.
   if (gpsWatchId !== null && gpsHuntTimer !== null) {
@@ -1876,6 +1877,7 @@ function startGps() {
 }
 
 function stopGps() {
+  gpsActive = false;
   if (!recTrack) _gpsClearWatch();                      // recording goes on with 📍 off, until ■ (recStop)
   else if (gpsMode === 'coarse' || gpsWatchId === null) { gpsMode = 'fine'; _gpsClearWatch(); gpsWatchId = navigator.geolocation.watchPosition(_gpsOnSuccess, _gpsOnError, GPS_OPTS_FINE); }
   if (gpsHuntTimer !== null) { clearInterval(gpsHuntTimer); gpsHuntTimer = null; }
