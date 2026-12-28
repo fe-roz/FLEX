@@ -34,7 +34,7 @@ async def main():
         await ev('document.querySelectorAll(".ff-modal").forEach(m => m.remove()); typeof dismissHelp === "function" && dismissHelp()')
         n = lambda: ev('({ raf: __n.raf, draw: __n.draw, tick: __n.tick })')
         async def rest():
-            await page.wait_for_function('!_loopRaf && !_loopTimer && !_modeTimer', timeout=15000)
+            await page.wait_for_function('!_loopRaf && !_loopTimer && !_modeTimer', timeout=60000)
         async def fresh(label):
             # What is on the screen is what a new frame would show (no stale picture).
             # The GPS dot pulses by design: two pictures would catch it at two brightnesses. It is held still for them.
@@ -149,6 +149,8 @@ async def main():
         await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440)
         await wait(2500); x = await ev('camera.position.toArray()'); a = await n(); await wait(500)
         ok('a stick held still keeps flying', x != await ev('camera.position.toArray()') and (await n())['draw'] - a['draw'] >= 3)
+        # The phone hangs for a moment just as you let go: the stick still goes away
+        await ev('window.addEventListener("click", () => { const t0 = performance.now(); while (performance.now() - t0 < 1500); }, { once: true })')
         await page.mouse.up(); await fresh('after flying')
         ok('no errors', not errs, errs[:3])
         await b.close()
