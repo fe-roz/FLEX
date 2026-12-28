@@ -44,6 +44,9 @@ async def main():
             page.on('pageerror', lambda e: page.errs.append(str(e)))
             page.on('console', lambda m: page.errs.append(m.text) if 'texture failed' in m.text or 'sharp aerial off' in m.text else None)
             await page.add_init_script(f"Object.defineProperty(Navigator.prototype, 'deviceMemory', {{ get: () => {memory} }})")
+            await page.add_init_script('''window.__main = 0; const make = window.createImageBitmap; window.createImageBitmap = (...a) => { __main++; return make(...a); };
+                const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+                Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(v) { if (/tex_(sat|hs)_\\d/.test(v)) __main++; src.set.call(this, v); } });''')
             async def small_budget(route):
                 r = await route.fetch(); t = await r.text(); n = t.replace('const ANDROID_PICTURE_BUDGET = 1024 * 1048576;', f'const ANDROID_PICTURE_BUDGET = {BUDGET};')
                 assert n != t
@@ -103,6 +106,7 @@ async def main():
         await page.wait_for_function('!!SHARP.tex', timeout=30000); await rest(page)
         d = differ(before, await shot(page), 24)
         ok('graphics memory taken away and given back: the same picture', d < 0.01, d)
+        ok('no big picture was unpacked in the thread that draws: the map would stop for a second', await ev('__main') == 0, await ev('__main'))
         ok('no errors', not page.errs, page.errs); await ctx.close()
 
         ctx, page = await open_map(ANDROID, 4)
@@ -113,6 +117,7 @@ async def main():
 
         ctx, page = await open_map(None, 8)
         ok('a computer: the tiles as they are in the file', await page.evaluate(SIZES) == [list(TILE)] * 4 and not await page.evaluate('SHARP.on'))
+        ok('(that count sees a picture read in the drawing thread)', await page.evaluate('__main') >= 4)
         await ctx.close(); await b.close()
 
 make()

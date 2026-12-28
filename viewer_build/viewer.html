@@ -1294,26 +1294,61 @@ function androidTileSide(tiles, memoryGB) {
 const SHARP = { on: false, src: new Map(), key: '', tex: null, busy: false };
 const sharpKey = T => T.c + '_' + T.r + '_' + T.sc + '_' + T.sr;
 const sharpOf = (kind, T) => (kind === 'sat' && SHARP.tex && SHARP.key === sharpKey(T) ? SHARP.tex : null);
-function bitmapTexture(bmp) {
-  const tex = new THREE.Texture(bmp);
-  tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
-  tex.onUpdate = () => { tex.onUpdate = null; bmp.close(); };        // the graphics chip has its copy now
-  return tex;
+// A big picture is unpacked, cut and shrunk in a thread of its own, so the map does not stop for it.
+// `part` = [column, row, parts a side] of the picture, or null for all of it; it comes back in
+// strips, no side longer than `side`, with the place it was cut from in the pixels of the file.
+const PICTURE_WORKER = `onmessage = async e => {
+  try {
+    const [blob, part, side] = e.data, all = await createImageBitmap(blob), W = all.width, H = all.height, [c, r, n] = part || [0, 0, 1];
+    const x = Math.round(W * c / n), y = Math.round(H * r / n), w = Math.round(W * (c + 1) / n) - x, h = Math.round(H * (r + 1) / n) - y;
+    const k = Math.min(1, side / Math.max(w, h)), width = Math.round(w * k), height = Math.round(h * k), strips = [];
+    const cut = await createImageBitmap(all, x, y, w, h, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+    all.close();
+    for (let i = 0; i < height; i += 512) strips.push(await createImageBitmap(cut, 0, i, width, Math.min(512, height - i)));
+    cut.close();
+    postMessage({ W, H, x, y, w, h, k, width, height, strips }, strips);
+  } catch (err) { postMessage({ error: String(err && err.message || err) }); }
+}`;
+async function unpackPicture(src, part, side) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error('no ' + src);
+  const blob = await res.blob(), url = URL.createObjectURL(new Blob([PICTURE_WORKER], { type: 'text/javascript' })), w = new Worker(url);
+  try {
+    return await new Promise((done, fail) => {
+      w.onmessage = e => (e.data.error ? fail(new Error(e.data.error)) : done(e.data));
+      w.onerror = e => fail(new Error(e.message || 'no worker'));
+      w.postMessage([blob, part, side]);
+    });
+  } finally { w.terminate(); URL.revokeObjectURL(url); }          // its memory goes with it
 }
-function readPicture(src) {
-  return new Promise((done, fail) => { const i = new Image(); i.onload = () => done(i); i.onerror = () => fail(new Error('no ' + src)); i.src = src; });
+// One strip a frame to the graphics chip, so a moving map keeps moving.
+async function stripsTexture(P) {
+  const gl = renderer.getContext(), tex = new THREE.DataTexture(null, P.width, P.height, THREE.RGBAFormat), at = new THREE.Vector2();
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.unpackAlignment = 4;
+  tex.generateMipmaps = false; tex.needsUpdate = true;
+  let lost = false;
+  const onLost = () => { lost = true; };
+  renderer.domElement.addEventListener('webglcontextlost', onLost);
+  try {
+    renderer.initTexture(tex);
+    for (const [i, bmp] of P.strips.entries()) {
+      if (lost || gl.isContextLost()) { tex.dispose(); return null; }              // all is read again when it comes back
+      tex.generateMipmaps = i === P.strips.length - 1;            // the smaller sizes, once the whole picture is there
+      renderer.copyTextureToTexture(at, new THREE.Texture(bmp), tex, 0);
+      at.y += bmp.height;
+      await new Promise(next => setTimeout(next, 16));
+    }
+    return tex;
+  } finally { renderer.domElement.removeEventListener('webglcontextlost', onLost); P.strips.forEach(b => b.close()); }
 }
 let _pictureQueue = Promise.resolve();              // one big picture is unpacked at a time
 function loadTileTexture(src, side, onLoad, onFail) {
   if (!side) { loadB64Texture(src, onLoad, onFail); return; }
   _pictureQueue = _pictureQueue.then(async () => {
     if (TT.failed) return;
-    const img = await readPicture(src), w = img.naturalWidth, h = img.naturalHeight, k = side / Math.max(w, h);
-    let tex;
-    if (k < 1) {
-      tex = bitmapTexture(await createImageBitmap(img, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'high' }));
-      tex._full = { src, w, h, k };
-    } else { tex = new THREE.Texture(img); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true; }
+    const P = await unpackPicture(src, null, side), tex = await stripsTexture(P);
+    if (!tex) return;
+    if (P.k < 1) tex._full = { src, w: P.W, h: P.H, k: P.k };
     onLoad(tex);
     requestRender(); wakeRender();
   }).catch(e => { console.warn('texture failed to load:', e && e.message); onFail(); });
@@ -1347,12 +1382,9 @@ async function sharpenTile() {
   try {
     if (SHARP.tex) { SHARP.tex.dispose(); SHARP.tex = null; SHARP.key = ''; SHARP.cell = null; applyTerrainTexture(terrainTexSat); }
     await (_pictureQueue = _pictureQueue.then(async () => {
-      const x0 = Math.round(full.w * cell.sc / SHARP_SUB), x1 = Math.round(full.w * (cell.sc + 1) / SHARP_SUB);
-      const y0 = Math.round(full.h * cell.sr / SHARP_SUB), y1 = Math.round(full.h * (cell.sr + 1) / SHARP_SUB);
-      const w = x1 - x0, h = y1 - y0, k = Math.min(1, _maxTexSize / Math.max(w, h));
-      const tex = bitmapTexture(await createImageBitmap(await readPicture(full.src), x0, y0, w, h,
-        { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'high' }));
-      tex.repeat.set(full.w / w, full.h / h); tex.offset.set(-x0 / w, -y0 / h);        // from the tile's UVs to this part's
+      const P = await unpackPicture(full.src, [cell.sc, cell.sr, SHARP_SUB], _maxTexSize), tex = await stripsTexture(P);
+      if (!tex) return;
+      tex.repeat.set(full.w / P.w, full.h / P.h); tex.offset.set(-P.x / P.w, -P.y / P.h);        // from the tile's UVs to this part's
       SHARP.tex = tex; SHARP.key = sharpKey(cell); SHARP.cell = cell;
     }));
     if (texMode === 'sat') applyTerrainTexture(terrainTexSat);
