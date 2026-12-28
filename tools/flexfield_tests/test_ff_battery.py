@@ -37,10 +37,13 @@ async def main():
             await page.wait_for_function('!_loopRaf && !_loopTimer && !_modeTimer', timeout=15000)
         async def fresh(label):
             # What is on the screen is what a new frame would show (no stale picture).
+            # The GPS dot pulses by design: two pictures would catch it at two brightnesses. It is held still for them.
+            await ev('clearInterval(_dotTimer); _dotTimer = -1; document.getElementById("gps-dot").style.opacity = 1')
             await rest(); await wait(2200); a = pic(await page.screenshot())       # (past the short messages)
             await ev('requestRender()'); await wait(400); await rest()
             d = ImageChops.difference(a, pic(await page.screenshot())).convert('L').point(lambda v: 255 if v > 24 else 0)
             ok('the picture is up to date: ' + label, d.histogram()[255] < 20, [d.histogram()[255], d.getbbox()])
+            await ev('_dotTimer = null; pulseDots()')
 
         await rest(); a = await n(); await wait(1500)
         ok('a still map: no frames, no callbacks, no timers', a == await n(), [a, await n()])

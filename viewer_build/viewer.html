@@ -9011,6 +9011,7 @@ let _activeUntil  = performance.now() + 3000;   // draw freely during startup
 let _touchUntil   = _activeUntil;
 let _lastStep     = 0;
 let _lastDraw     = 0;
+let _noNews       = 0;          // steps in a row that had nothing to draw
 let _lastFrameT   = performance.now();
 let _needsRender  = true;
 
@@ -9069,13 +9070,19 @@ function figureMoved(f) {
   if (!f || !f.visible) return false;
   const was = _drawn.figs.get(f);
   if (!was) return true;
-  const size = CAVER_H * 1.6 * f.scale.x;                             // the lamp's beam and the ring included
-  _figM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _figF.setFromProjectionMatrix(_figM);
-  _figBall.center.copy(f.position); _figBall.radius = size + f.position.distanceTo(was.pos);
-  if (!_figF.intersectsSphere(_figBall)) return false;
-  const near = Math.max(camera.near, camera.position.distanceTo(f.position) - size);
+  if (!figureSeen(f)) return false;
+  const size = figSize(f), near = Math.max(camera.near, camera.position.distanceTo(f.position) - size);
   const turn = Math.abs(Math.atan2(Math.sin(f.rotation.z - was.rot), Math.cos(f.rotation.z - was.rot)));
   return (_figV.copy(f.position).sub(was.pos).length() + turn * size) * pxPerMetre(near) >= FIG_PX;
+}
+const figSize = f => CAVER_H * 1.6 * f.scale.x;                       // the lamp's beam and the ring included
+// In the picture, now or when it was last drawn?
+function figureSeen(f) {
+  if (!f || !f.visible) return false;
+  const was = _drawn.figs.get(f);
+  _figM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _figF.setFromProjectionMatrix(_figM);
+  _figBall.center.copy(f.position); _figBall.radius = figSize(f) + (was ? f.position.distanceTo(was.pos) : 0);
+  return _figF.intersectsSphere(_figBall);
 }
 function keepDrawn() {
   _drawn.pos.copy(camera.position); _drawn.quat.copy(camera.quaternion); _drawn.tgt.copy(controls.target);
@@ -9393,7 +9400,7 @@ function animate() {
   }
 
   if (_needsRender || cameraMoved() || figureMoved(gpsMarker) || figureMoved(stationCaver) || (_now < _touchUntil && _now - _lastDraw >= IDLE_MS)) {
-    _lastDraw = _now;
+    _lastDraw = _now; _noNews = 0;
     _needsRender = false;                          // first: the brush below may ask for one more
     camera.updateMatrixWorld();
     northArrow();
@@ -9404,8 +9411,12 @@ function animate() {
     if (window.FlexBrush) FlexBrush.update();      // brush blocks: which tiles this view draws (returns at once when nothing moved)
     renderer.render(scene, camera);
     keepDrawn();
-  }
-  loopAwake();
+  } else _noNews++;
+  // Awake only for the compass or a fix, and nothing to show for a few frames: look 30 times a second, or IDLE_FPS
+  // while no figure is in the picture. The first frame drawn brings back the full rate.
+  if (_noNews > 3 && _now >= _touchUntil && !_fly && !(headingUp && _headingSlewing))
+    loopLater(figureSeen(gpsMarker) || figureSeen(stationCaver) ? 33 : IDLE_MS);
+  else loopAwake();
 }
 loopAwake();
 
