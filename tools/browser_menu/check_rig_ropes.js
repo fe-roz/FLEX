@@ -33,8 +33,17 @@ const LOG = [rig('R1', 'S1', { no: 1, where: 'Bell pitch', drop: 13, rope: 20, i
 
   const px = (q, t) => p.evaluate(([id, t]) => { const v = window.cesiumViewer, P = v.dataSources.getByName('pj-rigging')[0].entities.getById(id).polyline.positions.getValue(Cesium.JulianDate.now()), w = Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, P[Math.round((P.length - 1) * t)]), r = v.canvas.getBoundingClientRect(); return [r.left + w.x, r.top + w.y]; }, [q, t]);
   const sel = () => p.evaluate(() => { const e = window.cesiumViewer.selectedEntity, g = k => e && e.properties && e.properties[k] && e.properties[k].getValue(), i = document.getElementById('flex-inspector'); return { rig: g('rigId') || null, text: i && i.classList.contains('open') ? i.innerText.replace(/\s+/g, ' ').slice(0, 500) : '' }; });
+  // Cesium's word that the camera has stopped can come seconds late (with a graphics card). Here it never comes: the marks must not wait for it.
+  await p.evaluate(() => { window.cesiumViewer.camera.moveEnd.raiseEvent = () => {}; });
   await look('S4', 70, -12); await shot('ropes');
-  await look('S2', 26, -10); await shot('rope-close');
+  // A click straight after a jump: where the mark of the Typo note stood before it, the rope is now.
+  const early = await p.evaluate(() => { const v = window.cesiumViewer, C = Cesium, q = window._pjApi.stationPos('c1', 'S2'), P = v.dataSources.getByName('pj-rigging')[0].entities.getById('rope-R1').polyline.positions.getValue(C.JulianDate.now());
+    v.camera.lookAt(q, new C.HeadingPitchRange(0.5, C.Math.toRadians(-10), 26)); v.camera.lookAtTransform(C.Matrix4.IDENTITY); v.scene.render();
+    return window._stationMarks.clickAt(C.SceneTransforms.worldToWindowCoordinates(v.scene, P[Math.round((P.length - 1) * 0.5)])); });
+  ok('a click straight after a jump of the camera is not held against the marks of the view before', early === false, early);
+  await look('S2', 26, -10);
+  const named = await p.waitForFunction(() => [...document.querySelectorAll('.sm-name')].some(d => d.style.display !== 'none' && d.textContent === 'Bell pitch'), null, { timeout: 15000 }).then(() => true, () => false);
+  ok('the marks get their places in the new view, also without word that the camera stopped', named); await shot('rope-close');
   // What is on the screen, not only what was asked for: green at the middle of the rigged rope.
   const seen = await (async () => { const [cx, cy] = await px('rope-R1', 0.3), png = (await p.screenshot({ clip: { x: Math.round(cx) - 5, y: Math.round(cy) - 5, width: 11, height: 11 } })).toString('base64');
     return p.evaluate(async d => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const q = g.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < q.length; k += 4) if (q[k + 1] > 90 && q[k + 1] > q[k] * 1.6 && q[k + 1] > q[k + 2] * 1.2) n++; return n; }, png); })();
