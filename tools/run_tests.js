@@ -4,6 +4,7 @@
 //   node tools/run_tests.js --changed            only tests that your changes can affect (compared with origin/main)
 //   node tools/run_tests.js --changed=HEAD^1     ... compared with another commit
 //   node tools/run_tests.js --suite=js,python    only these suites: js, python, browser, desktop, iphone
+//   node tools/run_tests.js --suite='desktop 2/3'   the second of three parts of a suite (GitHub shares desktop between computers)
 //   node tools/run_tests.js weather lidar        only tests with one of these words in their name
 //   node tools/run_tests.js --changed --list     show what would run, and run nothing
 //
@@ -20,8 +21,16 @@ const MAX_SECOND_TRIES = 3;          // more failures than this in a suite: some
 const PHONE_TESTS = 'tools/flexfield_tests/', IPHONE_TESTS = 'tools/iphone_tests/', DESKTOP_CHECKS = 'tools/browser_menu/';
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const cpus = os.availableParallelism();
-// Browser tests draw 3D maps on the processor and wait for them, so fewer run at a time.
-const AT_ONCE = { js: Math.min(cpus, 6), python: Math.min(cpus, 6), browser: Math.max(1, Math.min(3, cpus >> 1)), desktop: Math.max(1, Math.min(2, cpus >> 1)), iphone: Math.max(1, Math.min(3, cpus >> 1)) };
+// Browser tests draw 3D maps on the processor and wait for them, so fewer run at a time. On GitHub two desktop checks at
+// once take as long as one after the other, and one that waits twice as long can run out of time.
+const AT_ONCE = { js: Math.min(cpus, 6), python: Math.min(cpus, 6), browser: Math.max(1, Math.min(3, cpus >> 1)), desktop: process.env.CI ? 1 : Math.max(1, Math.min(2, cpus >> 1)), iphone: Math.max(1, Math.min(3, cpus >> 1)) };
+
+/** The desktop checks take too long for one of GitHub's computers: up to three share them, those with a globe (the slow ones) dealt out first. */
+const partsOf = (suite, list) => (suite === 'desktop' ? Math.min(3, Math.ceil(list.length / 5)) : 1);
+function takePart(list, [part, of]) {
+  const slow = test => /cave_app\.js/.test(fs.readFileSync(path.join(ROOT, test), 'utf8'));
+  return [...list.filter(slow), ...list.filter(test => !slow(test))].filter((_, i) => i % of === part - 1);
+}
 
 function suiteOf(test) {
   if (test.startsWith(IPHONE_TESTS)) return 'iphone';
@@ -32,11 +41,16 @@ function suiteOf(test) {
 }
 
 function readOptions(args) {
-  const options = { suites: Object.keys(AT_ONCE), base: null, list: false, words: [] };
+  const options = { suites: Object.keys(AT_ONCE), part: null, base: null, list: false, words: [] };
   for (const arg of args) {
     const [flag, value] = arg.split('=');
     if (flag === '--changed') options.base = value || git('merge-base', 'origin/main', 'HEAD')[0];
-    else if (flag === '--suite') options.suites = value.split(',');
+    else if (flag === '--suite') {
+      const one = /^(\w+) (\d+)\/(\d+)$/.exec(value);
+      options.suites = one ? [one[1]] : value.split(',');
+      if (one) options.part = [+one[2], +one[3]];
+      if (one && !(options.part[0] >= 1 && options.part[0] <= options.part[1])) throw new Error(`There is no part ${one[2]} of ${one[3]}.`);
+    }
     else if (flag === '--list') options.list = true;
     else if (flag.startsWith('--')) throw new Error(`Unknown option ${flag}. The options are at the top of tools/run_tests.js.`);
     else options.words.push(arg);
@@ -161,8 +175,9 @@ async function main() {
     if (options.words.length && !options.words.some(word => test.includes(word))) continue;
     if (options.suites.includes(suiteOf(test))) (suites[suiteOf(test)] ||= []).push(test);
   }
+  if (options.part) for (const suite of Object.keys(suites)) suites[suite] = takePart(suites[suite], options.part);
   // For the workflow: which jobs have something to do.
-  if (process.env.GITHUB_OUTPUT && options.list) fs.appendFileSync(process.env.GITHUB_OUTPUT, `suites=${JSON.stringify(Object.keys(suites))}\n`);
+  if (process.env.GITHUB_OUTPUT && options.list) fs.appendFileSync(process.env.GITHUB_OUTPUT, `suites=${JSON.stringify(Object.entries(suites).flatMap(([suite, list]) => { const of = partsOf(suite, list); return of < 2 ? [suite] : Array.from({ length: of }, (_, i) => `${suite} ${i + 1}/${of}`); }))}\n`);
   if (options.list) {
     for (const [suite, list] of Object.entries(suites)) console.log(`${suite} (${list.length})\n${list.map(test => '  ' + test).join('\n')}`);
     if (!Object.keys(suites).length) console.log('No test is affected.');

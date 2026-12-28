@@ -13,7 +13,9 @@ GitHub runs the tests by itself (`.github/workflows/tests.yml`):
 | `browser` | the desktop app, the phone viewer and the Android map list, in Chromium | a file one of its tests needs |
 | `desktop` | the desktop app one feature at a time (`tools/browser_menu/check_*.js`): clicks on a cave, scans, leads, rigging, menus | a file one of its checks needs |
 | `iphone` | the iPhone app, in Safari's engine | the same, or anything in `iphone/` |
-| `android` | the Android app builds; its Kotlin rules | anything in `android/` |
+| `android` | the Android app builds; how it stores and imports maps, notes, pages and sync files (`android/app/src/test`); its Kotlin rules | anything in `android/` |
+
+The desktop checks are slow on GitHub's computers, so up to three of them share the work (`desktop 1/3` and so on).
 
 ## Run them yourself
 
@@ -47,6 +49,9 @@ Name it `tools/test_<something>.js` or `.py`, or `tools/browser_menu/check_<some
 feature in the browser, and exit with an error code when it fails. That is all: it is found
 by its name. Use made-up places and caves only. This repo is public. A test that needs the server or the whole desktop
 app starts a copy of FLEX with `tools/flex_copy.js`, so your own files stay out of it.
+
+Tests of the Android app's own code are Kotlin, in `android/app/src/test`. They run on a computer: Robolectric stands in
+for the phone. With the Android SDK: `cd android && ./gradlew testDebugUnitTest`.
 
 ## How tests are picked
 
