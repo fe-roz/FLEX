@@ -1182,7 +1182,7 @@ body.scan-open #mode-toast { z-index: 95; bottom: 96px; font-size: 14px; }
     top.append(R.title, R.turn, seg, R.x);
     R.banner = mk('div', 'sr-banner');
     const main = mk('div', 'sr-main');
-    R.scan = mk('div', 'sr-scan');
+    R.scan = mk('div', 'sr-scan'); if (typeof noFlick === 'function') noFlick(R.scan);       // (viewer.html)
     R.sheet = mk('div', 'sr-sheet');
     R.boxes = mk('div'); R.hl = mk('div', 'sr-hl');
     R.sheet.append(R.boxes, R.hl);

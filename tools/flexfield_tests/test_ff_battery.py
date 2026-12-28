@@ -102,8 +102,31 @@ async def main():
         await ev('(() => { const g = document.getElementById("ff-gallery") || Object.assign(document.body.appendChild(document.createElement("div")), { id: "ff-gallery" }); g.classList.add("open"); })()')
         await wait(300); a = await n(); await ev('wakeRender()'); await wait(700)
         ok('nothing is drawn under a scan', (await n())['draw'] == a['draw'])
-        await ev('document.getElementById("ff-gallery").classList.remove("open")'); await wait(900)
+        await ev('document.getElementById("ff-gallery").remove()'); await wait(900)
         ok('closed: the map is drawn again', (await n())['draw'] > a['draw'])
+
+        # Changed from code while the map rests (nobody touched the screen): it still reaches the screen
+        for label, js in [('a station selected', 'selectStation(stationMap.get("Cave Ridge|A5"))'), ('nothing selected', 'clearStationHighlight()'), ('station marks', 'stationMode = (stationMode + 1) % 3; applyStationMode()')]:
+            await rest(); a = await n(); await ev(js); await wait(400)
+            ok('drawn from rest: ' + label, (await n())['draw'] > a['draw'])
+
+        # A quick swipe, then a tap: the browser used to eat that tap (noFlick in viewer.html)
+        cdp = await ctx.new_cdp_session(page)
+        touch = lambda type_, *pts: cdp.send('Input.dispatchTouchEvent', {'type': type_, 'touchPoints': [{'x': x, 'y': y} for x, y in pts]})
+        await ev('''(() => { const b = document.createElement("button"); b.id = "__tap"; b.style.cssText = "position:fixed;left:20px;top:700px;width:370px;height:90px;z-index:9999"; b.onclick = () => { __n.taps = (__n.taps || 0) + 1; }; document.body.appendChild(b); })()''')
+        async def flick(label, before, after):
+            await ev(before); await wait(300); await ev('__n.taps = 0')
+            t0 = time.time(); await touch('touchStart', (100, 400))
+            for x in range(140, 301, 40): await touch('touchMove', (x, 400))
+            await touch('touchEnd'); took = round((time.time() - t0) * 1000)
+            await ev(after); await wait(300); await page.tap('#__tap'); await wait(300)
+            ok('a tap right after a quick swipe counts: ' + label, await ev('__n.taps') == 1, f'swipe {took} ms')
+        await flick('the map, Orbit', 'GroundDrag.setMode("orbit")', '0')
+        await flick('the map, Surface drag', 'GroundDrag.setMode("ground")', '0')
+        await flick('the map, Drag the ground', 'GroundDrag.setMode("drag")', 'GroundDrag.setMode("orbit")')
+        await flick('a scan', '''ffD.docs.__t = { id: "__t", title: "Made up", tagList: [], pages: [{ h: "0", name: "1" }, { h: "1", name: "2" }] }; ffDocOpen("__t", 0)''', 'ffGalleryClose()')
+        ok('the scan was there to swipe', await ev('!!document.querySelector("#ff-gallery .ffg-stage")'))
+        await wait(500); await ev('delete ffD.docs.__t; document.getElementById("__tap").remove()')
 
         # Fly: rests untouched, flies on with a stick held still
         await ev('document.getElementById("btn-fly").click()'); await rest()

@@ -793,6 +793,18 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.getElementById('canvas-wrap').appendChild(renderer.domElement);
 
+// A quick swipe over something we move ourselves (touch-action: none) still starts a flick in the browser: nothing is
+// seen to scroll, but for up to 3 seconds the next tap only "stops" it and never becomes a click, whatever it lands on.
+// So the browser is told that the swipe was ours. Only once the finger has moved: a tap stays a tap.
+function noFlick(node) {
+  let x = 0, y = 0;
+  node.addEventListener('touchstart', e => { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+  node.addEventListener('touchmove', e => {
+    if (e.cancelable && (e.touches.length > 1 || Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10)) e.preventDefault();
+  }, { passive: false });
+}
+noFlick(renderer.domElement);
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0a0f);
 // FogExp2 falls off as exp(-(d*density)^2), so a fixed density is only ever
@@ -6301,6 +6313,7 @@ function ffRotatePage(deg) {
   ffGalleryXf();
 }
 function ffGalleryGestures(stage) {
+  noFlick(stage);
   const pts = new Map();
   let base = null, tap = null;                // tap: the last short touch, for a double tap
   const fromMid = (x, y) => { const r = stage.getBoundingClientRect(); return { x: x - r.left - r.width / 2, y: y - r.top - r.height / 2 }; };
@@ -8046,6 +8059,7 @@ function areaLabelInfo(sp) {
 }
 
 function applyStationMode() {
+  requestRender();                 // the callers are not all taps, and the loop sleeps
   // Past STATION_SHOW_CAP, show the stations nearest the view (re-picked when
   // the camera settles), so a whole cave set never builds 150,000 dots at once.
   // Names have a tighter cap: each is a texture of its own, and thousands
@@ -8083,6 +8097,7 @@ function applyStationMode() {
 }
 
 function clearStationHighlight() {
+  requestRender();                 // the callers are not all taps, and the loop sleeps
   if (_selMesh) {
     const st = _selMesh._station;
     _selMesh.scale.set(1, 1, 1);
