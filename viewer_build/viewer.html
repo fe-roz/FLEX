@@ -117,8 +117,7 @@
   }
   #gps-badge.show { display: flex; }
   #gps-dot { width: 7px; height: 7px; border-radius: 50%; background: #666; }
-  #gps-dot.fix { background: #4CAF50; animation: gpsPulse 1.8s infinite; }
-  @keyframes gpsPulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  #gps-dot.fix { background: #4CAF50; }        /* it and the REC dot pulse in steps, by pulseDots(): a CSS animation makes the phone draw every screen refresh */
 
   /* Info panel */
   #info-panel {
@@ -328,7 +327,7 @@
   #reach-half { width: 110px; accent-color: #00e5ff; }
   #reach-half-lbl { opacity: .7; min-width: 64px; }
   #reach-off { background: none; border: none; color: #aaa; font-size: 14px; cursor: pointer; padding: 0 4px; }
-  #rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; margin-right: 6px; animation: gpsPulse 1.2s infinite; }
+  #rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; margin-right: 6px; }
   .tb-btn.fly-active { background: rgba(255,160,0,.35); border-color: #ffa000; }
   /* ── FLEX Field: dialogs, notes, survey note pages, field survey panel ── */
   /* the slope map's legend: top left under the map's name, clear of the buttons on the right and the toolbar below */
@@ -1706,9 +1705,27 @@ function updateGpsMarker(lat, lon, accuracy) {
   // Update GPS badge
   const dot = document.getElementById('gps-dot');
   dot.classList.add('fix');
+  if (_dotTimer === null) pulseDots();
   document.getElementById('gps-text').textContent =
     (gpsOriginOverride ? 'TEST ' : '') +
     `${lat.toFixed(5)}, ${lon.toFixed(5)}` + (accuracy ? ` ±${Math.round(accuracy)}m` : '');
+}
+
+// The two small dots pulse (the GPS with a fix, REC while recording) a few steps a second. As CSS animations they
+// kept the whole screen being put together 60 to 120 times a second for as long as the GPS was on.
+const DOT_STEP_MS = 225, DOT_STEPS = 8;
+let _dotTimer = null, _dotK = 0;
+function pulseDots() {
+  const on = [['gps-dot', 'fix', 'gps-dot'], ['rec-badge', 'show', 'rec-dot']].filter(([id, c]) => document.getElementById(id).classList.contains(c));
+  if (!on.length || document.hidden) {
+    clearInterval(_dotTimer); _dotTimer = null;
+    ['gps-dot', 'rec-dot'].forEach(id => { document.getElementById(id).style.opacity = ''; });
+    return;
+  }
+  if (_dotTimer === null) _dotTimer = setInterval(pulseDots, DOT_STEP_MS);
+  _dotK = (_dotK + 1) % DOT_STEPS;
+  const o = (0.7 + 0.3 * Math.cos(2 * Math.PI * _dotK / DOT_STEPS)).toFixed(2);
+  on.forEach(([, , id]) => { document.getElementById(id).style.opacity = o; });
 }
 
 // ── GPS power management ──────────────────────────────────────────────────────
@@ -1742,6 +1759,7 @@ const GPS_MIN_INTERVAL_MS = 4500;
 let _gpsLastAccepted = 0;
 
 function _gpsOnSuccess(pos) {
+  if (!gpsActive) { if (recTrack) fieldOnFix(pos); return; }      // 📍 off: only a track being recorded still gets its fixes
   fieldOnFix(pos);                 // track recording sees every fix
   gpsLastFix = Date.now();
   gpsLastLatLon = { lat: pos.coords.latitude, lon: pos.coords.longitude };
@@ -1823,6 +1841,13 @@ function startGps() {
     return;
   }
 
+  // Pin → Follow → Head-up: the receiver is already on. A second watch would never be cleared and
+  // keep the GPS running after 📍 is switched off. In low power, a tap makes it precise again.
+  if (gpsWatchId !== null && gpsHuntTimer !== null) {
+    if (gpsMode === 'coarse') { gpsStartedAt = Date.now(); gpsLastFix = 0; _gpsSetMode('fine'); _gpsText('Searching…'); }
+    return;
+  }
+
   document.getElementById('gps-badge').classList.add('show');
   _gpsText('Requesting…');
 
@@ -1835,7 +1860,8 @@ function startGps() {
   // Chaining them meant an indoor cold start sat on "Requesting..." for the full
   // 30 s timeout before the watch even began; run both and take whichever
   // reports first.
-  gpsWatchId = navigator.geolocation.watchPosition(_gpsOnSuccess, _gpsOnError, GPS_OPTS_FINE);
+  if (gpsWatchId === null)         // (already on: a track is being recorded with 📍 off)
+    gpsWatchId = navigator.geolocation.watchPosition(_gpsOnSuccess, _gpsOnError, GPS_OPTS_FINE);
 
   // The one-shot is still what reliably raises the permission prompt on some
   // browsers. A cached fix is fine for the first placement -- it puts a marker
@@ -1850,7 +1876,8 @@ function startGps() {
 }
 
 function stopGps() {
-  _gpsClearWatch();
+  if (!recTrack) _gpsClearWatch();                      // recording goes on with 📍 off, until ■ (recStop)
+  else if (gpsMode === 'coarse' || gpsWatchId === null) { gpsMode = 'fine'; _gpsClearWatch(); gpsWatchId = navigator.geolocation.watchPosition(_gpsOnSuccess, _gpsOnError, GPS_OPTS_FINE); }
   if (gpsHuntTimer !== null) { clearInterval(gpsHuntTimer); gpsHuntTimer = null; }
   if (gpsMarker) { scene.remove(gpsMarker); gpsMarker = null; }
   gpsScenePos  = null;
@@ -1865,9 +1892,10 @@ function stopGps() {
 // Suspend the receiver while the app is backgrounded, resume on return.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (gpsActive && !gpsSuspended) _gpsClearWatch();
+    if (!gpsSuspended) _gpsClearWatch();
   } else {
-    if (gpsActive && !gpsSuspended && gpsWatchId === null) _gpsSetMode(gpsMode);
+    if ((gpsActive || recTrack) && !gpsSuspended && gpsWatchId === null) _gpsSetMode(gpsMode);
+    if (_dotTimer === null) pulseDots();
     wakeRender();
   }
 });
@@ -1989,7 +2017,18 @@ function setCompassOffset(v) {
   wakeRender();
 }
 
+// Android has two orientation sensors: 'deviceorientationabsolute' knows where north is, 'deviceorientation' counts from
+// wherever the phone pointed at the start. Once the first one answers the other is let go: one sensor less to run, and
+// its headings no longer pull the real one aside. (iPhones only have the second, with webkitCompassHeading.)
+let _compassAbs = false, _compassOn = false;
 function handleOrientation(e) {
+  if (!_compassOn) return;
+  if (e.type === 'deviceorientationabsolute' && e.alpha !== null) {
+    if (!_compassAbs) {
+      _compassAbs = true; _headingSmooth = null;
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+    }
+  } else if (_compassAbs) return;
   let h = null;
   if (e.webkitCompassHeading !== undefined && e.webkitCompassHeading !== null) {
     h = e.webkitCompassHeading;                 // iOS: 0=north, clockwise
@@ -2006,7 +2045,7 @@ function handleOrientation(e) {
     // actually moved enough to see.
     if (Math.abs(angleDelta(compassHeading, _lastWokeHeading)) > 2.0) {
       _lastWokeHeading = compassHeading;
-      wakeRender(400);
+      watchMoves(400);                             // the loop draws once the figure or the view has turned enough to see
     }
   }
 }
@@ -2032,22 +2071,21 @@ function smoothHeading(h) {
 }
 
 function startCompass() {
+  _compassOn = true;
   if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
     DeviceOrientationEvent.requestPermission().then(r => {
-      if (r === 'granted') {
-        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-        window.addEventListener('deviceorientation', handleOrientation, true);
-      }
-    }).catch(() => {
-      window.addEventListener('deviceorientation', handleOrientation, true);
-    });
-  } else {
-    window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-    window.addEventListener('deviceorientation', handleOrientation, true);
-  }
+      if (r === 'granted') _compassListen(true);
+    }).catch(() => _compassListen(false));
+  } else _compassListen(true);
+}
+function _compassListen(abs) {
+  if (!_compassOn) return;                       // switched off while the phone was asking
+  if (abs) window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+  if (!abs || !_compassAbs) window.addEventListener('deviceorientation', handleOrientation, true);
 }
 
 function stopCompass() {
+  _compassOn = false;
   window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
   window.removeEventListener('deviceorientation', handleOrientation, true);
 }
@@ -4411,6 +4449,7 @@ function recBadgeUpdate() {
   document.getElementById('rec-stats').textContent = `${hms} · ${fmtKm(trackLengthM(recTrack))}` +
     (fieldLastFix && Date.now() - fieldLastFix.t < 20000 ? '' : ' · no GPS');
   b.classList.add('show');
+  if (_dotTimer === null) pulseDots();
   if (sheetOpen === 'gps') {
     const st = document.getElementById('fp-rec-stats'); if (st) st.textContent = document.getElementById('rec-stats').textContent;
     const rm = document.getElementById('fp-rec-meta'); if (rm && rm._meta) rm.textContent = rm._meta();
@@ -4436,6 +4475,7 @@ function recStop() {
   if (!recTrack) return;
   const tr = recTrack;
   recTrack = null;
+  if (!gpsActive) _gpsClearWatch();
   clearInterval(recTimer); recTimer = null;
   tr.ended = new Date().toISOString();
   if (!tr.pts.length) { field.tracks = field.tracks.filter(t => t !== tr); showToast('No GPS fixes — track not kept'); }
@@ -5041,7 +5081,7 @@ document.getElementById('mb-x').addEventListener('click', e => {
   updateModeBar(true);
 });
 document.getElementById('mb-text').addEventListener('click', () => { const bar = document.getElementById('mode-bar'); if (bar._open) bar._open(); });
-setInterval(updateModeBar, 300);    // cheap: touches the DOM only when something changed
+// Kept up to date by the render loop (loopAwake): every 300 ms while something goes on, once more when it goes to sleep.
 
 // GPS button mirrors the hidden one's state (pin / follow / heading-up).
 (function mirrorGps() {
@@ -8955,37 +8995,106 @@ renderer.domElement.addEventListener('pointerdown', () => hintEl.classList.add('
 // ── Adaptive render scheduling (battery) ─────────────────────────────────────
 // Drawing 60 fps into a scene nobody is touching is the largest battery draw
 // after the screen itself. Instead we render on demand:
-//   * any interaction opens a short full-rate window, so it stays responsive
-//   * slow ambient animation (the GPS pulse) ticks at IDLE_FPS
-//   * a completely static scene issues no GPU work at all
-//   * a backgrounded page draws nothing
-// The rAF chain is deliberately never cancelled — skipping the render call
-// captures nearly all of the saving, and it cannot leave the view frozen the
-// way a missed wake-up event could.
-const ACTIVE_MS = 1200;          // full-rate window after any interaction
+//   * after a touch the loop runs at full rate for a moment, and draws a frame when there is
+//     something new in it: the picture shifted, a figure moved half a pixel, or requestRender()
+//   * for a change nobody announced, it also draws at IDLE_FPS during that moment
+//   * then the loop stops: no frames, no callbacks, no timers, until something wakes it
+//   * a backgrounded page, and a map under a full-screen scan, draw nothing
+// So whatever changes the scene must call requestRender() or wakeRender().
+const ACTIVE_MS = 1200;          // how long the loop runs on after any interaction
 const IDLE_FPS  = 6;             // ambient-animation rate when idle
 const IDLE_MS   = 1000 / IDLE_FPS;
 
 let _activeUntil  = performance.now() + 3000;   // draw freely during startup
-let _lastIdleDraw = 0;
+let _touchUntil   = _activeUntil;
+let _lastStep     = 0;
+let _lastDraw     = 0;
 let _lastFrameT   = performance.now();
 let _needsRender  = true;
 
-function wakeRender(ms) {
+// Draw, and keep looking for more to draw for a moment.
+function wakeRender(ms) { _needsRender = true; stirRender(ms); }
+// After a touch: look for something to draw for a moment (and draw now and then in it, in case something else changed).
+function stirRender(ms) { _touchUntil = Math.max(_touchUntil, performance.now() + (ms || ACTIVE_MS)); watchMoves(ms); }
+// The compass turned or the camera went a little further: a frame only if that can be seen.
+function watchMoves(ms) {
   _activeUntil = Math.max(_activeUntil, performance.now() + (ms || ACTIVE_MS));
+  loopAwake();
 }
-function requestRender() { _needsRender = true; }
+function requestRender() { _needsRender = true; loopAwake(); }
+
+let _loopRaf = 0, _loopTimer = 0, _modeTimer = 0;
+function loopAwake() {
+  if (_loopRaf) return;
+  if (_loopTimer) { clearTimeout(_loopTimer); _loopTimer = 0; }
+  _loopRaf = requestAnimationFrame(animate);
+  if (!_modeTimer) _modeTimer = setInterval(updateModeBar, 300);     // touches the page only when something changed
+}
+function loopLater(ms) { if (!_loopRaf && !_loopTimer) _loopTimer = setTimeout(() => { _loopTimer = 0; loopAwake(); }, ms); }
+function loopSleep() {
+  if (_loopRaf || _loopTimer || !_modeTimer) return;
+  clearInterval(_modeTimer); _modeTimer = 0;
+  updateModeBar();
+}
+// A scan or its table over the whole screen: the map behind it can't be seen.
+function mapCovered() {
+  const g = document.getElementById('ff-gallery'), r = document.getElementById('scan-review');
+  return !!(g && g.classList.contains('open')) || !!(r && r.classList.contains('open'));
+}
+
+// What the last drawn frame showed, to tell whether a new one would look any different.
+const _drawn = { pos: new THREE.Vector3(Infinity, 0, 0), quat: new THREE.Quaternion(), tgt: new THREE.Vector3(), figs: new Map() };
+// Pixels on the screen for a metre at that distance (a radian is the same at 1 m).
+const pxPerMetre = d => (renderer.domElement.clientHeight || 1) / (2 * Math.tan(camera.fov * Math.PI / 360) * d);
+// Has the picture shifted by a quarter of a pixel or more? GPS fixes wander by centimetres while you stand still, and
+// following them from high up redrew the same picture for a second and a half after every one.
+const CAM_PX = 0.25;
+function cameraMoved(px) {
+  const p = camera.position, d = _drawn;
+  const go = p.distanceTo(d.pos), look = controls.target.distanceTo(d.tgt);
+  if (!isFinite(go)) return true;
+  const q = camera.quaternion, turn = 2 * Math.hypot(q.x - d.quat.x, q.y - d.quat.y, q.z - d.quat.z, q.w - d.quat.w);
+  if (!go && !turn && !look) return false;
+  // The nearest thing in the picture: half the way to the ground below or to what is looked at; under the ground, anything.
+  const far = p.distanceTo(controls.target), g = go ? gridZAt(p.x, p.y) ?? _orbitZMax : null;
+  const near = Math.max(camera.near, g != null && p.z > g ? Math.min(p.z - g, far) / 2 : camera.near);
+  return go * pxPerMetre(near) + turn * pxPerMetre(1) >= (px || CAM_PX) || look * pxPerMetre(Math.max(camera.near, far)) >= (px || CAM_PX);
+}
+// The figures (you, and the one at the selected station) move and turn by themselves. Worth a frame once that shows:
+// half a pixel, and only when the figure is in the picture.
+const FIG_PX = 0.5, _figV = new THREE.Vector3(), _figBall = new THREE.Sphere(), _figM = new THREE.Matrix4(), _figF = new THREE.Frustum();
+function figureMoved(f) {
+  if (!f || !f.visible) return false;
+  const was = _drawn.figs.get(f);
+  if (!was) return true;
+  const size = CAVER_H * 1.6 * f.scale.x;                             // the lamp's beam and the ring included
+  _figM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _figF.setFromProjectionMatrix(_figM);
+  _figBall.center.copy(f.position); _figBall.radius = size + f.position.distanceTo(was.pos);
+  if (!_figF.intersectsSphere(_figBall)) return false;
+  const near = Math.max(camera.near, camera.position.distanceTo(f.position) - size);
+  const turn = Math.abs(Math.atan2(Math.sin(f.rotation.z - was.rot), Math.cos(f.rotation.z - was.rot)));
+  return (_figV.copy(f.position).sub(was.pos).length() + turn * size) * pxPerMetre(near) >= FIG_PX;
+}
+function keepDrawn() {
+  _drawn.pos.copy(camera.position); _drawn.quat.copy(camera.quaternion); _drawn.tgt.copy(controls.target);
+  _drawn.figs.clear();
+  [gpsMarker, stationCaver].forEach(f => { if (f) _drawn.figs.set(f, { pos: f.position.clone(), rot: f.rotation.z }); });
+}
 
 // Wake triggers. OrbitControls' 'change' covers orbit/pan/zoom including the
 // damping tail, so the view still eases to a stop after the finger lifts.
-controls.addEventListener('change', () => wakeRender());
+controls.addEventListener('change', () => watchMoves());
 controls.addEventListener('end', () => {
   if (!stationNamesOn && !_stationCapped) return;
   clearTimeout(_stationCapTimer);
   _stationCapTimer = setTimeout(() => { applyStationMode(); requestRender(); wakeRender(); }, 400);
 });
-['pointerdown','pointermove','pointerup','wheel','touchstart','touchmove','keydown']
-  .forEach(ev => window.addEventListener(ev, () => wakeRender(), { passive: true }));
+['pointerdown','pointerup','touchstart','touchend','click','keydown','popstate']
+  .forEach(ev => window.addEventListener(ev, () => stirRender(), { passive: true }));
+window.addEventListener('input', () => wakeRender(), { passive: true, capture: true });       // sliders
+// A finger moving over a list, a card or a scan doesn't move the map.
+['pointermove','wheel','touchmove']
+  .forEach(ev => window.addEventListener(ev, e => { if (flyMode || e.target === renderer.domElement) stirRender(); }, { passive: true }));
 
 // Follow mode needs to know the difference between "the camera moved because
 // the user zoomed" and "the camera moved because we dragged it along with the
@@ -9153,49 +9262,33 @@ if (window.GroundDrag) GroundDrag.init({
 const _fwd   = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _up3   = new THREE.Vector3(0, 0, 1);
-let _t = 0;
 
-(function animate() {
-  requestAnimationFrame(animate);
-
-  // Backgrounded (screen off, app switched away): no work at all.
-  if (document.hidden) return;
+function animate() {
+  _loopRaf = 0;
+  if (document.hidden) return;                     // screen off, app switched away: visibilitychange wakes the loop
+  if (mapCovered()) { loopLater(500); return; }    // looks again now and then: a scan can be closed in many ways
 
   const _now    = performance.now();
-  const _active = _now < _activeUntil || flyMode;
-  // Ambient animation that must keep ticking even with no interaction.
-  // The only thing that animates on its own is the marker settling onto a new
-  // fix. Once it arrives the scene is static again and the loop stops drawing.
-  const _ambient = markerNeedsEase() || (headingUp && _headingSlewing);
-
+  const _fly    = flyMode && (joy.L.id !== null || joy.R.id !== null || Date.now() - _speedChangedAt < 3100);   // a stick held still still flies; the speed bar goes after 3 s
+  const _active = _now < _activeUntil || _fly || !!_focusTween;
   if (!_active) {
-    if (!_ambient && !_needsRender) return;        // static scene: skip the GPU entirely
-    if (_now - _lastIdleDraw < IDLE_MS) return;    // throttle ambient to IDLE_FPS
-    _lastIdleDraw = _now;
+    // What moves on its own: the marker settling onto a new fix, the view turning with you. Else: sleep.
+    const _ambient = markerNeedsEase() || (headingUp && _headingSlewing);
+    if (!_ambient && !_needsRender) {
+      if (!cameraMoved(0.02)) { loopSleep(); return; }
+      _needsRender = true;                          // the last bit of a move, too small for a frame of its own
+    }
+    const wait = IDLE_MS - (_now - _lastStep);
+    if (wait > 1) { loopLater(wait); return; }      // IDLE_FPS
   }
+  _lastStep = _now;
 
-  // Real elapsed time, so the GPS pulse keeps its period when throttled.
+  // Real elapsed time, so what moves on its own keeps its pace when throttled.
   const _dt = Math.min(0.1, (_now - _lastFrameT) / 1000);
-  _t += _dt;
   _lastFrameT = _now;
 
-  // North arrow — 3D tilted compass disc
-  {
-    const el = camera.matrixWorld.elements;
-    // Project world +Y (north) onto camera screen plane
-    const northAngle = Math.atan2(el[1], el[5]);
-    // Camera pitch from forward direction
-    const _fd = new THREE.Vector3();
-    camera.getWorldDirection(_fd);
-    const pitch = Math.asin(Math.max(-0.99, Math.min(0.99, _fd.z)));
-    drawNorthArrow3D(northAngle, pitch);
-  }
-
-  if (gpsMarker) { easeMarker(_dt); updateCaverScale(); }
+  if (gpsMarker) easeMarker(_dt);
   stepStationFocus();
-  sizeLeadSprites();
-  if (window.RigRopes) RigRopes.size();
-  if (window.ViewerInv) ViewerInv.size();
 
   if (flyMode) {
     if (craneMode) {
@@ -9297,10 +9390,36 @@ let _t = 0;
     if (window.GroundDrag) GroundDrag.snap();      // "Surface drag": the orbit centre onto the ground (does nothing in the other two)
   }
 
-  if (window.FlexBrush) FlexBrush.update();      // brush blocks: which tiles this view draws (returns at once when nothing moved)
-  renderer.render(scene, camera);
-  _needsRender = false;
-})();
+  if (_needsRender || cameraMoved() || figureMoved(gpsMarker) || figureMoved(stationCaver) || (_now < _touchUntil && _now - _lastDraw >= IDLE_MS)) {
+    _lastDraw = _now;
+    _needsRender = false;                          // first: the brush below may ask for one more
+    camera.updateMatrixWorld();
+    northArrow();
+    if (gpsMarker) updateCaverScale();
+    sizeLeadSprites();
+    if (window.RigRopes) RigRopes.size();
+    if (window.ViewerInv) ViewerInv.size();
+    if (window.FlexBrush) FlexBrush.update();      // brush blocks: which tiles this view draws (returns at once when nothing moved)
+    renderer.render(scene, camera);
+    keepDrawn();
+  }
+  loopAwake();
+}
+loopAwake();
+
+// North arrow: a tilted compass disc, painted again only when the view has turned.
+const _northDir = new THREE.Vector3();
+let _northWas = '';
+function northArrow() {
+  const el = camera.matrixWorld.elements;
+  const northAngle = Math.atan2(el[1], el[5]);     // world +Y (north) on the camera's screen plane
+  camera.getWorldDirection(_northDir);
+  const pitch = Math.asin(Math.max(-0.99, Math.min(0.99, _northDir.z)));
+  const is = northAngle.toFixed(3) + ' ' + pitch.toFixed(3);
+  if (is === _northWas) return;
+  _northWas = is;
+  drawNorthArrow3D(northAngle, pitch);
+}
 </script>
 </body>
 </html>
