@@ -137,7 +137,7 @@
     else out.label = { text: '?', font: 'bold 18px sans-serif', fillColor: Cesium.Color.fromCssColorString('#ffeb3b').withAlpha(faded ? 0.5 : 1), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
       style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -14), disableDepthTestDistance: 5000 };
     const text = shortText(fields, station, ground ? 26 : 60);       // at a station: station-marks.js cuts it
-    if (text && icon) out.label = { text, font: '600 15px sans-serif', showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#14181c'), backgroundPadding: new Cesium.Cartesian2(6, 4), fillColor: Cesium.Color.WHITE.withAlpha(faded ? 0.6 : 1), style: Cesium.LabelStyle.FILL, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, ground ? -40 : -28),
+    if (text && icon) out.label = { text, font: '600 15px sans-serif', outlineColor: Cesium.Color.BLACK, outlineWidth: 3, fillColor: Cesium.Color.WHITE.withAlpha(faded ? 0.6 : 1), style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, ground ? -40 : -28),
       distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 300), disableDepthTestDistance: 5000 };
     return out;
   }

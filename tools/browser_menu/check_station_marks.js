@@ -15,7 +15,7 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
   // a crowd: neighbouring stations with several things each
   lead('L6', 'P40_50', 'Added by hand'), lead('L7', 'P40_52', 'Pit, needs rope'), inv('I4', 'P40_52', 'Bolt kit'), inv('I5', 'P41_51', 'Food box'),
   { op: 'rig.set', rig: 'R2', target: at('P40_50'), fields: { where: 'First drop', rope: 20, inplace: 'Yes' } }, { op: 'rig.set', rig: 'R3', target: at('P40_52'), fields: { where: 'Second drop', rope: 30, inplace: 'No' } }];
-const FILE = [['P40_50', 'Tight crawl, air'], ['P40_50', 'Climb to a window'], ['P40_51', 'Wet dig below'], ['P40_52', 'Side crawl'], ['P41_51', 'Dome lead'], ['P41_52', 'Low airspace'], ['P39_51', 'Breakdown'], ['P39_51', 'Canyon continues']]
+const FILE = [['P40_50', 'Tight crawl, air'], ['P40_50', 'Climb to a window'], ['P40_51', 'Wet dig below'], ['P40_52', 'Side crawl'], ['P41_51', 'Dome lead that goes up a long way and then some'], ['P41_52', 'Low airspace'], ['P39_51', 'Breakdown'], ['P39_51', 'Canyon continues']]
   .concat(Array.from({ length: 60 }, (_, i) => [`P${i}_${(i * 7 + 3) % 100}`, 'Going lead ' + i])).concat(Array.from({ length: 9 }, (_, i) => ['P20_20', 'Hole ' + i]));
 const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 1, t: '2000-01-01' })}`).join('\n') + '\n';
 
@@ -32,14 +32,13 @@ const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 
       const o = { id: e.id, st: prop(e, 'leadStation') || prop(e, 'stationName') || null, mark: !!prop(e, 'isStationMark'), kind: prop(e, 'isCaveLead') || prop(e, 'leadId') ? 'lead' : prop(e, 'isRigMark') ? 'rope' : prop(e, 'isInventory') ? 'chest' : 'mark', px: r0.left, py: r0.top };
       const near = b => { const n = g(b.distanceDisplayCondition); return !n || d < n.far; }, on = b => b && g(b.show) !== false && near(b), box = (b, W, H) => { const f = g(b.pixelOffset) || { x: 0, y: 0 }, h = g(b.horizontalOrigin) || 0, t = g(b.verticalOrigin) || 0;
         const l = w.x + f.x - (h === 1 ? 0 : h === -1 ? W : W / 2), y = w.y + f.y - (t === 1 ? H : t === -1 ? 0 : H / 2); return [l, y, l + W, y + H]; };
-      if (on(e.billboard) && e._smText) {                          // a name on its plate: with its icon
-        o.text = e._smText; o.name = box(e.billboard, g(e.billboard.width), g(e.billboard.height)); if (e._smItem) o.of = e._smItem.id;
-      } else if (on(e.billboard) && g(e.billboard.rotation) === undefined) o.icon = box(e.billboard, g(e.billboard.width), g(e.billboard.height));
-      if (on(e.label)) { const t = String(g(e.label.text)).split('\n'); o.text = t.join(' / '); o.name = box(e.label, Math.max(...t.map(x => c.measureText(x).width)), t.length * 14); }
+      if (on(e.billboard) && g(e.billboard.rotation) === undefined) o.icon = box(e.billboard, g(e.billboard.width), g(e.billboard.height));
+      if (on(e.label)) { o.text = 'a Cesium label'; o.name = o.icon; }
       if (o.icon || o.name) out.push(o);
     };
     v.entities.values.forEach(e => add(e)); ['pj-leads', 'flex-leads', 'pj-rigging', 'flex-inventories', 'station-marks'].forEach(n => { const ds = v.dataSources.getByName(n)[0]; if (ds) ds.entities.values.forEach(e => add(e, ds)); });
-    out.filter(o => o.of).forEach(o => { const m = out.find(x => x.id === o.of); if (m) { m.text = o.text; m.name = o.name; out.splice(out.indexOf(o), 1); } });
+    document.querySelectorAll('.sm-name:not(.sm-tip)').forEach(d => { if (d.style.display === 'none') return; const r = d.getBoundingClientRect(), m = out.find(x => x.id === d.dataset.id), n = [r.left - r0.left, r.top - r0.top, r.right - r0.left, r.bottom - r0.top];
+      if (m) { m.text = d.textContent; m.name = n; } else out.push({ id: d.textContent, st: null, kind: 'text', text: d.textContent, name: n, px: r0.left, py: r0.top }); });
     return out;
   });
   /** Which of them cover another by more than 2 px. */
@@ -95,8 +94,16 @@ const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 
     await look('P40_51', d); await p.waitForTimeout(400); await shot('crowd-' + d);
     const l = await marks(), c = over(l);
     ok(`a crowd from ${d} m: nothing covers anything`, l.length > 0 && !c.length, [c.length, c.slice(0, 5)]);
-    if (d === 25) ok('… and every one of them has its name', ['Added by hand', 'Tight crawl, air', 'Climb to a window', 'Wet dig below', 'Pit, needs rope', 'Side crawl', 'Bolt kit', 'Dome lead', 'Food box', 'Low airspace', 'Breakdown', 'Canyon continues'].every(t => l.some(o => o.text === t && o.icon)), l.map(o => o.text));
+    if (d === 25) ok('… and every one of them has its name', ['Added by hand', 'Tight crawl, air', 'Climb to a window', 'Wet dig below', 'Pit, needs rope', 'Side crawl', 'Bolt kit', 'Dome lead that goes up a…', 'Food box', 'Low airspace', 'Breakdown', 'Canyon continues'].every(t => l.some(o => o.text === t && o.icon)), l.map(o => o.text));
   }
+  // Less text: none from farther away; the whole text of what the pointer is at.
+  const tip = async find => { const o = (await marks()).find(find); if (!o) return null; await p.mouse.move(o.px + (o.icon[0] + o.icon[2]) / 2, o.py + (o.icon[1] + o.icon[3]) / 2); await p.waitForTimeout(150);
+    return p.evaluate(() => { const t = document.querySelector('.sm-tip'); return t.style.display === 'none' ? '' : [...t.children].map(x => x.textContent).join(' / '); }); };
+  await look('P40_51', 25); s = await tip(o => /^Dome lead/.test(o.text || '')); await shot('pointer'); ok('pointing at a lead: its whole text', s === 'Dome lead that goes up a long way and then some', s);
+  s = await tip(o => o.text === 'Second drop'); ok('pointing at rigging: its rope, and whether it is rigged', /rope 30/.test(s) && /not rigged/.test(s), s);
+  await p.mouse.move(500, 690); await p.waitForTimeout(150); ok('… and gone with the pointer', await p.evaluate(() => document.querySelector('.sm-tip').style.display === 'none'));
+  await look('P40_51', 120); s = await marks(); ok('from 120 m: icons only', s.length > 0 && !s.some(o => o.name), s.filter(o => o.name));
+  s = await tip(o => o.mark && o.icon && o.icon[2] - o.icon[0] > 100); ok('pointing at the mark of several stations: what is in it', /leads? .*rigging notes? .*inventor/.test(s || ''), s);
   await look('P40_51', 3600); await p.waitForTimeout(400);
   ok('beyond 3 km: no leads, no inventories, no rigging', !(await marks()).length, (await marks()).slice(0, 3));
 
@@ -106,7 +113,7 @@ const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 
   ok('the mark of several stations: a click flies closer', await height() < 900, await height());
 
   await clear(); await look('P20_20', 20);
-  s = (await marks()).filter(o => o.st === 'P20_20'); ok('many leads at one station: a short list with the rest as a number', s.length === 6 && s.some(o => o.text === '+4 more') && !over(s).length, s);
+  s = (await marks()).filter(o => o.st === 'P20_20'); ok('many leads at one station: a short list with the rest as a number', s.length === 5 && (await marks()).some(o => o.text === '+4 more') && !over(await marks()).length, s);
   s = await clickOn(o => o.text === '+4 more', 'name'); ok('… and that selects the station', s.level === 'station' && s.station === 'P20_20', s);
   await clear();
 
