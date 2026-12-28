@@ -131,6 +131,13 @@ const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() 
   ok('the rope: tied at both ends, near the survey, evenly spaced', Math.hypot(...RC.pts[0]) < 1e-9 && Math.hypot(RC.pts[RC.pts.length - 1][0] - 6, RC.pts[RC.pts.length - 1][1], RC.pts[RC.pts.length - 1][2] + 20) < 1e-6 && Math.max(...RC.pts.map(q => Math.abs(q[1]))) < 0.31 && Math.max(...steps) / Math.min(...steps) < 1.6 && Math.abs(RC.len - 26) < 0.5, [RC.len, Math.min(...steps), Math.max(...steps)]);
   ok('a rope of no length is none', FL.ropeCurve([[1, 1, 1], [1, 1, 1]]) === null);
 
+  // ── Picked on the map ────────────────────────────────────────────────────
+  {
+    const { nearestOnScreen } = require('./load_classic')(path.join(root, 'client/src/modules/station-pick.js')), M = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0];      // from the origin along z, w = z
+    const S = [{ n: 'near', x: 0, y: 0, z: 10 }, { n: 'under it', x: 0, y: 0, z: 90 }, { n: 'right', x: 5, y: 0, z: 10 }, { n: 'behind', x: 0.2, y: 0, z: -10 }], at = (x, y, r = 60) => (nearestOnScreen(S, M, 200, 200, x, y, r) || {}).n;
+    ok('a click takes the nearest on the screen, the front one of two in line, none behind the camera or far off', at(104, 100) === 'near' && at(140, 98) === 'right' && at(20, 20) === undefined && at(100, 100, 3) === 'near', [at(104, 100), at(140, 98), at(20, 20)]);
+  }
+
   // ── Into a map for a phone ───────────────────────────────────────────────
   const out = JSON.parse(execFileSync('python3', ['-c', `
 import ast, json, sys

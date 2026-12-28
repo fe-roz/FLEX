@@ -414,6 +414,9 @@
   .ff-leadform { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
   .ff-lf { display: flex; flex-direction: column; gap: 3px; }
   .ff-ends { display: flex; gap: 8px; } .ff-ends > * { flex: 1 1 0; min-width: 0; }
+  .ff-stn-pick { align-self: stretch; }
+  .sp-bar { position: fixed; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 81; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: rgba(12,12,22,.95); border: 1px solid #ffe600; color: #fff; font-size: 14px; }
+  .sp-bar .fp-btn { flex: 1; padding: 10px; font-size: 15px; } .sp-bar [hidden] { display: none; }
   .ff-lf-l { font-size: 11px; opacity: .6; }
   .ff-chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .fp-btn.ff-chip { padding: 4px 8px; font-size: 12px; }
@@ -761,6 +764,7 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/brush-bushes.js"></script>
 <script src="libs/ridge-marks.js"></script>
 <script src="libs/rig-ropes.js"></script>
+<script src="libs/station-pick.js"></script>
 <script src="libs/ground-drag.js"></script>
 
 <script>
@@ -5887,7 +5891,18 @@ function ffStationInput(cave, o) {
   dl.id = 'ff-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
   inp.addEventListener('input', () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); });
   row.append(el('div', 'ff-lf-l', o ? o.label : 'Station (leave empty for the whole cave)'), inp, dl);
-  return { row, value() {
+  const typed = () => { const v = inp.value.trim(); return names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()) || ''; };
+  // "Pick on map" (libs/station-pick.js): this window steps aside until a station is picked.
+  const pick = async skip => {
+    const wrap = row.closest('.ff-modal'); if (!wrap || !window.StationPick) return;
+    const start = o && o.end && o.start ? o.start() : '';
+    wrap.style.display = 'none';
+    const name = await StationPick.start({ cave, title: `Tap the ${o && o.end ? 'end station' + (start ? ', from ' + start : '') : o ? 'start station' : 'station'}`, skip, not: start ? RigRopes.station(cave, start) : null, preview: o && o.preview ? s => o.preview(s ? s.name : '') : null });
+    wrap.style.display = '';
+    if (name) inp.value = name;
+  };
+  if (window.StationPick && names.length) { const b = el('button', 'fp-btn ff-stn-pick', '📍 Pick on map'); b.type = 'button'; b.dataset.act = 'pick-station'; b.addEventListener('click', () => pick()); row.appendChild(b); }
+  return { row, pick, typed, value() {
     const v = inp.value.trim();
     if (o && !o.end && v === (o.now || '')) return '';
     const hit = v && (names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()));
@@ -5902,14 +5917,15 @@ async function ffEditRecord(K, st, item) {
   const cid = ffStCave(st);
   if (!cid) { showToast('Link this cave to the project first (⋯ → Project & sync)'); return; }
   const lists = FL.leadLists(ffP);
-  const rec = item && item.rec, here = ffStTarget(st) || FL.T.station(cid, st.name), stn = !rig ? null : st.whole ? ffStationInput(st.cave) : st.name ? ffStationInput(st.cave, { k: 'station', label: 'Start station', now: st.name }) : null;
+  const rec = item && item.rec, here = ffStTarget(st) || FL.T.station(cid, st.name), stn = !rig ? null : st.whole ? ffStationInput(st.cave) : st.name ? ffStationInput(st.cave, { k: 'station', label: 'Start station', now: st.name, preview: n => rope(n, end && end.typed()) }) : null;
   const cur = Object.assign({}, item ? item.fields : rig ? {} : { status: 'open' });
   const vals = ffClone(cur);
+  const rope = (a, b) => { if (window.RigRopes) RigRopes.preview(a && b ? RigRopes.station(st.cave, a) : null, a && b ? { fields: Object.assign({}, vals, { end: b }) } : null); };      // while an end is picked on the map
   const form = el('div', 'ff-leadform');
   const conflicts = (rec && rec.conflicts) || {};
   let end = null;
   if (rig) {                                       // from where to where the rope goes
-    const ends = el('div', 'ff-ends'); end = ffStationInput(st.cave, { k: 'end', label: 'End station', now: vals.end || '', end: true });
+    const ends = el('div', 'ff-ends'); end = ffStationInput(st.cave, { k: 'end', label: 'End station', now: vals.end || '', end: true, start: () => (stn && stn.typed()) || st.name || '', preview: n => rope((stn && stn.typed()) || st.name, n) });
     if (conflicts.end) end.row.appendChild(el('div', 'ff-flag', '⚠ two devices: ' + conflicts.end.map(c => `${c.v} (${c.who})`).join(' / ')));
     if (stn) ends.appendChild(stn.row);
     ends.appendChild(end.row); form.appendChild(ends);
@@ -5973,6 +5989,7 @@ async function ffEditRecord(K, st, item) {
     hist.addEventListener('click', () => ffLeadHistory(rec));
     form.appendChild(hist);
   }
+  if (end && !item && st.name && !st.whole) setTimeout(() => end.pick('No end station'), 0);      // a new note at a station: straight to where its rope ends
   const r = await ffDialog({ title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.whole ? ffTargetLabel(here) : st.name || 'station'), body: form, wide: true,
     text: rec ? `${rig ? 'Added by' : 'Found'} ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
     buttons: [{ label: 'Cancel', value: null }, ...(rec || (rig && item && !line) ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
@@ -8176,6 +8193,7 @@ function onPointerTap(e) {
   _tapRay.setFromCamera(ndc, camera);
   _lastTapPx = [clientX, clientY];
 
+  if (window.StationPick && StationPick.on()) { StationPick.tap(clientX - rect.left, clientY - rect.top, rect); return; }      // a window asks for a station
   // Picking a route's start or end: stations only, and before anything else (the GPS figure, a pin) can answer.
   if (routePickTap()) return;
 

@@ -143,6 +143,9 @@
   .pj-choices .pj-btn { text-align: left; padding: 7px 10px; }
   .pj-form { display: flex; flex-direction: column; gap: 7px; }
   .pj-ends { display: flex; gap: 8px; } .pj-ends > * { flex: 1 1 0; min-width: 0; }
+  .pj-stn { display: flex; gap: 5px; } .pj-stn .pj-input { flex: 1; min-width: 0; } .pj-stn .pj-btn { margin: 0; white-space: nowrap; }
+  .sp-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 100002; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(18,18,30,.96); color: #e8e8ee; border: 1px solid #ffe600; font: 13px system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  .sp-bar .pj-btn { margin: 0; } .sp-name { color: #ffe600; min-width: 3em; } .sp-name:empty { display: none; } .sp-esc { opacity: .55; font-size: 11px; }
   .pj-f-l { font-size: 11px; color: rgba(255,255,255,.6); margin-bottom: 2px; }
   .pj-chips { display: flex; flex-wrap: wrap; }
   .pj-check { display: flex; gap: 6px; align-items: center; }

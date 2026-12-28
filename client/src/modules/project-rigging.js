@@ -187,6 +187,15 @@ czm_material czm_getMaterial(czm_materialInput i) {
     if (window._stationMarks) window._stationMarks.soon();                 // beside the leads and inventories of its station
     if (V.scene.requestRender) V.scene.requestRender();
   }
+  /** The rope that a note would have, while its end is picked on the map (station-pick.js); null: none. */
+  let shown = null;
+  function preview(x) {
+    const V = window.cesiumViewer, C = window.Cesium; if (!V || !C) return;
+    if (shown) { V.entities.remove(shown); shown = null; }
+    const way = x && wayOf(x), R = way && ropeLineOf(way); if (!R) return;
+    const look = FL.rigLook(x.fields), m = alpha => ropeMaterial({ color: C.Color.fromCssColorString(look.color), len: R.len, gap: look.gap, alpha });
+    shown = V.entities.add({ polyline: { positions: R.positions, width: ROPE_PX, arcType: C.ArcType.NONE, material: m(1), depthFailMaterial: m(0.8) } });
+  }
   /** A left click on the map (cave-layers.js) at a rope: right at a station it passes it is a click on that station. True: done. */
   function click(ent, pos) {
     const get = k => (ent && ent.properties && ent.properties[k] ? ent.properties[k].getValue() : null);
@@ -230,5 +239,5 @@ czm_material czm_getMaterial(czm_materialInput i) {
   const exportCaves = cids => (pj.pid ? forPhone().notes.filter(d => { const t = FL.parseTarget(d.target); return t.kind === 'cave' && cids.includes(t.cave); }) : []);
 
   Object.assign(X, { rigsAt: at, rigCardSection: cardSection, rigCardButton: cardButton, rigPane: paneSection, drawRigs: draw });
-  window._pjRig = { all, at, ofCave, edit, rowEl, forPhone, exportAt, exportCaves, canAdd, draw, click, subject, endOf, sheet: SH };
+  window._pjRig = { all, at, ofCave, edit, rowEl, forPhone, exportAt, exportCaves, canAdd, draw, preview, click, subject, endOf, sheet: SH };
 })();

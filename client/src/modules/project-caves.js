@@ -410,8 +410,21 @@
     dl.id = 'pj-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
     const suggest = () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); };
     inp.addEventListener('input', suggest);
-    row.append(el('div', 'pj-f-l', o ? o.label : 'Station (leave empty for the whole cave)'), inp, dl);
-    return { row, value() {
+    // "Pick on map" (station-pick.js): this window steps aside until a station is clicked.
+    const SP = window._stationPick, line = el('div', 'pj-stn'); line.appendChild(inp);
+    const pick = async skip => {
+      const wrap = row.closest('.pj-modal'); if (!SP || !wrap) return;
+      const start = o && o.end && o.start ? o.start() : '';
+      wrap.style.display = 'none';
+      const name = await SP.start({ cid, title: `Click the ${o && o.end ? 'end station' + (start ? ', from ' + start : '') : o ? 'start station' : 'station'}`, skip, not: start || undefined, preview: o && o.preview ? n => o.preview(n) : null });
+      wrap.style.display = '';
+      if (name) { inp.value = name; dl.textContent = ''; }
+      inp.focus({ preventScroll: true });
+    };
+    const able = !!(SP && cid && SP.can(cid));
+    if (able) { const b = btn(['pin', 'Pick on map'], () => pick(), 'small'); b.dataset.act = 'pick-station'; b.title = 'Click a station on the map instead of typing its name'; line.appendChild(b); }
+    row.append(el('div', 'pj-f-l', o ? o.label : 'Station (leave empty for the whole cave)'), line, dl);
+    return { row, pick: able ? pick : null, typed: () => { const v = inp.value.trim(); return names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()) || ''; }, value() {
       const v = inp.value.trim();
       if (o && !o.end && v === (o.now || '')) return '';
       if (!v || !names.length) return v;                       // (its survey is not loaded: as typed)
@@ -437,9 +450,10 @@
     const rec = item && item.rec;
     // A rigging note for the cave as a whole: it can be given its station here, now or later.
     const whole = !!(K.rig && cid && (item ? FL.parseTarget(item.target).kind === 'cave' : !name)), from = K.rig && !whole && cid ? (item ? FL.parseTarget(item.target).name : name) || '' : '',
-      stn = whole ? stationInput(cid) : from ? stationInput(cid, { k: 'station', label: 'Start station', now: from }) : null;
+      stn = whole ? stationInput(cid) : from ? stationInput(cid, { k: 'station', label: 'Start station', now: from, preview: n => rope(n, end && end.typed()) }) : null;
     const cur = Object.assign({}, item ? item.fields : K.rig ? {} : { status: 'open' });
     const vals = JSON.parse(JSON.stringify(cur));
+    const rope = (a, b) => { if (window._pjRig) window._pjRig.preview(a && b ? { target: FL.T.station(cid, a), fields: Object.assign({}, vals, { end: b }) } : null); };      // while an end is picked on the map
     const form = el('div', 'pj-form');
     const conflicts = (rec && rec.conflicts) || {};
     // A rigging note: from where to where the rope goes.
@@ -447,7 +461,7 @@
     if (K.rig) {
       const ends = el('div', 'pj-ends'), can = !S.has || S.has('end');
       if (stn) ends.appendChild(stn.row);
-      if (can && cid) { end = stationInput(cid, { k: 'end', label: 'End station', now: vals.end || '', end: true }); ends.appendChild(end.row); if (conflicts.end) end.row.appendChild(el('div', 'pj-conflict', ['warn', 'two devices: ' + conflicts.end.map(c => `${c.v} (${c.who})`).join(' / ')])); }
+      if (can && cid) { end = stationInput(cid, { k: 'end', label: 'End station', now: vals.end || '', end: true, start: () => (stn && stn.typed()) || from, preview: n => rope((stn && stn.typed()) || from, n) }); ends.appendChild(end.row); if (conflicts.end) end.row.appendChild(el('div', 'pj-conflict', ['warn', 'two devices: ' + conflicts.end.map(c => `${c.v} (${c.who})`).join(' / ')])); }
       form.appendChild(ends);
       if (!can) form.appendChild(el('div', 'pj-sub', 'To show the rope on the map, add a column “End station” to the spreadsheet’s Rigging tab.'));
     } else if (stn) form.appendChild(stn.row);
@@ -515,6 +529,7 @@
     }
     if (rec && !S.mine) form.appendChild(btn(`History (${rec.history.length})`, () => history(rec.history, K.rig ? 'Rigging history' : 'Lead history')));
     if (S.about) form.prepend(S.about);
+    if (end && end.pick && !item && from) setTimeout(() => end.pick('No end station'), 0);      // a new note at a station: straight to where its rope ends
     const r = await dialog({ title: S.title || (rec || item ? K.At : `New ${K.one} at `) + (whole ? S.caveName(cid) : name + (cid ? ' · ' + S.caveName(cid) : '')), body: form, wide: true,
       text: S.text ? S.text : rec ? `${K.rig ? 'Added by' : 'Found'} ${rec.created.who}, ${when(rec.created.t)} · last change ${rec.updated.who}, ${when(rec.updated.t)}${rec.source ? ' · from ' + rec.source : ''}` : (item && item.ld ? 'From the survey file; saving makes it a project lead.' : null),
       buttons: [{ label: 'Cancel', value: null }, ...(rec ? [{ label: 'Remove', value: 'rm', danger: true }] : []), ...(S.open ? [{ label: 'Open in the spreadsheet', value: 'go' }] : []), { label: 'Save', value: 'ok', primary: true }] });
