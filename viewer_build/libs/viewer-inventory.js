@@ -326,6 +326,7 @@
 .ic-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; color: #f0b040; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ic-head .fp-btn { font-size: 11px; padding: 4px 8px; }
 .ic-x { background: none; border: none; color: #aaa; font-size: 19px; cursor: pointer; padding: 2px 6px; }
+.ic-upd { font-size: 12.5px; font-weight: 600; margin: 3px 0 0; }
 .ic-sub { font-size: 11px; opacity: .6; margin: 2px 0 4px; }
 .ic-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
 .ic-chip { font-size: 11px; padding: 2px 8px; border-radius: 11px; background: rgba(255,255,255,.09); white-space: nowrap; }
@@ -337,21 +338,22 @@
 .ic-note { font-size: 11px; opacity: .6; margin: 3px 0; }
 .ic-warn { font-size: 11px; color: #f2c24e; margin: 3px 0; }
 .inv-tbl { width: 100%; border-collapse: collapse; margin: 2px 0 4px; table-layout: auto; }
-.inv-tbl th { text-align: left; font-weight: 500; font-size: 10px; color: rgba(255,255,255,.5); padding: 2px 6px 2px 0; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,.14); }
-.inv-tbl td { padding: 4px 6px 4px 0; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.06); overflow-wrap: anywhere; }
-.inv-tbl td.q { font-variant-numeric: tabular-nums; text-align: right; padding-right: 10px; }
-.inv-tbl th.q { text-align: right; padding-right: 10px; }
+.inv-tbl th { text-align: left; font-weight: 500; font-size: 10px; color: rgba(255,255,255,.5); padding: 2px 6px 2px 0; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,.45); }
+.inv-tbl td { padding: 7px 6px 7px 0; vertical-align: baseline; border-bottom: 1px solid rgba(255,255,255,.22); overflow-wrap: anywhere; }
+.inv-contents .q { width: 1%; text-align: right; padding-right: 9px; border-right: 1px solid rgba(240,176,64,.55); }
+.inv-contents td.q { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inv-contents :is(th, td):nth-child(2) { padding-left: 9px; } .inv-contents :is(th, td):last-child:not(.none) { width: 1%; padding-right: 0; text-align: right; }
+.inv-contents td.w { color: rgba(255,255,255,.8); } .inv-contents td.up { font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.6); }
 .inv-tbl td.d { white-space: nowrap; }
 .inv-tbl td.who { white-space: nowrap; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
-.inv-tbl td.never { color: rgba(255,255,255,.5); }
-.inv-tbl tr.old td.ck { color: #f2c24e; }
+.inv-tbl tr.old td.up { color: #f2c24e; }
 .inv-tbl td.none { color: rgba(255,255,255,.5); font-style: italic; }
 .inv-log tr.row.editable { cursor: pointer; } .inv-log tr.row.editable:active td { background: rgba(255,255,255,.07); }
 .inv-log tr.row.conf td { background: rgba(255,159,28,.08); }
 .act { white-space: nowrap; } .act-left { color: #6fd39a; } .act-took { color: #f09b7a; } .act-checked { color: #8ab4ec; } .act-note { color: rgba(255,255,255,.65); }
 .inv-text { color: rgba(255,255,255,.7); white-space: pre-wrap; }
-.inv-list { margin: 4px 0; padding: 6px 9px; background: rgba(255,255,255,.06); border-radius: 6px; }
-.inv-li { padding: 2px 0; overflow-wrap: anywhere; }
+.inv-list { margin: 4px 0 6px; border-top: 1px solid rgba(255,255,255,.45); }
+.inv-li { padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,.22); overflow-wrap: anywhere; }
 .inv-thumbs { display: flex; flex-wrap: wrap; gap: 3px; }
 .inv-thumbs img { width: 30px; height: 30px; object-fit: cover; border-radius: 3px; background: #222; cursor: zoom-in; }
 .inv-th { position: relative; display: inline-block; }
@@ -652,18 +654,19 @@
     return { t, b };
   };
   const td = (text, cls) => mk('td', cls || null, text);
+  /** A page of a notebook: one ruled line an item, the count left of the margin line, where it is (when the lines say), and a small date. */
   function contentsTable(rec) {
-    const { t, b } = tbl('inv-contents', ['Item', ['Qty', 'q'], 'Changed', 'Checked']);
+    const placed = rec.contents.some(c => c.where), { t, b } = tbl('inv-contents', [['Qty', 'q'], 'Item'].concat(placed ? ['Where'] : [], ['Updated']));
     rec.contents.forEach(c => {
       const tr = mk('tr', c.stale ? 'old' : '');
       tr.dataset.item = c.name;
       const nm = td(c.name); if (c.info) nm.appendChild(mk('div', 'inv-text', c.info)); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
-      const ck = td((c.stale ? '⚠ ' : '') + (c.checked || 'never'), 'ck' + (c.checked ? '' : ' never'));
-      if (c.stale) ck.title = 'Possibly out of date: ' + (c.checked ? 'counted ' + c.checked : 'never counted, first seen ' + c.first);
-      tr.append(nm, td(String(c.qty), 'q'), td(c.changed || '–', 'd'), ck);
+      const u = FL.invItemUpdated(c), up = td((c.stale ? '⚠ ' : u.counted ? '✓ ' : '') + u.date, 'up');
+      up.title = [c.stale && 'Possibly out of date', c.changed && 'Changed ' + c.changed, c.checked ? 'Counted ' + c.checked : 'Never counted', c.by && 'By ' + c.by].filter(Boolean).join(' · ');
+      tr.append(td(String(c.qty), 'q'), nm); if (placed) tr.appendChild(td(c.where || '', 'w')); tr.appendChild(up);
       b.appendChild(tr);
     });
-    if (!rec.contents.length) { const tr = mk('tr'), c = td(rec.noCounts ? 'Its counts are in the project’s spreadsheet. A new map or sync file from the computer brings them.' : rec.gear ? 'Nothing in it now.' : rec.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'none'); c.colSpan = 4; tr.appendChild(c); b.appendChild(tr); }
+    if (!rec.contents.length) { const tr = mk('tr'), c = td(rec.noCounts ? 'Its counts are in the project’s spreadsheet. A new map or sync file from the computer brings them.' : rec.gear ? 'Nothing in it now.' : rec.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'none'); c.colSpan = placed ? 4 : 3; tr.appendChild(c); b.appendChild(tr); }
     return t;
   }
   function logTable(it, cap) {
@@ -709,6 +712,8 @@
     const xb = mk('button', 'ic-x', '✕'); xb.title = 'Close'; xb.addEventListener('click', closeCard);
     head.append(eb, xb);
     el.appendChild(head);
+    const upd = FL.invUpdated(rec);
+    if (upd) el.appendChild(mk('div', 'ic-upd', 'Last updated ' + upd.date + (upd.by ? ' by ' + upd.by : '')));
     el.appendChild(mk('div', 'ic-sub', [it.where, rec.gear ? 'from the spreadsheet' + (it.exp && it.exp.gear ? ', read ' + localDay(new Date(it.exp.gear.at)) : '') : rec.mode === 'list' ? 'a simple list' : 'a dated log', rec.desc].filter(Boolean).join(' · ')));
     // state
     const chips = mk('div', 'ic-chips');
@@ -728,7 +733,6 @@
       el.appendChild(box);
       const lf = rec.fieldBy && rec.fieldBy.list, old = lf && lf.t === OLD_T;           // (OLD_T: an exported list that was out of date already: its date is not known)
       if (rec.stale) el.appendChild(mk('div', 'ic-warn', '⚠ Possibly out of date' + (old ? ': the list had not been edited for over a year when the map was made.' : rec.listAge != null ? `: the list was last edited ${rec.listAge} days ago.` : '.')));
-      else if (lf && lf.who) el.appendChild(mk('div', 'ic-note', 'List last edited ' + String(lf.t).slice(0, 10) + ' by ' + lf.who));
       if (rec.log.length) el.appendChild(mk('div', 'ic-note', `The log (${rec.log.length} entr${rec.log.length === 1 ? 'y' : 'ies'}) is kept; ✎ Edit → keep it as a dated log to see it again.`));
     } else {
       el.appendChild(contentsTable(rec));
