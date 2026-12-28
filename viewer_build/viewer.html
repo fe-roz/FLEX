@@ -9111,6 +9111,7 @@ function drawSpeedBar(ctx, mult) {
                ctx.canvas.width / 2, y - 6);
 }
 
+let _joyShown = false;           // a stick or the speed bar is on the screen: the loop must not sleep before it is wiped off
 function updateJoyCanvas() {
   if (!flyMode) return;
   joyCtx.clearRect(0, 0, joyCanvas.width, joyCanvas.height);
@@ -9118,6 +9119,7 @@ function updateJoyCanvas() {
   if (joy.R.id !== null) drawJoystick(joyCtx, joy.R.ox, joy.R.oy, joy.R.dx, joy.R.dy, 'LOOK');
   const speedVisible = (Date.now() - _speedChangedAt) < 3000;
   if (speedVisible) drawSpeedBar(joyCtx, flySpeedMult);
+  _joyShown = joy.L.id !== null || joy.R.id !== null || speedVisible;
 }
 
 // ── Hint fade ─────────────────────────────────────────────────────────────────
@@ -9409,7 +9411,7 @@ function animate() {
   if (mapCovered()) { loopLater(500); return; }    // looks again now and then: a scan can be closed in many ways
 
   const _now    = performance.now();
-  const _fly    = flyMode && (joy.L.id !== null || joy.R.id !== null || Date.now() - _speedChangedAt < 3100);   // a stick held still still flies; the speed bar goes after 3 s
+  const _fly    = flyMode && (joy.L.id !== null || joy.R.id !== null || _joyShown || Date.now() - _speedChangedAt < 3000);   // a stick held still still flies; the speed bar goes after 3 s
   const _active = _now < _activeUntil || _fly || !!_focusTween;
   if (!_active) {
     // What moves on its own: the marker settling onto a new fix, the view turning with you. Else: sleep.

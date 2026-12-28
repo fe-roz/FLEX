@@ -150,6 +150,10 @@ async def main():
         await wait(2500); x = await ev('camera.position.toArray()'); a = await n(); await wait(500)
         ok('a stick held still keeps flying', x != await ev('camera.position.toArray()') and (await n())['draw'] - a['draw'] >= 3)
         await page.mouse.up(); await fresh('after flying')
+        # The phone is busy for longer than the loop runs on after a touch, just as the stick is let go
+        await ev('window.addEventListener("click", () => { const t = performance.now(); while (performance.now() - t < 1500); }, { once: true })')
+        await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440); await wait(500)
+        await page.mouse.up(); await fresh('a stick let go while the phone was busy')
         ok('no errors', not errs, errs[:3])
         await b.close()
 
