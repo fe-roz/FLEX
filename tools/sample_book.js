@@ -85,10 +85,12 @@ module.exports.GEAR = () => [
   { title: 'Choices', rows: [['Condition', 'Cave'], ['Good', 'Lantern Cave']] },
   { title: 'All gear', hidden: true, rows: [['Inventory'].concat(HEAD), ['Climb bag', 'Rope, 9 mm, 30 m', 2]] },
 ];
+// (no End station: a workbook from before it had one; RIG_END adds it)
 const RIG = ['Cave', '#', 'Where', 'Station', 'Type', 'Drop (m)', 'Rope (m)', 'Anchors', 'Rebelays', 'In place', 'Last rigged', 'By', 'Notes'];
 module.exports.RIG = () => [RIG.slice(), ['Lantern Cave', '1', 'First step', 'BW1', 'Handline', '3', '9', 'Natural', '', 'Yes', '2026-06-13', 'Ana Example', ''],
   ['Lantern Cave', '2', 'Bell pitch', 'BW14', 'Pit', '21,5', '30', '2 bolts', '1', 'No', '2026-06-13', 'Ana Example', 'Rub at the lip'],
   ['Lantern Cave', '', '', 'BW2', '', '', '9.2'], ['Lantern Cave', '3'], ['Somewhere Else Cave', '1', 'Old shaft', 'A1', 'Pit', '12', '20']];
+module.exports.RIG_END = () => module.exports.RIG().map((r, i) => r.slice(0, 4).concat(['End station', 'BW2', 'bw16'][i] || '', r.slice(4)));
 // The list of a project's files ("All files").
 module.exports.FILES = () => [['File', 'Type', 'Caves', 'About', 'Date', 'By', 'Notes', 'Link'],
   ['Sample area map', 'GIS', 'Whole project', 'Contours and trails', '2026-01-01', 'Ana Example', '', 'https://example.com/map'],

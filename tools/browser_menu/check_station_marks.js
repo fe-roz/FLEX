@@ -41,15 +41,18 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
     return E.map(e => ({ st: e.properties.stationName.getValue(), icon: !!e.billboard, text: e.label ? v(e.label.text) : null })); });
   ok('several things: one numbered "?" and one list', drawn.filter(d => d.st === 'P30_52').length === 2 && drawn.some(d => d.st === 'P30_52' && ['High window', 'Wet dig', 'Side passage', 'Rope bag'].every(t => (d.text || '').includes(t))), drawn);
   ok('a station with one thing keeps its own marker', !drawn.some(d => d.st === 'P30_50'), drawn);
-  s = await clickAt('P30_52', -17, -22);
+  s = await clickAt('P30_52', -35, -22);
   ok('the numbered "?" selects the station', s.level === 'station' && s.station === 'P30_52', s);
   ok('… whose card lists every lead, the rigging and the inventory', ['High window', 'Wet dig', 'Side passage', 'Short drop', 'Rope bag'].every(t => s.text.includes(t)), s.text);
   s = await press(['#pj-card .pj-item', 'Wet dig']);
   ok('… each lead opens from there', s.leadId === 'L3', s);
   await clear();
-  s = await clickAt('P30_52', 17, -22);
-  ok('the chest beside it opens the inventory', s.invId === 'I1', s);
+  s = await clickAt('P30_52', 35, -22);
+  ok('the chest at the other end opens the inventory', s.invId === 'I1', s);
   ok('… and its card has the other things', ['P30_52', 'High window', 'Wet dig', 'Side passage', 'Short drop'].every(t => s.text.includes(t)), s.text);
+  await clear();
+  s = await clickAt('P30_52', 0, -22);
+  ok('the carabiner between them opens the rigging note', /Short drop/.test(s.text) && /Rigging/.test(s.text) && !s.invId && !s.leadId, s);
   await clear();
   s = await clickAt('P30_52', 0, 0);
   ok('the station itself can be clicked', s.level === 'station' && s.station === 'P30_52', s);
@@ -80,10 +83,10 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
   s = await twice(true); ok('… the same lead in the spreadsheet: one plain marker, not counted twice', s.file === false && s.marks === 0, s);
   await p.evaluate(() => { const v = window.cesiumViewer, imp = window._caveImports[0]; v.entities.removeById('madeFileLead'); imp.cesiumIds.pop(); imp.parsed.leads.pop(); window._stationMarks.refresh(); });
 
-  // Switches: with the leads off, the chest is a single thing again; everything comes back with them.
+  // Switches: with the leads off, the rigging and the chest keep one list and no numbered marker; everything comes back with them.
   const count = () => p.evaluate(() => window.cesiumViewer.dataSources.getByName('station-marks')[0].entities.values.filter(e => e.properties.stationName.getValue() === 'P30_52').length);
   await p.evaluate(() => window._setCaveLeadsVisible(false)); await p.waitForTimeout(200);
-  ok('leads switched off: no numbered marker left', await count() === 0, await count());
+  ok('leads switched off: no numbered marker left', await count() === 1, await count());
   await p.evaluate(() => window._setCaveLeadsVisible(true)); await p.waitForTimeout(200);
   ok('… and back on', await count() === 2, await count());
   const ms = await p.evaluate(() => { const t = performance.now(); for (let i = 0; i < 20; i++) window._stationMarks.refresh(); return ((performance.now() - t) / 20).toFixed(1); });

@@ -331,7 +331,7 @@
     Object.values(pj.P.leads || {}).forEach(l => { if (!l.deleted && FL.leadActive(l)) at(l.target, 'a lead'); });
     Object.values(pj.P.sheetLeads || {}).forEach(l => { if (!l.deleted && FL.leadActive(l)) at(l.target, 'a lead'); });
     Object.values(pj.P.notes || {}).forEach(n => { if (!n.deleted && n.text) at(n.target, 'a note'); });
-    Object.values(pj.P.rigs || {}).concat(Object.values(pj.P.sheetRigs || {})).forEach(r => { if (!r.deleted) at(r.target, 'a rigging note'); });
+    Object.values(pj.P.rigs || {}).concat(Object.values(pj.P.sheetRigs || {})).forEach(r => { if (r.deleted) return; at(r.target, 'a rigging note'); if (r.fields && r.fields.end) at(FL.T.station(FL.parseTarget(r.target).cave, r.fields.end), 'the end of a rope'); });
     Object.values(pj.P.inventories || {}).forEach(i => { if (!i.deleted) at(i.target, 'an inventory'); });
     Object.values((pj.D && pj.D.docs) || {}).forEach(d => {
       if (d.deleted) return;
@@ -382,20 +382,25 @@
     return d;
   }
 
-  /** The line "Station" in the window of something kept for a cave as a whole (a rigging note, an inventory): { row, value() → the station's own spelling, '' for the whole cave }. */
-  function stationInput(cid) {
+  /**
+   * The line "Station" in the window of something kept for a cave as a whole (a rigging note, an inventory): { row, value() → the station's own spelling, '' for the whole cave }.
+   * o: another such line: { k, label, now: the station it says, end: where a rope ends (kept as typed when the cave has no such station) }. value() is '' when `now` was left as it is or cleared.
+   */
+  function stationInput(cid, o) {
     const row = el('div', 'pj-f'), inp = el('input', 'pj-input'), dl = el('datalist'), ps = partsOf(cid), names = [...new Set(ps.flatMap(({ imp, codes }) => ((imp.parsed && imp.parsed.stations) || []).filter(s => s.name && codes.has(s.survey || '')).map(s => s.name)))];
-    inp.dataset.k = 'station'; inp.placeholder = 'The whole cave'; inp.autocomplete = 'off';
+    inp.dataset.k = (o && o.k) || 'station'; inp.placeholder = o ? '' : 'The whole cave'; inp.autocomplete = 'off'; if (o && o.now) inp.value = o.now;
     dl.id = 'pj-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
     const suggest = () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); };
     inp.addEventListener('input', suggest);
-    row.append(el('div', 'pj-f-l', 'Station (leave empty for the whole cave)'), inp, dl);
+    row.append(el('div', 'pj-f-l', o ? o.label : 'Station (leave empty for the whole cave)'), inp, dl);
     return { row, value() {
       const v = inp.value.trim();
+      if (o && !o.end && v === (o.now || '')) return '';
       if (!v || !names.length) return v;                       // (its survey is not loaded: as typed)
       const hit = names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase());
-      if (!hit) toast(`There is no station ${v} in ${caveName(cid)}. It stays with the whole cave`);
-      return hit || '';
+      if (!hit && o && o.end) { if (v !== o.now) toast(`There is no station ${v} in ${caveName(cid)}, so no rope is drawn`); return v; }
+      if (!hit) toast(`There is no station ${v} in ${caveName(cid)}. It stays ${o ? 'at ' + o.now : 'with the whole cave'}`);
+      return o && !o.end && hit === o.now ? '' : hit || '';
     } };
   }
 
@@ -413,13 +418,23 @@
     const lists = FL.leadLists(S.P);
     const rec = item && item.rec;
     // A rigging note for the cave as a whole: it can be given its station here, now or later.
-    const whole = !!(K.rig && cid && (item ? FL.parseTarget(item.target).kind === 'cave' : !name)), stn = whole ? stationInput(cid) : null;
+    const whole = !!(K.rig && cid && (item ? FL.parseTarget(item.target).kind === 'cave' : !name)), from = K.rig && !whole && cid ? (item ? FL.parseTarget(item.target).name : name) || '' : '',
+      stn = whole ? stationInput(cid) : from ? stationInput(cid, { k: 'station', label: 'Start station', now: from }) : null;
     const cur = Object.assign({}, item ? item.fields : K.rig ? {} : { status: 'open' });
     const vals = JSON.parse(JSON.stringify(cur));
     const form = el('div', 'pj-form');
     const conflicts = (rec && rec.conflicts) || {};
-    if (stn) form.appendChild(stn.row);
+    // A rigging note: from where to where the rope goes.
+    let end = null;
+    if (K.rig) {
+      const ends = el('div', 'pj-ends'), can = !S.has || S.has('end');
+      if (stn) ends.appendChild(stn.row);
+      if (can && cid) { end = stationInput(cid, { k: 'end', label: 'End station', now: vals.end || '', end: true }); ends.appendChild(end.row); if (conflicts.end) end.row.appendChild(el('div', 'pj-conflict', ['warn', 'two devices: ' + conflicts.end.map(c => `${c.v} (${c.who})`).join(' / ')])); }
+      form.appendChild(ends);
+      if (!can) form.appendChild(el('div', 'pj-sub', 'To show the rope on the map, add a column “End station” to the spreadsheet’s Rigging tab.'));
+    } else if (stn) form.appendChild(stn.row);
     K.fields.forEach(fd => {
+      if (fd.kind === 'station') return;                 // (above)
       if (fd.k === 'tie' && !vals.tie) return;           // only when there is one (archive leads)
       if (S.has && !S.has(fd.k)) return;                 // a spreadsheet without that column
       const row = el('div', 'pj-f');
@@ -489,6 +504,7 @@
     if (r.button === 'go') return S.open();
     const id = (item && item.id) || FL.uid(12);
     if (r.button === 'rm') { await S.record(K.op + '.del', { [K.op]: id, base: rec ? rec.heads : [] }); return; }
+    if (end) vals.end = end.value() || undefined;
     const changed = {}, prev = {};
     const norm = v => (v === undefined || v === '' || (Array.isArray(v) && !v.length)) ? null : v;
     K.fields.forEach(fd => {

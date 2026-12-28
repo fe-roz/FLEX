@@ -265,7 +265,7 @@ function keepChange(K, o) {
     if (!c.add.cave && K !== FILES) throw bad('Which cave is it in?');
   } else {
     const was = o.was || {}, mine = was.id && w.find(x => x.add && x.id === was.id && x.state === 'waiting');
-    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); if (c.station && !mine.add.station) mine.add.station = c.station; return saveWaiting(K, o.sheet, w); }          // its new line isn't sent yet: it goes with these
+    if (mine && !mine.from) { Object.assign(mine.fields, c.fields); if (c.station) mine.add.station = c.station; return saveWaiting(K, o.sheet, w); }          // its new line isn't sent yet: it goes with these
     c.base = cleanFields(K, o.base); c.was = { id: was.id ? t(was.id, 80) : undefined, row: was.row | 0, cave: t(was.cave, 200), station: t(was.station, 200), fields: cleanFields(K, was.fields) };
   }
   w.push(c); saveWaiting(K, o.sheet, w);
@@ -360,7 +360,7 @@ function sendOne(K, B, c) {
     if (same(now, c.base[k])) { put[k] = mine; c.put[k] = now === undefined ? null : now; } else clash.push(k);
   });
   const { cells, left } = cellsFor(L, put, x), odd = clash.concat(left).map(k => said(K, L, k, c.fields[k]));
-  const place = c.station && lower(c.station) !== lower(x.station), sits = place && !x.station && L.cols.station !== undefined;
+  const place = c.station && lower(c.station) !== lower(x.station), sits = place && (!x.station || lower(x.station) === lower(c.was.station)) && L.cols.station !== undefined;      // (somebody gave it another one meanwhile: theirs stays)
   if (sits) cells.station = c.station; else if (place) odd.push('Station ' + c.station);
   if (odd.length) { const n = plus(cells.notes !== undefined ? cells.notes : x.notes, `check this: ${odd.join(', ')} (${by})`); if (n) cells.notes = n; }
   if (Object.keys(cells).length) {

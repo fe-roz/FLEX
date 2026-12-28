@@ -413,6 +413,7 @@
   .ff-note.conflict, .ff-lead.conflict { box-shadow: inset 0 0 0 1px #ff8f00; }
   .ff-leadform { display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
   .ff-lf { display: flex; flex-direction: column; gap: 3px; }
+  .ff-ends { display: flex; gap: 8px; } .ff-ends > * { flex: 1 1 0; min-width: 0; }
   .ff-lf-l { font-size: 11px; opacity: .6; }
   .ff-chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .fp-btn.ff-chip { padding: 4px 8px; font-size: 12px; }
@@ -537,8 +538,9 @@
       <details class="help-sec">
         <summary class="help-section">STATIONS</summary>
         <div class="help-row"><span class="help-icon">✏️</span><span class="help-desc">On a station’s card, ✏️ Add note is always there, and so is 📄 its documents (scanned notes and photos that are in the export; PDFs stay in FLEX).</span></div>
-        <div class="help-row"><span class="help-icon">✎</span><span class="help-desc">Everything else waits behind the small <b>✎ Edit</b> button, which is off again when you close the card: changing a note, ❓ leads (status, size…), rigging notes (drop, rope, anchors), 📐 survey a new passage from here, and in a document turning pages, tags and removing.</span></div>
+        <div class="help-row"><span class="help-icon">✎</span><span class="help-desc">Everything else waits behind the small <b>✎ Edit</b> button, which is off again when you close the card: changing a note, ❓ leads (status, size…), rigging notes (start and end station, drop, rope, anchors), 📐 survey a new passage from here, and in a document turning pages, tags and removing.</span></div>
         <div class="help-row"><span class="help-icon">🕳</span><span class="help-desc">No station for it? Open the cave’s own card (🔍 its name, or tap the cave on a station’s card), then ✎ Edit → <b>Rigging</b> or <b>📦 Inventory</b>. Open it there later and fill in <b>Station</b> to move it onto one.</span></div>
+        <div class="help-row"><span class="help-icon">🪢</span><span class="help-desc">A carabiner beside a station is its <b>rigging</b>. With an <b>End station</b> in the note, a rope runs along the survey to it: <b>green</b> when it is rigged, <b>red and dashed</b> (the carabiner open) when it is not, orange when partly, plain with a “?” when nobody said. Tap the rope for its note. 🎨 Display → Show → Rigging hides them.</span></div>
       </details>
       <details class="help-sec">
         <summary class="help-section">DOCUMENTS</summary>
@@ -758,6 +760,7 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/brush-blocks.js"></script>
 <script src="libs/brush-bushes.js"></script>
 <script src="libs/ridge-marks.js"></script>
+<script src="libs/rig-ropes.js"></script>
 <script src="libs/ground-drag.js"></script>
 
 <script>
@@ -4918,6 +4921,7 @@ function renderDisplaySheet() {
   sheetHead('Show');
   const chips = [
     ['❓', 'Leads', leadGroup.visible, on => { leadGroup.visible = on; }],
+    ...(window.RigRopes && RigRopes.any() ? [['🪢', 'Rigging', RigRopes.visible(), on => RigRopes.setVisible(on)]] : []),
     ['📦', 'Inventories', window.ViewerInv ? ViewerInv.visible() : true, on => { if (window.ViewerInv) ViewerInv.setVisible(on); }],
     ['🏷', 'Area names', areaLabelGroup.visible, on => { areaLabelGroup.visible = on; }],
     ['📍', 'Tracks & pins', fieldGroup.visible, on => { fieldGroup.visible = on; }],
@@ -5679,6 +5683,7 @@ function ffAfterChange(e) {
   if (/^lead\./.test(e.op)) { ffDecorateLeads(); if (typeof leadsRender === 'function' && document.getElementById('fp-lead-list')) leadsRender(); }
   if (ffPanelOpen && !ffDocsOpen) ffRenderPanel();
   if (ffDocsOpen) ffRenderDocs();
+  if (/^rig\./.test(e.op) && window.RigRopes) RigRopes.refresh();
   if (/^(note|lead|rig|doc)\./.test(e.op)) ffRefreshCard();
   if (/^inv\./.test(e.op) && window.ViewerInv) ViewerInv.changed(e);      // the chests, the inventory card, the station card
   if (e.op === 'rmark.set' && window.RidgeMarks) { RidgeMarks.refresh(); if (sheetOpen === 'gps') fieldExportButtons(); }   // the badges and the card; the KML button
@@ -5686,6 +5691,7 @@ function ffAfterChange(e) {
 function ffRefreshCard() {
   const sel = _selMesh && _selMesh._station;
   if (sel && infoPanel.classList.contains('open')) selectStation(sel);
+  else if (window.RigRopes && RigRopes.refreshCard()) return;      // a rope's card (libs/rig-ropes.js)
   else if (window.FlexDocs) FlexDocs.refresh();      // a survey or cave card (libs/viewer-docs.js) is open
 }
 
@@ -5872,18 +5878,22 @@ function ffLeadSummary(f) {
 }
 const ffEditLead = (st, item) => ffEditRecord(FL.LISTS.leads, st, item), ffEditRig = (st, item) => ffEditRecord(FL.LISTS.rigging, st, item);
 // The window of a lead or a rigging note (K: flexlib LISTS): its fields, then lead.set or rig.set.
-/** The line "Station" in the window of something kept for a cave as a whole: { row, value() → the station's name, '' for the whole cave }. */
-function ffStationInput(cave) {
+/** The line "Station" in the window of something kept for a cave as a whole: { row, value() → the station's name, '' for the whole cave }.
+ * o: { k, label, now, end }: the start or (end) the end station of a rigging note, as in project-caves.js stationInput; '' = the start is left as it is. */
+function ffStationInput(cave, o) {
   const row = el('div', 'ff-lf'), inp = el('input', 'ff-input'), dl = el('datalist'), names = [];
   stationMap.forEach(s => { if (s.name && (s.cave || '') === (cave || '')) names.push(s.name); });
-  inp.dataset.k = 'station'; inp.type = 'text'; inp.placeholder = 'The whole cave'; inp.autocomplete = 'off'; inp.autocapitalize = 'characters';
+  inp.dataset.k = (o && o.k) || 'station'; inp.type = 'text'; inp.placeholder = o ? '' : 'The whole cave'; if (o && o.now) inp.value = o.now; inp.autocomplete = 'off'; inp.autocapitalize = 'characters';
   dl.id = 'ff-stn-' + FL.uid(6); inp.setAttribute('list', dl.id);
   inp.addEventListener('input', () => { const q = inp.value.trim().toLowerCase(); dl.textContent = ''; if (q) names.filter(n => n.toLowerCase().startsWith(q)).slice(0, 30).forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); }); });
-  row.append(el('div', 'ff-lf-l', 'Station (leave empty for the whole cave)'), inp, dl);
+  row.append(el('div', 'ff-lf-l', o ? o.label : 'Station (leave empty for the whole cave)'), inp, dl);
   return { row, value() {
-    const v = inp.value.trim(), hit = v && (names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()));
-    if (v && !hit) showToast(`No station ${v} in this cave. It stays with the whole cave`);
-    return hit || '';
+    const v = inp.value.trim();
+    if (o && !o.end && v === (o.now || '')) return '';
+    const hit = v && (names.find(n => n === v) || names.find(n => n.toLowerCase() === v.toLowerCase()));
+    if (v && !hit && o && o.end) { if (v !== o.now) showToast(`No station ${v} on this map, so no rope is drawn`); return v; }
+    if (v && !hit) showToast(`No station ${v} in this cave. It stays ${o ? 'at ' + o.now : 'with the whole cave'}`);
+    return o && !o.end && hit === o.now ? '' : hit || '';
   } };
 }
 async function ffEditRecord(K, st, item) {
@@ -5892,13 +5902,20 @@ async function ffEditRecord(K, st, item) {
   const cid = ffStCave(st);
   if (!cid) { showToast('Link this cave to the project first (⋯ → Project & sync)'); return; }
   const lists = FL.leadLists(ffP);
-  const rec = item && item.rec, here = ffStTarget(st) || FL.T.station(cid, st.name), stn = rig && st.whole ? ffStationInput(st.cave) : null;
+  const rec = item && item.rec, here = ffStTarget(st) || FL.T.station(cid, st.name), stn = !rig ? null : st.whole ? ffStationInput(st.cave) : st.name ? ffStationInput(st.cave, { k: 'station', label: 'Start station', now: st.name }) : null;
   const cur = Object.assign({}, item ? item.fields : rig ? {} : { status: 'open' });
   const vals = ffClone(cur);
   const form = el('div', 'ff-leadform');
   const conflicts = (rec && rec.conflicts) || {};
-  if (stn) form.appendChild(stn.row);
+  let end = null;
+  if (rig) {                                       // from where to where the rope goes
+    const ends = el('div', 'ff-ends'); end = ffStationInput(st.cave, { k: 'end', label: 'End station', now: vals.end || '', end: true });
+    if (conflicts.end) end.row.appendChild(el('div', 'ff-flag', '⚠ two devices: ' + conflicts.end.map(c => `${c.v} (${c.who})`).join(' / ')));
+    if (stn) ends.appendChild(stn.row);
+    ends.appendChild(end.row); form.appendChild(ends);
+  }
   K.fields.forEach(fd => {
+    if (fd.kind === 'station') return;             // (above)
     const row = el('div', 'ff-lf');
     row.appendChild(el('div', 'ff-lf-l', fd.label));
     const choices = fd.choices ? fd.choices.map(c => [c, c]) : fd.list ? lists[fd.list] : null;
@@ -5962,6 +5979,7 @@ async function ffEditRecord(K, st, item) {
   if (!r) return;
   const id = (item && item.id) || ffUid(), onMap = rig && item && !line ? item.heads : null;      // a note of the project's own that came with the map
   if (r.button === 'rm') { ffRecord(K.op + '.del', { [K.op]: id, base: onMap || (rec ? rec.heads : []) }); return; }
+  if (end) vals.end = end.value() || undefined;
   const changed = {}, prev = {};
   K.fields.forEach(fd => {
     const a = vals[fd.k], b = cur[fd.k];
@@ -5992,7 +6010,7 @@ function ffLeadHistory(rec) {
 
 // ── Rigging notes ─────────────────────────────────────────────────────────────
 // One a drop, at its station (or for the cave as a whole, on the cave's card), in order from the entrance: { id, fields, sheet (a line of the spreadsheet), rec, heads }. From the
-// map (the spreadsheet's lines, or the project's own notes), a later sync file, and this phone's log. No marker on the map: on the station's card and in 🔍.
+// map (the spreadsheet's lines, or the project's own notes), a later sync file, and this phone's log. On the map: libs/rig-ropes.js.
 let _ffRigs = null, ffRigGen = 0;       // by station (target); built once per replay, when first asked for
 function ffRigIndex() {
   if (_ffRigs && _ffRigs.gen === ffRigGen) return _ffRigs.by;
@@ -6024,7 +6042,7 @@ const ffRigTitle = f => [f.no != null ? f.no + '.' : '', f.where || 'Drop'].filt
 function ffRigEl(st, x, edit) {
   const f = x.fields, d = el('div', 'ff-lead ff-rig' + (x.rec && x.rec.conflicts ? ' conflict' : ''));
   d.appendChild(el('div', 'ff-note-t', 'Rigging: ' + ffRigTitle(f)));
-  [FL.ropeLine(f, U.len), f.anchors && 'Anchors: ' + f.anchors, f.rebelays && 'Rebelays: ' + f.rebelays, (f.rigged || f.by) && 'Last rigged: ' + [f.rigged, f.by].filter(Boolean).join(', '), f.notes].filter(Boolean).forEach(t => d.appendChild(el('div', 'ff-note-m', t)));
+  [f.end && `From ${st.name || '?'} to ${f.end}`, FL.ropeLine(f, U.len), f.anchors && 'Anchors: ' + f.anchors, f.rebelays && 'Rebelays: ' + f.rebelays, (f.rigged || f.by) && 'Last rigged: ' + [f.rigged, f.by].filter(Boolean).join(', '), f.notes].filter(Boolean).forEach(t => d.appendChild(el('div', 'ff-note-m', t)));
   if (x.sheet) d.appendChild(el('div', 'ff-note-m', x.changed ? 'from the spreadsheet, changed here' : 'from the spreadsheet'));
   if (edit) d.addEventListener('click', () => ffEditRig(st, x));
   return d;
@@ -6065,6 +6083,7 @@ function ffDecorateLeads() {
   if (typeof requestRender === 'function') { requestRender(); wakeRender(); }
   if (window.ViewerInv) ViewerInv.refresh();      // the inventories' chests (libs/viewer-inventory.js)
   if (window.RidgeMarks) RidgeMarks.refresh();    // marks on ridgewalking features (libs/ridge-marks.js)
+  if (window.RigRopes) RigRopes.refresh();        // the ropes and marks of the rigging notes (libs/rig-ropes.js)
 }
 
 // ── Documents ─────────────────────────────────────────────────────────────────
@@ -7929,6 +7948,10 @@ function labelPick(px, py, rect, only) {
       const c = proj(st._leadSprite.getWorldPosition(v.clone()));
       if (c) { const d = Math.hypot(px - c[0], py - c[1]); if (d <= STATION_HIT_PX) consider('station', st, d); }
     }
+    if (st._rigSprite && window.RigRopes && RigRopes.visible() && FlexFx.tapFactor(st.pos) >= 0.2) {   // the mark of its rigging: left of the station
+      const c = proj(st.pos), w = st._rigSprite.scale.x * H / tanH;
+      if (c) { const d = Math.hypot(px - (c[0] - w * 0.62), py - c[1]); if (d <= STATION_HIT_PX) consider('station', st, d); }
+    }
   });
   if (areaLabelGroup.visible && !only) areaLabelGroup.children.forEach(sp => {
     if (!sp.visible || FlexFx.tapFactor(sp.position) < 0.2) return;
@@ -8209,6 +8232,8 @@ function onPointerTap(e) {
     if (ivh && (!q || ivh.d <= Math.hypot((q.x - ndc.x) * rect.width / 2, (q.y - ndc.y) * rect.height / 2))) { ViewerInv.open(ivh.id); return; }
     ViewerInv.closeCard();
   }
+  const rope = !onRoute && window.RigRopes ? RigRopes.pick(clientX - rect.left, clientY - rect.top, rect) : null;      // a rope, away from the stations it passes
+  if (rope) { RigRopes.open(rope); return; }
   const lbl = hits.length ? null : labelPick(clientX - rect.left, clientY - rect.top, rect, onRoute);
   if (lbl && lbl.area) { areaLabelInfo(lbl.area); return; }
   if (lbl && lbl.station) hits.push({ object: { _station: lbl.station }, distance: 0 });
@@ -8961,6 +8986,7 @@ function dispRestoreUi() {
   if (DISP.annot != null && ANNOT_MODES[DISP.annot]) { annotMode = DISP.annot; if (setupAnnotButton._done) applyAnnotMode(); }
   if (DISP.tracks === false) fieldGroup.visible = false;
   if (DISP.inv === false && window.ViewerInv) ViewerInv.setVisible(false);
+  if (DISP.rig === false && window.RigRopes) RigRopes.setVisible(false);
   const cb = document.getElementById('btn-cave');
   if (cb) { cb.classList.toggle('off', stationMode === 0); cb.classList.toggle('active', stationMode === 2); }
   if (colourMode === 2 && !_hgrid) colourMode = 1;
@@ -8976,7 +9002,7 @@ function dispRestoreUi() {
 // included); after that only what differs from it is saved.
 function dispCollect() {
   const sl = id => { const n = document.getElementById(id); return n ? +n.value : undefined; };
-  return ({ wallMode, colourMode, wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, tex: texMode,
+  return ({ wallMode, colourMode, wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, rig: window.RigRopes ? RigRopes.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, tex: texMode,
              opacity: sl('terrain-opacity-slider'), under: sl('terrain-under-slider'), bright: sl('terrain-bright-slider'), fog: sl('terrain-fog-slider') });
 }
 function dispCapture() { dispSave(dispCollect()); }
@@ -9132,6 +9158,7 @@ let _t = 0;
   if (gpsMarker) { easeMarker(_dt); updateCaverScale(); }
   stepStationFocus();
   sizeLeadSprites();
+  if (window.RigRopes) RigRopes.size();
   if (window.ViewerInv) ViewerInv.size();
 
   if (flyMode) {

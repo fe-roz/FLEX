@@ -103,6 +103,34 @@ const day = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() 
   const w3 = r.leads.find(l => l.row === wl.row);
   ok('it has another station by now: that one stays, ours in Notes', w3.station === 'BW5' && /check this: Station BW6 \(Ana/.test(w3.fields.notes), w3);
 
+  // ── The end of the rope ──────────────────────────────────────────────────
+  ok('a workbook without an End station column reads as before', L.cols.end === undefined && !L.leads.some(l => 'end' in l.fields));
+  const LE = FL.readRigSheet(SB.RIG_END());
+  ok('with it: the end of each, the rest as it was', LE.leads[1].fields.end === 'bw16' && LE.leads[1].station === 'BW14' && LE.leads[1].fields.drop === 21.5 && LE.leads[2].fields.end === undefined, LE.leads);
+  ok('"Start station" is a Station too', FL.readRigSheet([['Cave', 'Start station', 'End station', 'Rope (m)'], ['Lantern Cave', 'BW1', 'BW2', '9']]).leads[0].station === 'BW1');
+  await SB.edit(Pr.at(file), (b, t) => b.set(t('Rigging'), 1, 2, 'Where'));                      // (nothing changed: the file is as FLEX left it)
+  let before = (await now()).Rigging.map(x => x.slice());
+  r = await api('change', { kind: 'rigging', ...C.of(file), who: 'Ana', fields: { end: 'BW7' }, base: { end: null }, was: { id: w3.id, row: w3.row, cave: w3.cave, station: w3.station, fields: w3.fields } });
+  let after = (await now()).Rigging;
+  ok('no such column: said in Notes, no column added, no other cell touched', after[0].length === before[0].length && /check this: End station BW7 \(Ana/.test(after[wl.row - 1][12]) && after.every((x, i) => x.every((v, j) => (i === wl.row - 1 && j === 12) || v === before[i][j])), after[wl.row - 1]);
+  const w4 = r.leads.find(l => l.row === wl.row);
+  r = await api('change', { kind: 'rigging', ...C.of(file), who: 'Ana', fields: {}, base: {}, station: 'BW8', was: { id: w4.id, row: w4.row, cave: w4.cave, station: w4.station, fields: w4.fields } });
+  const w5 = r.leads.find(l => l.row === wl.row);
+  ok('its start moved, from the one it still has: the cell changes, the same line', w5.station === 'BW8' && w5.id === w4.id, w5);
+  const f2 = 'Sample Ridge - Ropes.xlsx'; await SB.write(Pr.at(f2), [{ title: 'Rigging', rows: SB.RIG_END() }]);
+  r = await C.list(f2, 'rigging'); const e1 = r.leads[1]; before = (await SB.read(Pr.at(f2))).tabs.Rigging;
+  r = await api('change', { kind: 'rigging', ...C.of(f2), who: 'Ana', fields: { end: 'BW15' }, base: { end: 'bw16' }, was: { id: e1.id, row: e1.row, cave: e1.cave, station: e1.station, fields: e1.fields } });
+  after = (await SB.read(Pr.at(f2))).tabs.Rigging;
+  ok('changed there: that cell only', after[2][4] === 'BW15' && before.every((x, i) => x.every((v, j) => (i === 2 && j === 4) || String(v) === String(after[i][j]))), after[2]);
+  S = FL.replayProject([cave, E({ op: 'rig.set', rig: 'z1', target: 'station:c1:BW1', fields: { end: 'BW3' }, base: [] }), E({ op: 'rig.set', rig: 'z1', target: 'station:c1:BW2', prevTarget: 'station:c1:BW1', fields: {}, prev: {}, base: [] }, 'b')], 'p');
+  ok('in the log: the start can move, the end stays', S.rigs.z1.target === 'station:c1:BW2' && S.rigs.z1.fields.end === 'BW3', S.rigs.z1);
+  ok('rigged or not is never guessed', ['Yes', 'rigged', 'No', 'Partly', '', 'ask Bo', undefined].map(v => FL.rigState({ inplace: v })).join() === 'yes,yes,no,part,,,');
+  const adj = new Map([['a', ['b', 5, 'c', 1]], ['b', ['a', 5, 'c', 1]], ['c', ['a', 1, 'b', 1, 'd', 4]], ['d', ['c', 4]], ['x', ['y', 1]], ['y', ['x', 1]]]);
+  ok('the way along the survey is the shortest; none when it isn\'t joined', FL.surveyPath(adj, 'a', 'b').join('') === 'acb' && FL.surveyPath(adj, 'a', 'd').join('') === 'acd' && FL.surveyPath(adj, 'a', 'y') === null && FL.surveyPath(adj, 'a', 'zz') === null);
+  const RC = FL.ropeCurve([[0, 0, 0], [0, 0, 0], [6, 0, 0], [6, 0, -20]]), steps = RC.pts.slice(1).map((q, i) => Math.hypot(...q.map((v, k) => v - RC.pts[i][k])));
+  ok('the rope: tied at both ends, near the survey, evenly spaced', Math.hypot(...RC.pts[0]) < 1e-9 && Math.hypot(RC.pts[RC.pts.length - 1][0] - 6, RC.pts[RC.pts.length - 1][1], RC.pts[RC.pts.length - 1][2] + 20) < 1e-6 && Math.max(...RC.pts.map(q => Math.abs(q[1]))) < 0.31 && Math.max(...steps) / Math.min(...steps) < 1.6 && Math.abs(RC.len - 26) < 0.5, [RC.len, Math.min(...steps), Math.max(...steps)]);
+  ok('a rope of no length is none', FL.ropeCurve([[1, 1, 1], [1, 1, 1]]) === null);
+
   // ── Into a map for a phone ───────────────────────────────────────────────
   const out = JSON.parse(execFileSync('python3', ['-c', `
 import ast, json, sys
