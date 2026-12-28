@@ -235,6 +235,7 @@ flags.looking = false;
 }, Cesium.ScreenSpaceEventType.LEFT_UP);
 
 handler.setInputAction(function (click) {
+  if (window._stationPick && window._stationPick.on()) return;      // the click is for a station (station-pick.js)
   _otHandleClick(click.position);
 }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 

@@ -60,9 +60,9 @@ const srv = http.createServer((q, r) => {
   await openCard('A8'); await p.click('.ff-rig'); await put('anchors', 'Natural'); await modal('Save'); await p.waitForTimeout(300);
   a = await at('A8'); e = await ops();
   ok('one of the project\'s own: only the change, on top of what the map knew', a.length === 1 && a[0].fields.rope === 9 && a[0].fields.anchors === 'Natural' && JSON.stringify([e[1].rig, e[1].fields, e[1].base]) === '["own1",{"anchors":"Natural"},["pc.7"]]', [a, e[1]]);
-  await openCard('A8'); await p.click('#ff-add-rig'); await modal('Save'); await p.waitForTimeout(200);
+  await openCard('A8'); await p.click('#ff-add-rig'); await p.click('#sp-back'); await modal('Save'); await p.waitForTimeout(200);
   ok('an empty new one is not saved', (await ops()).length === 2);
-  await openCard('A8'); await p.click('#ff-add-rig'); await put('where', 'Second step'); await put('no', '3'); await put('rigged', '2026-12-20'); await modal('Save'); await p.waitForTimeout(300);
+  await openCard('A8'); await p.click('#ff-add-rig'); await p.click('#sp-back'); await put('where', 'Second step'); await put('no', '3'); await put('rigged', '2026-12-20'); await modal('Save'); await p.waitForTimeout(300);
   ok('a new one, after the other', (await at('A8')).map(x => x.fields.where).join() === 'First step,Second step', await at('A8'));
   const find = q => p.evaluate(x => findSearch(x).filter(r => r.kind === 'rig').map(r => r.text), q);
   ok('found by name, and all of them by "rigging"', (await find('bell')).join() === '2. Bell pitch' && (await find('rigging')).length === 3, await find('rigging'));
@@ -149,6 +149,26 @@ const srv = http.createServer((q, r) => {
   ok('the start can move too', (await at('A7')).length === 1 && !(await at('A8')).length && (await rr()).marks.sort().join() === 'A10,A7', await rr());
   await p.evaluate(() => ffUndo(ffEntries.proj.filter(q => q.op === 'rig.set').pop())); await p.waitForTimeout(200);
   ok('and back', (await at('A8')).length === 1 && !(await at('A7')).length);
+
+  // Picked on the map, by tapping
+  await p.evaluate(() => { infoPanel.classList.remove('open'); const a = stationMap.get('Cave Ridge|A8').pos; controls.target.copy(a); camera.position.set(a.x + 30, a.y - 45, a.z + 25); controls.update(); camera.updateMatrixWorld(); requestRender(); wakeRender(); });
+  await p.waitForTimeout(1200);
+  const tapSt = async (n, dx = 0, dy = 0) => { const [x, y] = await p.evaluate(m => { const v = stationMap.get('Cave Ridge|' + m).pos.clone().project(camera), k = renderer.domElement.getBoundingClientRect(); return [k.left + (v.x + 1) / 2 * k.width, k.top + (1 - v.y) / 2 * k.height]; }, n); await p.mouse.click(x + dx, y + dy); await p.waitForTimeout(400); };
+  const bar = () => p.evaluate(() => { const b = document.querySelector('.sp-bar'), u = document.getElementById('sp-use'); return { on: StationPick.on(), text: b ? b.textContent : '', use: u && !u.hidden ? u.textContent : '', win: [...document.querySelectorAll('.ff-modal')].filter(m => m.style.display !== 'none').length, rope: RigRopes.wanted() ? RigRopes.wanted().way.map(q => q.name).join() : '' }; });
+  const nP = (await ops()).length;
+  await p.evaluate(() => { ffEditRig(stationMap.get('Cave Ridge|A7'), null); }); await p.waitForSelector('.sp-bar');
+  let bp = await bar(); ok('a new note at a station: straight to its end, the window out of the way', bp.on && /end station, from A7/.test(bp.text) && !bp.win && !bp.use, bp);
+  await tapSt('A8', 6, 5); bp = await bar(); ok('a tap marks the nearest station, the rope is drawn to it', bp.use === 'Use A8' && bp.rope === 'A7,A8' && bp.on, bp);
+  await tapSt('A9'); bp = await bar(); ok('another tap, another station', bp.use === 'Use A9' && bp.rope === 'A7,A8,A9', bp);
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone pick.png') });
+  await p.click('#sp-use'); await p.waitForTimeout(200); bp = await bar();
+  ok('taken: in the window, the preview gone', !bp.on && bp.win === 1 && !bp.rope && await p.inputValue('.ff-modal [data-k=end]') === 'A9', bp);
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone pick window.png') });
+  await p.locator('.ff-modal [data-act=pick-station]').first().click(); await tapSt('A8'); await tapSt('A8');
+  ok('the start too, a second tap on it takes it', await p.inputValue('.ff-modal [data-k=station]') === 'A8' && !(await bar()).on, await bar());
+  await p.locator('.ff-modal [data-act=pick-station]').last().click(); await p.click('#sp-back');
+  ok('Back: nothing changed', await p.inputValue('.ff-modal [data-k=end]') === 'A9' && (await bar()).win === 1);
+  await modal('Cancel'); ok('cancelled: nothing kept', (await ops()).length === nP && !(await bar()).win);
 
   // Home, and back with a later reading
   const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => { ffMakeSyncFile('all'); })]);

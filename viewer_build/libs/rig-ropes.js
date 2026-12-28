@@ -10,7 +10,7 @@
  * moves. The marks are sized on drawn frames only, like the leads. A still map draws nothing.
  *
  * Hooks in viewer.html: refresh (ffDecorateLeads and after a rigging change), size (each drawn frame), pick / open (a tap),
- * refreshCard, setVisible / visible (🎨 Display).
+ * refreshCard, setVisible / visible (🎨 Display), preview (while an end station is picked on the map).
  */
 (function (root) {
   'use strict';
@@ -18,7 +18,7 @@
   const TAP_PX = 15, STATION_PX = 14;                // a tap this near a rope is the rope's, unless it is this near a station
   const group = new THREE.Group(); group.name = 'rigging';
   const U = { uRopeView: { value: new THREE.Vector4(1, 1, 1, 0) } };        // the view in CSS pixels, pixels per metre at distance 1
-  let mesh = null, ropes = [], on = true, sig = '';
+  let mesh = null, ropes = [], on = true, sig = '', wanted = null;          // wanted: the rope a note would have (preview)
 
   // ── Where a rope runs ──────────────────────────────────────────────────────
   const inCave = new Map(); let forMap = null;
@@ -66,7 +66,7 @@
   function build() {
     if (mesh) { group.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
     const pos = [], dir = [], rope = [], col = [], idx = [], c = new THREE.Color();
-    ropes.forEach(r => {
+    ropes.concat(wanted || []).forEach(r => {
       const R = FL.ropeCurve(r.way.map(s => [s.pos.x, s.pos.y, s.pos.z])), look = FL.rigLook(r.x.fields);
       if (!R) return;
       r.pts = R.pts; c.set(look.color);
@@ -172,7 +172,16 @@
     if (r) open(r); else { const m = marked.find(st => ffRigsAt(st).some(x => x.id === c.dataset.rig)); if (m) selectStation(m); else infoPanel.classList.remove('open'); }
     return true;
   }
+  /** The rope a note would have, while its end is picked on the map (station-pick.js); without a start or an end: none. */
+  function preview(st, x) {
+    const w = st && x ? wayOf(st, x) : null;
+    if (!w && !wanted) return;
+    wanted = w && { st, x, way: w.way, pts: null };
+    if (!group.parent) scene.add(group);
+    build(); group.visible = on || !!wanted;
+    requestRender(); wakeRender();
+  }
   function setVisible(v) { on = !!v; group.visible = on; if (on) size(); requestRender(); wakeRender(); }
 
-  root.RigRopes = { refresh, size, pick, open, refreshCard, setVisible, visible: () => on, any: () => marked.length > 0, ropes: () => ropes, group, station };
+  root.RigRopes = { refresh, preview, wanted: () => wanted, size, pick, open, refreshCard, setVisible, visible: () => on, any: () => marked.length > 0, ropes: () => ropes, group, station };
 })(window);
