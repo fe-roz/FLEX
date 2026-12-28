@@ -40,9 +40,14 @@ async def main():
             # The GPS dot pulses by design: two pictures would catch it at two brightnesses. It is held still for them.
             await ev('clearInterval(_dotTimer); _dotTimer = -1; document.getElementById("gps-dot").style.opacity = 1')
             await rest(); await wait(2200); a = pic(await page.screenshot())       # (past the short messages)
+            await wait(1000); later = pic(await page.screenshot())
+            sticks = await ev('[joy.L.id, joy.R.id, _joyShown, joyCtx.getImageData(0, 0, joyCanvas.width || 1, joyCanvas.height || 1).data.some(v => v)]')
             await ev('requestRender()'); await wait(400); await rest()
-            d = ImageChops.difference(a, pic(await page.screenshot())).convert('L').point(lambda v: 255 if v > 24 else 0)
-            ok('the picture is up to date: ' + label, d.histogram()[255] < 20, [d.histogram()[255], d.getbbox()])
+            b = pic(await page.screenshot())
+            def off(x, y):
+                d = ImageChops.difference(x, y).convert('L').point(lambda v: 255 if v > 24 else 0)
+                return d.histogram()[255], d.getbbox()
+            ok('the picture is up to date: ' + label, off(a, b)[0] < 20, {'off by': off(a, b), 'a second later, nothing drawn in between': off(later, b), 'sticks held, shown, on the canvas': sticks})
             await ev('_dotTimer = null; pulseDots()')
 
         await rest(); a = await n(); await wait(1500)
