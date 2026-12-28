@@ -572,7 +572,7 @@ const projectsOut = () => projects().filter(p => !p.private).map(p => {
 const FILE_MIME = Object.assign({}, MIME, { jpeg: 'image/jpeg', tiff: 'image/tiff', gif: 'image/gif', txt: 'text/plain; charset=utf-8', csv: 'text/plain; charset=utf-8',
   md: 'text/plain; charset=utf-8', dat: 'text/plain; charset=utf-8', svx: 'text/plain; charset=utf-8', geojson: 'application/json', gpx: 'application/gpx+xml', svg: 'image/svg+xml',
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' });
-const TREE_MAX = 20000;
+const TREE_MAX = 200000;                               // the same as project_files.js WALK_MAX
 /** Every file under a project folder but .flex: [{ p: 'Caves/x.pdf', s: bytes, m: ms }]. */
 function listTree(pd) {
   const out = [];
@@ -1014,7 +1014,8 @@ async function handle(req, res, rest, query) {
     if (req.method === 'GET' && rest === 'tree' && pidOf(q)) {
       const pd = projDir(pidOf(q));
       if (!pd) return json(res, { folder: null, files: [] });
-      return json(res, { folder: pd, files: listTree(pd), dirs: listDirs(pd), layout: layoutOf(pd) });
+      const w = await FILES.walk(pd);                       // without holding up the server: it can be a large folder
+      return json(res, { folder: pd, files: w.files, dirs: w.dirs, more: w.more, layout: layoutOf(pd) });
     }
     if (req.method === 'GET' && rest === 'file' && pidOf(q)) {
       const f = projFile(pidOf(q), String(q.path || ''));

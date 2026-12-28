@@ -75,7 +75,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('station: small or capital letters, both leads of a station', await p.evaluate(() => window._pjApi.leadsAt('c1', 'BW14').length === 1 && window._pjApi.leadsAt('c1', 'BW2').length === 2));
   const drawn = await p.evaluate(() => {
     const E = [], keep = [window.Cesium, window.cesiumViewer, window._inventory, window._ridgeMarks], any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : any()), apply: any, construct: any });
-    window.Cesium = new Proxy({ CustomDataSource: function () { return { entities: { removeAll() { E.length = 0; }, add(e) { E.push(e); return e; } } }; } }, { get: (t, k) => t[k] || any() });
+    window.Cesium = new Proxy({ CustomDataSource: function (name) { const L = name === 'pj-leads' ? E : []; return { entities: { values: L, removeAll() { L.length = 0; }, add(e) { L.push(e); return e; }, remove() {}, getById() {}, suspendEvents() {}, resumeEvents() {} } }; } }, { get: (t, k) => t[k] || any() });
     window.cesiumViewer = any(); window._inventory = window._ridgeMarks = undefined;                     // only the leads
     try { window._pjApi.drawLeads(); } finally { [window.Cesium, window.cesiumViewer, window._inventory, window._ridgeMarks] = keep; }
     return E.map(e => [e.name, e.properties.leadId, e.position.x]);

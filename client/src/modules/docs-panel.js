@@ -24,8 +24,8 @@
     try {
       const r = await fetch('/api/lib/tree?project=' + encodeURIComponent(pj.pid));
       const o = r.ok ? await r.json() : { folder: null, files: [] };
-      if (S.pid !== pj.pid) { S.open = new Set(['']); S.look = {}; }
-      S.pid = pj.pid; S.folder = o.folder; S.tree = o.files || []; S.dirs = o.dirs || []; S.layout = o.layout || []; S.at = Date.now();
+      if (S.pid !== pj.pid) { S.open = new Set(['']); S.look = {}; S.shown = null; }
+      S.pid = pj.pid; S.folder = o.folder; S.tree = o.files || []; S.cut = !!o.more; S.dirs = o.dirs || []; S.layout = o.layout || []; S.at = Date.now();
     } catch (e) { console.warn('[docs]', e); }
     finally { S.loading = false; }
     A.render();
@@ -101,7 +101,7 @@
       paint = () => paintTree(list, S.tree, S.dirs, { q: S.q });
       paint();
       const nPh = S.tree.filter(f => PHOTO.test(ext(f.p))).length, nVi = S.tree.filter(f => VIDEO.test(ext(f.p))).length;
-      b.appendChild(el('div', 'pj-note', `${S.tree.length} file${S.tree.length === 1 ? '' : 's'} (🖼 ${nPh} photo${nPh === 1 ? '' : 's'}, 🎞 ${nVi} video${nVi === 1 ? '' : 's'}). A file lives in one folder; what it is about shows in the documents below (tags). Files open read only.`));
+      b.appendChild(el('div', 'pj-note', `${S.cut ? 'Very large folder: only the first ' : ''}${S.tree.length} file${S.tree.length === 1 ? '' : 's'} (🖼 ${nPh} photo${nPh === 1 ? '' : 's'}, 🎞 ${nVi} video${nVi === 1 ? '' : 's'}). A file lives in one folder; what it is about shows in the documents below (tags). Files open read only.`));
     });
     // Look-only folders: listed once (a large one takes a moment) and again after 5 minutes, never written to.
     (window._pjFiles ? window._pjFiles.looks() : []).forEach(s => section(root, `Look-only: ${s.name}`, true, b => {
@@ -115,9 +115,10 @@
       find.addEventListener('input', () => { x.q = find.value; show(); });
       b.append(find, list);
       show();
-      b.appendChild(el('div', 'pj-note', `${x.more ? 'The first ' : ''}${x.files.length} file${x.files.length === 1 ? '' : 's'}. FLEX changes nothing in this folder.`));
+      b.appendChild(el('div', 'pj-note', `${x.more ? 'Very large folder: only the first ' : ''}${x.files.length} file${x.files.length === 1 ? '' : 's'}${x.more ? ' are listed' : ''}. FLEX changes nothing in this folder.`));
     }));
   }
+  const STEP = 500, byName = new Intl.Collator(undefined, { numeric: true });       // one collator: much faster than localeCompare on thousands
   /** The files as folders. look: a look-only folder (root: its "@<id>"), nothing can be moved. */
   function paintTree(list, tree, dirs, { q = '', root: top = '', look = false } = {}) {
     const paint = () => paintTree(list, tree, dirs, { q, root: top, look });
@@ -132,9 +133,21 @@
       if (!look) r.appendChild(moveBtn(f.p, false));
       return r;
     };
+    // A long list is drawn in steps, and always says how many files are still to come. key: what the list is of.
+    const some = (fs, key, depth) => {
+      const m = S.shown || (S.shown = new Map()), step = (from, before) => {
+        const to = Math.min(fs.length, Math.max(from + STEP, m.get(key) || 0));
+        fs.slice(from, to).forEach(f => list.insertBefore(row(f, depth), before));
+        if (to >= fs.length) return;
+        const left = fs.length - to, b = btn(`${left} more file${left === 1 ? '' : 's'} not shown: show ${left > STEP ? 'the next ' + STEP : left === 1 ? 'it' : 'them'}`, () => { m.set(key, to + STEP); step(to, b); b.remove(); }, 'small pjd-more');
+        b.style.marginLeft = (6 + depth * 14) + 'px';
+        list.insertBefore(b, before);
+      };
+      step(0, null);
+    };
     list.textContent = '';
     const files = q ? tree.filter(f => f.p.slice(top.length).toLowerCase().includes(q.toLowerCase())) : tree;
-    if (q) { files.slice(0, 300).forEach(f => list.appendChild(row(f, 0))); if (!files.length) list.appendChild(el('div', 'pj-sub', 'No file matches.')); return; }
+    if (q) { some(files, top + '?' + q, 0); if (!files.length) list.appendChild(el('div', 'pj-sub', 'No file matches.')); return; }
     const T0 = build(files, dirs), T = top ? T0.dirs.get(top) || T0 : T0;
     const dir = (d, depth) => {
       const inbox = x => !depth && !look && (x.name === 'Inbox' || x.name === 'To sort');
@@ -149,7 +162,7 @@
         list.appendChild(r);
         if (isOpen) dir(x, depth + 1);
       });
-      d.files.sort((a, c) => a.p.localeCompare(c.p, undefined, { numeric: true })).slice(0, 500).forEach(f => list.appendChild(row(f, depth)));
+      some(d.files.sort((a, c) => byName.compare(a.p, c.p)), d.path || top, depth);
     };
     if (!tree.length && !(dirs || []).length) { list.appendChild(el('div', 'pj-note', 'The folder is empty.')); return; }
     dir(T, 0);

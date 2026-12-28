@@ -116,7 +116,7 @@ module.exports = function (L) {
     const s = sourcesOf(pid).find(x => x.id === id);
     if (!s) return { here: false, files: [], dirs: [] };
     if (!fs.existsSync(s.dir)) return { here: false, folder: s.dir, files: [], dirs: [] };
-    const w = await walk(s.dir, { max: 20000 });
+    const w = await walk(s.dir);
     return { here: true, folder: s.dir, files: w.files, dirs: w.dirs, more: w.more };
   }
 
@@ -309,5 +309,5 @@ module.exports = function (L) {
     return { ok: true };
   }
 
-  return { sourcesOf, lookOnlyAt, guardWrite, addSource, removeSource, isRef, resolve, sourceTree, addSharedFolder, checkFiles, fileIsAt, within };
+  return { walk, sourcesOf, lookOnlyAt, guardWrite, addSource, removeSource, isRef, resolve, sourceTree, addSharedFolder, checkFiles, fileIsAt, within };
 };

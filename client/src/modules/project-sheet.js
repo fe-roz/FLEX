@@ -36,20 +36,21 @@
     const one = f => { const ids = new Set(all.filter(([, n]) => f(n) === f(name)).map(x => x[0])); return ids.size === 1 ? [...ids][0] : null; };
     return one(plain) || one(short);
   }
-  const names = new WeakMap();             // a loaded file's stations: name in small letters → { name, codes: the surveys it is in }
+  const names = new WeakMap();             // a loaded file's stations: '=' + name, and name in small letters → { name, codes: the surveys it is in }
   function stationsByName(imp) {
     let m = names.get(imp.parsed);
     if (m) return m;
     m = new Map();
-    const put = (name, survey) => { const k = String(name).toLowerCase(), o = m.get(k) || { name, codes: new Set() }; o.codes.add(survey || ''); m.set(k, o); };
+    const put = (name, survey) => ['=' + name, String(name).toLowerCase()].forEach(k => { const o = m.get(k) || { name, codes: new Set() }; o.codes.add(survey || ''); m.set(k, o); });
     (imp.parsed.stations || []).forEach(s => put(s.name, s.survey));
     (imp.parsed.segments || []).forEach(g => g.points.forEach(p => { if (p.name) put(p.name, g.survey); }));
     names.set(imp.parsed, m);
     return m;
   }
-  /** The station a line names, in the cave's loaded files (parts); of two ("A1, A2") the first there is. null: none. */
+  /** The station a line names, in the cave's loaded files (parts); of two ("A1, A2") the first there is. null: none.
+   *  A cave can have both "ABc1" and "ABC1": the name exactly as written comes first, then in other letter case. */
   function stationIn(parts, text) {
-    const tries = [text].concat(text.split(/[,;]| and | to /i)).map(s => s.trim().toLowerCase()).filter(Boolean);
+    const tries = [text].concat(text.split(/[,;]| and | to /i)).map(s => s.trim()).filter(Boolean).flatMap(s => ['=' + s, s.toLowerCase()]);
     for (const t of tries) for (const { imp, codes } of parts) { const o = stationsByName(imp).get(t); if (o && [...o.codes].some(c => codes.has(c))) return o.name; }
     return null;
   }

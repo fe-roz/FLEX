@@ -31,7 +31,12 @@ const _ic = name => (window.icon ? window.icon(name, '1.15em', 'ico-l') : '');
 
 // Moved to client/src/modules/cesium-viewer.js: creates window.cesiumViewer (options, 90 degree FOV). The world
 // terrain call stays here as text: the browser tests rewrite it to a flat terrain.
-setupCesiumViewer({ Cesium, terrainProvider: await Cesium.createWorldTerrainAsync() });
+// No terrain (a missing or wrong Cesium key, no internet): FLEX starts on flat ground and says why.
+let _terrain, _terrainTrouble = null;
+try { _terrain = await Cesium.createWorldTerrainAsync(); }
+catch (e) { _terrain = new Cesium.EllipsoidTerrainProvider(); _terrainTrouble = terrainTrouble(e, Cesium.Ion.defaultAccessToken); console.warn('[terrain]', e); }
+setupCesiumViewer({ Cesium, terrainProvider: _terrain });
+if (_terrainTrouble) showTerrainTrouble(_terrainTrouble);
 
 // Restore camera from last session immediately (before anything else moves the camera)
 const _savedSession = loadSession();
@@ -39,7 +44,7 @@ if (_savedSession) restoreCamera(_savedSession, cesiumViewer);
 
 setupInfoBox({ cesiumViewer });   // cesium-viewer.js: drops the InfoBox iframe sandbox
 
-import { setupCesiumViewer, setupInfoBox, setupCesiumScene, setupCameraController, addPhotorealisticTileset,
+import { setupCesiumViewer, terrainTrouble, showTerrainTrouble, setupInfoBox, setupCesiumScene, setupCameraController, addPhotorealisticTileset,
          setupLayerActivation } from "./client/src/modules/cesium-viewer.js";
 import { setupPotreeViewer } from "./client/src/modules/potree-viewer.js";
 import { setupRenderLoop } from "./client/src/modules/render-loop.js";
