@@ -3,7 +3,7 @@ the file; where the map comes to rest near the ground, a quarter of a tile is sh
 the right place; the pictures come back after Android took the graphics memory; a phone with little memory gets smaller
 tiles and no sharp part; a computer loads the tiles as they are. Synthetic export only (made here, 7 km)."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _work import WORK
+from _work import WORK, NO_DIALOGS
 import asyncio, io, subprocess, time
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
@@ -54,7 +54,7 @@ async def main():
             await page.route('**/viewer.html', small_budget)
             await page.goto(f'http://localhost:{PORT}/viewer.html')
             await page.wait_for_function('typeof stationMap !== "undefined" && stationMap.size > 5 && TT.sat.size === 4 && TT.hs.size === 4', timeout=60000)
-            await page.evaluate('document.querySelectorAll(".ff-modal").forEach(m => m.remove()); typeof dismissHelp === "function" && dismissHelp()')
+            await page.evaluate(NO_DIALOGS)
             return ctx, page
         async def rest(page):
             await page.wait_for_timeout(300)
@@ -65,6 +65,7 @@ async def main():
             d = ImageChops.lighter(ImageChops.lighter(r, g), bl).point(lambda v: 255 if v > by else 0)
             return d.histogram()[255] / (d.width * d.height)
         async def shot(page):
+            assert not await page.query_selector('.ff-modal'), 'a dialog covers the map'
             await page.evaluate('clearInterval(_dotTimer); renderer.render(scene, camera)')
             return Image.open(io.BytesIO(await page.screenshot())).convert('RGB').crop((60, 200, 340, 560))
 
