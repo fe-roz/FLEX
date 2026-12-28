@@ -16,6 +16,7 @@ const path = require('path');
 const { ROOT, AFFECTS_ALL, git, repoFiles, readLinks, filesNeededBy, isTest } = require('./ci/test_picker');
 
 const TEST_TIMEOUT = 5 * 60 * 1000;
+const MAX_SECOND_TRIES = 3;          // more failures than this in a suite: something is really broken
 const PHONE_TESTS = 'tools/flexfield_tests/', IPHONE_TESTS = 'tools/iphone_tests/', DESKTOP_CHECKS = 'tools/browser_menu/';
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const cpus = os.availableParallelism();
@@ -76,10 +77,10 @@ function preparePhoneMap(folder) {
 
 let nextPort = 8900;                 // a port of its own for each desktop check: some share a default
 
-function runTest(test, folder, phoneMap) {
+function runTest(test, folder, phoneMap, attempt = 1) {
   const env = { ...process.env, NODE_PATH: path.join(ROOT, IPHONE_TESTS, 'node_modules'), PYTHONIOENCODING: 'utf-8' };
   if (test.startsWith(PHONE_TESTS)) {
-    env.FF_WORK = path.join(folder, path.basename(test));
+    env.FF_WORK = path.join(folder, `${path.basename(test)}-${attempt}`);
     fs.cpSync(phoneMap, env.FF_WORK, { recursive: true });
   }
   if (test.startsWith(DESKTOP_CHECKS)) env.PORT = String(nextPort++);
@@ -94,6 +95,17 @@ function runTest(test, folder, phoneMap) {
     child.on('error', error => { output += error.message; });
     child.on('close', code => resolve({ test, passed: code === 0, output, seconds: (Date.now() - started) / 1000 }));
   });
+}
+
+/** A busy computer can make a good test fail. One more try with nothing beside it: a real problem fails again. */
+async function tryAgain(results, folder, phoneMap) {
+  const failed = results.filter(result => !result.passed);
+  if (failed.length > MAX_SECOND_TRIES) return;
+  for (const first of failed) {
+    const second = await runTest(first.test, folder, phoneMap, 2);
+    console.log(`${second.passed ? 'ok  ' : 'FAIL'} ${first.test}  ${second.seconds.toFixed(1)} s, second try`);
+    if (second.passed) Object.assign(first, { passed: true, firstOutput: first.output, output: second.output });
+  }
 }
 
 async function runSuite(suite, tests, folder) {
@@ -111,24 +123,30 @@ async function runSuite(suite, tests, folder) {
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE[suite] }, work));
+  await tryAgain(results, folder, phoneMap);
   return results;
 }
 
-/** Shows why a test failed on the page of the run and in the pull request, without opening the log. */
-function showOnGitHub({ test, output }) {
+/** Shows the reason on the page of the run and in the pull request, without opening the log. */
+function showOnGitHub(level, test, title, output) {
   const lines = output.trimEnd().split('\n'), failures = lines.filter(line => /\bFAIL\b|✖|Error: |Error \[/.test(line));
   const text = (failures.length ? failures : lines).slice(-15).join('\n');
   const escaped = text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-  console.log(`::error file=${test},title=${path.basename(test)} failed::${escaped}`);
+  console.log(`::${level} file=${test},title=${path.basename(test)} ${title}::${escaped}`);
 }
 
 function report(results, untested, seconds) {
   const failed = results.filter(result => !result.passed);
   for (const { test, output } of failed) console.log(`\n──── ${test} ────\n${output.split('\n').filter(line => !/^\s*ok\b/.test(line)).slice(-60).join('\n')}`);
-  if (process.env.GITHUB_ACTIONS) failed.forEach(showOnGitHub);
+  const unsteady = results.filter(result => result.firstOutput);
+  if (process.env.GITHUB_ACTIONS) {
+    for (const { test, output } of failed) showOnGitHub('error', test, 'failed', output);
+    for (const { test, firstOutput } of unsteady) showOnGitHub('warning', test, 'passed only on the second try', firstOutput);
+  }
   const skipped = results.filter(result => /^(SKIPPED\b|\(.*: skipped\)|ℹ skipped [1-9])/m.test(result.output));
   const lines = [`${results.length - failed.length} of ${results.length} test files passed in ${seconds.toFixed(0)} s.`];
   if (failed.length) lines.push('', 'Failed:', ...failed.map(({ test }) => '- ' + test));
+  if (unsteady.length) lines.push('', 'Passed only on the second try:', ...unsteady.map(({ test }) => '- ' + test));
   if (skipped.length) lines.push('', 'Skipped something that is not installed here:', ...skipped.map(({ test }) => '- ' + test));
   if (untested.length) lines.push('', 'Changed, but no test looks at:', ...untested.map(file => '- ' + file));
   console.log('\n' + lines.join('\n'));

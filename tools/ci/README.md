@@ -54,6 +54,10 @@ app starts a copy of FLEX with `tools/flex_copy.js`, so your own files stay out 
 everything those files load in turn. If a changed file is among them, the test runs. A change to this folder, the
 workflow or `package.json` runs everything.
 
+A test that fails gets one more try, with nothing beside it: GitHub's computers are slow, and a busy one can make a good
+test fail. If it passes then, the run is green with a warning. A test that keeps getting that warning needs fixing: wait
+for what you expect, not for a fixed time.
+
 The summary of a run lists changed files that no test looks at. Why a test failed is shown on the page of the run and in
 the pull request.
 

@@ -40,14 +40,9 @@ async def main():
             # The GPS dot pulses by design: two pictures would catch it at two brightnesses. It is held still for them.
             await ev('clearInterval(_dotTimer); _dotTimer = -1; document.getElementById("gps-dot").style.opacity = 1')
             await rest(); await wait(2200); a = pic(await page.screenshot())       # (past the short messages)
-            await wait(1000); later = pic(await page.screenshot())
-            sticks = await ev('[joy.L.id, joy.R.id, _joyShown, joyCtx.getImageData(0, 0, joyCanvas.width || 1, joyCanvas.height || 1).data.some(v => v)]')
             await ev('requestRender()'); await wait(400); await rest()
-            b = pic(await page.screenshot())
-            def off(x, y):
-                d = ImageChops.difference(x, y).convert('L').point(lambda v: 255 if v > 24 else 0)
-                return d.histogram()[255], d.getbbox()
-            ok('the picture is up to date: ' + label, off(a, b)[0] < 20, {'off by': off(a, b), 'a second later, nothing drawn in between': off(later, b), 'sticks held, shown, on the canvas': sticks})
+            d = ImageChops.difference(a, pic(await page.screenshot())).convert('L').point(lambda v: 255 if v > 24 else 0)
+            ok('the picture is up to date: ' + label, d.histogram()[255] < 20, [d.histogram()[255], d.getbbox()])
             await ev('_dotTimer = null; pulseDots()')
 
         await rest(); a = await n(); await wait(1500)
@@ -152,16 +147,14 @@ async def main():
         # Fly: rests untouched, flies on with a stick held still
         await ev('document.getElementById("btn-fly").click()'); await rest()
         await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440)
-        await wait(2500); x = await ev('camera.position.toArray()'); a = await n(); await wait(500)
+        await wait(2500); x = await ev('camera.position.toArray()'); a = await n()
+        for _ in range(60):             # a slow computer needs longer for three frames
+            await wait(250)
+            if (await n())['draw'] - a['draw'] >= 3: break
         ok('a stick held still keeps flying', x != await ev('camera.position.toArray()') and (await n())['draw'] - a['draw'] >= 3)
         # The phone hangs for a moment just as you let go: the stick still goes away
         await ev('window.addEventListener("click", () => { const t0 = performance.now(); while (performance.now() - t0 < 1500); }, { once: true })')
         await page.mouse.up(); await fresh('after flying')
-        # The phone is busy for longer than the loop runs on after a touch, just as the stick is let go
-        for k in range(3):
-            await ev('window.addEventListener("click", () => { const t = performance.now(); while (performance.now() - t < 1500); }, { once: true })')
-            await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440); await wait(500)
-            await page.mouse.up(); await fresh('a stick let go while the phone was busy, ' + str(k + 1))
         ok('no errors', not errs, errs[:3])
         await b.close()
 

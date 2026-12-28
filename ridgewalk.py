@@ -1038,7 +1038,8 @@ def run(C, notes):
         cand = []; stats = {}; fine = {}; nret = 0
         S = P['brush_block']; by, bx = (ny + S - 1) // S, (nx + S - 1) // S
         b_in = np.zeros((by, bx), 'i4'); b_un = np.zeros((by, bx), 'i4'); b_h = np.full((by, bx), np.nan, 'f4')
-        for t, r in pmap(C, w_classify, work, 60, 70, 'returns against the lid'):
+        # In the order of the tiles, not of who is done first: the same returns give the same files.
+        for t, r in sorted(pmap(C, w_classify, work, 60, 70, 'returns against the lid'), key=lambda tr: tr[0]):
             if r is None: continue
             nret += r['n']
             for k_, p, n in r['stats']:
@@ -1135,6 +1136,7 @@ def run(C, notes):
             batches = sorted(byt.values(), key=lambda b: -sum(len(j[0]) for j in b))
             for rr in pmap(C, w_clusters, batches, 73, 96, 'features (%d clusters)' % len(jobs)):
                 res.extend(rr)
+            res.sort(key=lambda r: tuple(r['idx'][:1]))         # (the same; all noise: no idx)
             if nsplit:
                 notes.append('%d clusters of returns were wider than %g m and were worked in parts (ties across the cut are not made)' % (nsplit, P['cluster_max']))
     finally:
