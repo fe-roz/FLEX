@@ -783,6 +783,8 @@ function hideLoading() {
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
+const IS_ANDROID = /Android/.test(navigator.userAgent);
+
 // iOS greys out file types it doesn't know, KML among them; the import checks the name.
 if (IS_IOS) document.getElementById('kml-input').removeAttribute('accept');
 
@@ -1067,7 +1069,7 @@ function applyTerrainTexture(tex) {
     let t = tex;
     if (obj.userData.tile) {                       // a tiled terrain: this tile's own texture
       const T = obj.userData.tile;
-      t = tex && tex._tiled ? TT[tex._tiled].get(T.c + '_' + T.r) || null
+      t = tex && tex._tiled ? sharpOf(tex._tiled, T) || TT[tex._tiled].get(T.c + '_' + T.r) || null
         : tex ? tileOfOverview(tex, T.c, T.r) : null;
     }
     mats.forEach(m => { m.map = t; m.color.set(0xffffff); m.needsUpdate = true; });
@@ -1250,23 +1252,145 @@ function splitGeometryByTiles(geo, cols, rows) {
 
 // Replace the terrain mesh(es) by one mesh per tile. Each keeps a copy of the
 // material and userData.tile {c, r}.
-function splitTerrainIntoTiles(group, cols, rows) {
+// With `sub` every tile is cut again into sub x sub cells (userData.tile {c, r, sc, sr}); they
+// keep the UVs of their tile, so they share its texture until one of them gets a sharper one.
+function splitTerrainIntoTiles(group, cols, rows, sub) {
+  sub = sub || 1;
   const meshes = [];
   group.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.uv) meshes.push(o); });
   meshes.forEach(m => {
-    const parts = splitGeometryByTiles(m.geometry, cols, rows);
+    const parts = splitGeometryByTiles(m.geometry, cols * sub, rows * sub);
     const host = m.parent || group;
     parts.forEach((g, cell) => {
       const mat = Array.isArray(m.material) ? m.material[0].clone() : m.material.clone();
       const t = new THREE.Mesh(g, mat);
       t.position.copy(m.position); t.quaternion.copy(m.quaternion); t.scale.copy(m.scale);
-      t.userData.tile = { c: cell % cols, r: (cell / cols) | 0 };
+      const cx = cell % (cols * sub), cy = (cell / (cols * sub)) | 0, sc = cx % sub, sr = cy % sub;
+      t.userData.tile = { c: (cx / sub) | 0, r: (cy / sub) | 0, sc, sr };
+      if (sub > 1) {
+        const uv = g.attributes.uv.array;
+        for (let i = 0; i < uv.length; i += 2) { uv[i] = (uv[i] + sc) / sub; uv[i + 1] = (uv[i + 1] + sr) / sub; }
+      }
       host.add(t);
     });
     host.remove(m);
     m.geometry.dispose();
   });
   TT.cols = cols; TT.rows = rows; TT.on = true;
+}
+
+// ── A big map's aerial on Android ───────────────────────────────────────────
+// Four tiles of 16384 px are 4 GB of picture and as much again while they are read:
+// Android closes the app. So all tiles together get what the one aerial of an
+// ordinary map takes (half of that on a phone with little memory), read one after the
+// other; an ordinary map is not touched. Where you look, a quarter of a tile is then
+// shown at full detail, once the map is at rest: see sharpenTile().
+const ANDROID_PICTURE_BUDGET = 1024 * 1048576;      // 16384 x 16384, 4 bytes a pixel
+const SHARP_SUB = 2;                                // the sharp part is 1/2 x 1/2 of a tile
+const androidBigPhone = memoryGB => memoryGB >= 8;  // what the browser says is rounded, and 8 may be more
+function androidTileSide(tiles, memoryGB) {
+  return Math.floor(Math.sqrt(ANDROID_PICTURE_BUDGET / (androidBigPhone(memoryGB) ? 1 : 2) / 4 / tiles));
+}
+const SHARP = { on: false, src: new Map(), key: '', tex: null, busy: false };
+const sharpKey = T => T.c + '_' + T.r + '_' + T.sc + '_' + T.sr;
+const sharpOf = (kind, T) => (kind === 'sat' && SHARP.tex && SHARP.key === sharpKey(T) ? SHARP.tex : null);
+// A big picture is unpacked, cut and shrunk in a thread of its own, so the map does not stop for it.
+// `part` = [column, row, parts a side] of the picture, or null for all of it; it comes back in
+// strips, no side longer than `side`, with the place it was cut from in the pixels of the file.
+const PICTURE_WORKER = `onmessage = async e => {
+  try {
+    const [blob, part, side] = e.data, all = await createImageBitmap(blob), W = all.width, H = all.height, [c, r, n] = part || [0, 0, 1];
+    const x = Math.round(W * c / n), y = Math.round(H * r / n), w = Math.round(W * (c + 1) / n) - x, h = Math.round(H * (r + 1) / n) - y;
+    const k = Math.min(1, side / Math.max(w, h)), width = Math.round(w * k), height = Math.round(h * k), strips = [];
+    const cut = await createImageBitmap(all, x, y, w, h, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+    all.close();
+    for (let i = 0; i < height; i += 512) strips.push(await createImageBitmap(cut, 0, i, width, Math.min(512, height - i)));
+    cut.close();
+    postMessage({ W, H, x, y, w, h, k, width, height, strips }, strips);
+  } catch (err) { postMessage({ error: String(err && err.message || err) }); }
+}`;
+async function unpackPicture(src, part, side) {
+  const res = await fetch(src);
+  if (!res.ok) throw new Error('no ' + src);
+  const blob = await res.blob(), url = URL.createObjectURL(new Blob([PICTURE_WORKER], { type: 'text/javascript' })), w = new Worker(url);
+  try {
+    return await new Promise((done, fail) => {
+      w.onmessage = e => (e.data.error ? fail(new Error(e.data.error)) : done(e.data));
+      w.onerror = e => fail(new Error(e.message || 'no worker'));
+      w.postMessage([blob, part, side]);
+    });
+  } finally { w.terminate(); URL.revokeObjectURL(url); }          // its memory goes with it
+}
+// One strip a frame to the graphics chip, so a moving map keeps moving.
+async function stripsTexture(P) {
+  const gl = renderer.getContext(), tex = new THREE.DataTexture(null, P.width, P.height, THREE.RGBAFormat), at = new THREE.Vector2();
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.unpackAlignment = 4;
+  tex.generateMipmaps = false; tex.needsUpdate = true;
+  let lost = false;
+  const onLost = () => { lost = true; };
+  renderer.domElement.addEventListener('webglcontextlost', onLost);
+  try {
+    renderer.initTexture(tex);
+    for (const [i, bmp] of P.strips.entries()) {
+      if (lost || gl.isContextLost()) { tex.dispose(); return null; }              // all is read again when it comes back
+      tex.generateMipmaps = i === P.strips.length - 1;            // the smaller sizes, once the whole picture is there
+      renderer.copyTextureToTexture(at, new THREE.Texture(bmp), tex, 0);
+      at.y += bmp.height;
+      await new Promise(next => setTimeout(next, 16));
+    }
+    return tex;
+  } finally { renderer.domElement.removeEventListener('webglcontextlost', onLost); P.strips.forEach(b => b.close()); }
+}
+let _pictureQueue = Promise.resolve();              // one big picture is unpacked at a time
+function loadTileTexture(src, side, onLoad, onFail) {
+  if (!side) { loadB64Texture(src, onLoad, onFail); return; }
+  _pictureQueue = _pictureQueue.then(async () => {
+    if (TT.failed) return;
+    const P = await unpackPicture(src, null, side), tex = await stripsTexture(P);
+    if (!tex) return;
+    if (P.k < 1) tex._full = { src, w: P.W, h: P.H, k: P.k };
+    onLoad(tex);
+    requestRender(); wakeRender();
+  }).catch(e => { console.warn('texture failed to load:', e && e.message); onFail(); });
+}
+
+// The part of a tile that is looked at: { c, r, sc, sr }, or null outside the map.
+// `keep` = the part shown sharp now: it stays until the view is a tenth of a part past its edge.
+function sharpCellAt(x, y, W, H, cols, rows, keep) {
+  const nx = cols * SHARP_SUB, ny = rows * SHARP_SUB, u = (x / W + 0.5) * nx, v = (0.5 - y / H) * ny;
+  if (!(u >= 0 && v >= 0 && u < nx && v < ny)) return null;
+  if (keep) {
+    const cx = keep.c * SHARP_SUB + keep.sc, cy = keep.r * SHARP_SUB + keep.sr;
+    if (u > cx - 0.1 && u < cx + 1.1 && v > cy - 0.1 && v < cy + 1.1) return keep;
+  }
+  const cx = u | 0, cy = v | 0;
+  return { c: (cx / SHARP_SUB) | 0, r: (cy / SHARP_SUB) | 0, sc: cx % SHARP_SUB, sr: cy % SHARP_SUB };
+}
+// Called when the map comes to rest: never while it moves, so it costs nothing then.
+async function sharpenTile() {
+  const X = META.extent_utm;
+  if (!SHARP.on || SHARP.busy || TT.failed || texMode !== 'sat' || document.hidden || !Array.isArray(X)) return;
+  const W = X[2] - X[0], H = X[3] - X[1], p = flyMode ? camera.position : controls.target;
+  const cell = sharpCellAt(p.x, p.y, W, H, TT.cols, TT.rows, SHARP.cell);
+  if (!cell || sharpKey(cell) === SHARP.key) return;
+  const low = TT.sat.get(cell.c + '_' + cell.r), full = low && low._full;
+  if (!full) return;
+  // Only when a pixel of the small picture is bigger than one on the screen.
+  const g = gridZAt(p.x, p.y), d = flyMode ? (g == null ? 0 : Math.abs(p.z - g)) : camera.position.distanceTo(p);
+  if (pxPerMetre(Math.max(d, camera.near)) * renderer.getPixelRatio() * (W / TT.cols) / (full.w * full.k) <= 1) return;
+  SHARP.busy = true;
+  try {
+    if (SHARP.tex) { SHARP.tex.dispose(); SHARP.tex = null; SHARP.key = ''; SHARP.cell = null; applyTerrainTexture(terrainTexSat); }
+    await (_pictureQueue = _pictureQueue.then(async () => {
+      const P = await unpackPicture(full.src, [cell.sc, cell.sr, SHARP_SUB], _maxTexSize), tex = await stripsTexture(P);
+      if (!tex) return;
+      tex.repeat.set(full.w / P.w, full.h / P.h); tex.offset.set(-P.x / P.w, -P.y / P.h);        // from the tile's UVs to this part's
+      SHARP.tex = tex; SHARP.key = sharpKey(cell); SHARP.cell = cell;
+    }));
+    if (texMode === 'sat') applyTerrainTexture(terrainTexSat);
+  } catch (e) {
+    console.warn('sharp aerial off:', e && e.message); SHARP.on = false; _pictureQueue = Promise.resolve();
+  } finally { SHARP.busy = false; }
 }
 
 const _downRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
@@ -2235,14 +2359,14 @@ setTimeout(() => {
     const tt = META.texture_tiles;
     if (tt && tt.cols * tt.rows > 1) {
       // Big export: cut the terrain along the tiles, load each tile's texture.
-      splitTerrainIntoTiles(terrainGroup, tt.cols, tt.rows);
+      const tileSide = IS_ANDROID ? Math.min(_maxTexSize, androidTileSide(tt.cols * tt.rows, navigator.deviceMemory || 4)) : 0;
+      SHARP.on = !!tileSide && androidBigPhone(navigator.deviceMemory || 4);
+      splitTerrainIntoTiles(terrainGroup, tt.cols, tt.rows, SHARP.on ? SHARP_SUB : 1);
       const kinds = ['sat'].concat(tt.hs ? ['hs'] : [], tt.hsb ? ['hsb'] : [], tt.slope ? ['slope'] : []);
-      let pending = 0;
-      kinds.forEach(kind => {
+      const loadTiles = () => kinds.forEach(kind => {
         const sentinel = { _tiled: kind };
         for (let r = 0; r < tt.rows; r++) for (let c = 0; c < tt.cols; c++) {
-          pending++;
-          loadB64Texture('tex_' + kind + '_' + c + '_' + r + '.jpg', tex => {
+          loadTileTexture('tex_' + kind + '_' + c + '_' + r + '.jpg', tileSide, tex => {
             TT[kind].set(c + '_' + r, tex);
             if (kind === 'sat') terrainTexSat = sentinel; else if (kind === 'hs') { terrainTexHs = sentinel; hsReady(); } else if (kind === 'slope') { terrainTexSlope = sentinel; slopeReady(); } else { terrainTexHsb = sentinel; hsbReady(); }
             if (texMode === kind) applyTerrainTexture(sentinel);
@@ -2252,9 +2376,19 @@ setTimeout(() => {
             if (TT.failed) return;
             TT.failed = true; TT.sat.clear(); TT.hs.clear(); TT.hsb.clear(); TT.slope.clear();
             terrainTexSat = terrainTexHs = terrainTexHsb = terrainTexSlope = null;
+            if (tileSide) _maxTexSize = tileSide;              // every tile takes its own copy of the overview
             loadOverview();
           });
         }
+      });
+      loadTiles();
+      // Android can take the graphics memory back while the app is away; the shrunk pictures are gone then, so read them again.
+      if (tileSide) renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (TT.failed) return;
+        if (terrainTexSat) applyTerrainTexture(null);
+        TT.sat.clear(); TT.hs.clear(); TT.hsb.clear(); TT.slope.clear();
+        SHARP.tex = null; SHARP.key = ''; SHARP.cell = null;
+        loadTiles();
       });
     } else loadOverview();
     loadExtraMaps();
@@ -9174,6 +9308,7 @@ function loopSleep() {
   if (_loopRaf || _loopTimer || !_modeTimer) return;
   clearInterval(_modeTimer); _modeTimer = 0;
   updateModeBar();
+  sharpenTile();
 }
 // A scan or its table over the whole screen: the map behind it can't be seen.
 function mapCovered() {
