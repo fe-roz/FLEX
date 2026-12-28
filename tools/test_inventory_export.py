@@ -83,6 +83,10 @@ only = run({'surveys': [], 'inventories': [surf]})
 check('a chest alone (no surveys) is enough', len(only['inventories']) == 1 and only['surveys'] == [])
 whole = et.convert_inventories([{'id': 'iv4', 'target': 'cave:cave1', 'name': 'Dig kit', 'contents': [{'name': 'Hammer', 'qty': 1}], 'log': []}], ce, cn, zone)
 check('for a cave as a whole: its cave, no made-up position', len(whole) == 1 and whole[0]['target'] == 'cave:cave1' and 'xyz' not in whole[0] and whole[0]['contents'][0]['name'] == 'Hammer', whole)
+upd = et.convert_inventories([{'id': 'iv5', 'target': 'cave:cave1', 'name': 'Bag', 'updated': {'date': '2026-06-07', 'by': 'Bo'}, 'contents': [{'name': 'Rope', 'qty': 1, 'where': 'Shelf 1', 'by': 'Ana', 'info': 'Shelf 1'}], 'log': []},
+                               {'id': 'iv6', 'target': 'cave:cave1', 'name': 'Shelf', 'mode': 'list', 'list': 'lamp', 'listBy': {'who': 'Ana', 't': '2026-05-04T12:00:00.000Z'}, 'updated': 'junk', 'log': []}], ce, cn, zone)
+check('when it was last updated and by whom, where a line is; nothing when nobody said', upd[0]['updated'] == {'date': '2026-06-07', 'by': 'Bo'} and upd[0]['contents'][0]['where'] == 'Shelf 1' and upd[0]['contents'][0]['by'] == 'Ana'
+      and upd[1]['listBy'] == {'t': '2026-05-04T12:00:00.000Z', 'who': 'Ana'} and 'updated' not in upd[1] and 'updated' not in a and 'by' not in a['contents'][0], upd)
 check('convert_inventories(None) is empty', et.convert_inventories(None, ce, cn, zone) == [] and et.convert_inventories([], ce, cn, zone) == [])
 
 # ── photos as pages of a docs input with no entries ──────────────────────────

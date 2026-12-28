@@ -2511,10 +2511,12 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     const get = it => {
       const k = invKey(it.name);
       let r = m.get(k);
-      if (!r) m.set(k, r = { key: k, name: it.name, qty: 0, first: '', changed: '', checked: '', short: 0 });
+      if (!r) m.set(k, r = { key: k, name: it.name, qty: 0, first: '', changed: '', checked: '', by: '', short: 0 });
       return r;                                      // (named as first written; edit that entry to correct a spelling)
     };
     log.forEach(e => {
+      const by = e.by || (e.created && e.created.who) || '';                 // who last touched an item
+      if (e.action !== 'note') e.items.forEach(it => { get(it).by = by; });
       if (e.action === 'left') e.items.forEach(it => { const r = get(it); if (!r.first) r.first = e.date; if (it.qty) { r.qty = round3(r.qty + it.qty); r.changed = e.date; } });
       else if (e.action === 'took') e.items.forEach(it => {
         const r = get(it);
@@ -2527,12 +2529,37 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
       else if (e.action === 'checked') {
         const listed = new Set();
         e.items.forEach(it => { const r = get(it); listed.add(r.key); if (!r.first) r.first = e.date; if (r.qty !== it.qty) r.changed = e.date; r.qty = it.qty; r.checked = e.date; });
-        if (e.all) m.forEach(r => { if (!listed.has(r.key)) { if (r.qty) r.changed = e.date; r.qty = 0; r.checked = e.date; } });
+        if (e.all) m.forEach(r => { if (!listed.has(r.key)) { if (r.qty) r.changed = e.date; r.qty = 0; r.checked = e.date; r.by = by; } });
         checked = e.date;                            // (date order: the last one is the latest)
       }
     });
     const all = [...m.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-    return { items: all.filter(r => r.qty > 0), gone: all.filter(r => r.qty <= 0).map(r => ({ name: r.name, changed: r.changed, checked: r.checked })), checked };
+    return { items: all.filter(r => r.qty > 0), gone: all.filter(r => r.qty <= 0).map(r => ({ name: r.name, changed: r.changed, checked: r.checked, by: r.by })), checked };
+  }
+  /** When a line of the contents was last changed or counted: { date, counted (the latest was a count) }; date '' when nobody said. */
+  function invItemUpdated(c) {
+    const ch = dateKey(c.changed) || dateKey(c.first), ck = dateKey(c.checked);
+    if (!ch && !ck) return { date: String(c.changed || c.checked || c.first || ''), counted: !c.changed && !!c.checked };      // (written some other way: as it is)
+    return ck >= ch ? { date: ck, counted: true } : { date: ch, counted: false };
+  }
+  /**
+   * When an inventory was last updated, and by whom: { date, by }, or null when no date is known (never a guess). The latest day of
+   * its log; for one kept in the spreadsheet also of its lines (Last changed, Checked, First left, with their By); for a
+   * simple list the day the list was last edited.
+   */
+  function invUpdated(I) {
+    if (I.mode === 'list') {
+      const l = I.fieldBy && I.fieldBy.list, d = l && !l.unknown && String(I.list || '').trim() ? new Date(l.t) : null, p = n => String(n).padStart(2, '0');
+      return d && !isNaN(d) ? { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, by: l.who || '' } : null;
+    }
+    let date = '', who = [];
+    const see = (d, by) => { if (!d || d < date) return; if (d > date) { date = d; who = []; } if (by && !who.includes(by)) who.push(by); };
+    (I.log || []).forEach(e => see(e.dk, e.by || (e.created && e.created.who) || ''));
+    if (I.gear) {
+      (I.contents || []).concat(I.gone || []).forEach(c => see([c.first, c.changed, c.checked].map(dateKey).sort().pop(), c.by));
+      if (I.sheetUpdated) see(dateKey(I.sheetUpdated.date), I.sheetUpdated.by);
+    }
+    return date ? { date, by: who.length > 3 ? who.slice(0, 3).join(', ') + ` +${who.length - 3}` : who.join(', ') } : null;
   }
   // "Possibly out of date": an item counts as known since its last check, else since it was first seen; a list since
   // it was last edited. Flags depend on the clock, so replay marks them for now and a host may mark again.
@@ -2596,7 +2623,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
         I.fields[k] = clone(e.fields[k]);
         // (a list carried by a move keeps when it was last edited and by whom, so "possibly out of date" does not start over)
         const lb = k === 'list' && e.listBy && Number.isFinite(Date.parse(e.listBy.t)) ? e.listBy : null;
-        I.fieldBy[k] = lb ? { who: String(lb.who == null ? e.who : lb.who), t: String(lb.t) } : { who: e.who, t: e.t };
+        I.fieldBy[k] = lb ? { who: String(lb.who == null ? e.who : lb.who), t: String(lb.t) } : Object.assign({ who: e.who, t: e.t }, k === 'list' && e.source === 'export' ? { unknown: true } : {});          // (taken from a map that did not say when)
       });
       if (e.source) I.source = e.source;
     });
@@ -2793,7 +2820,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     todo.forEach(t => gearStep(lines, t, {}));
     const names = gearNames(lines), I = rec ? Object.assign({}, rec) : invRecord({ id: gearInvId(sheet, tab.gid), entries: [], logs: new Map() });
     if (rec) Object.defineProperty(I, 'records', { value: rec.records });
-    const items = lines.map((l, i) => ({ key: invKey(names[i]), name: names[i], qty: l.q, first: l.first || l.changed || l.checked, changed: l.changed, checked: l.checked, short: 0, info: [l.where, l.owner, l.cond, l.notes].filter(Boolean).join(' · ') }))
+    const items = lines.map((l, i) => ({ key: invKey(names[i]), name: names[i], qty: l.q, first: l.first || l.changed || l.checked, changed: l.changed, checked: l.checked, by: l.by || '', short: 0, where: l.where || '', info: [l.owner, l.cond, l.notes].filter(Boolean).join(' · ') }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     Object.assign(I, { name: tab.name, mode: 'log', deleted: false, orphan: false, conflicts: undefined, gear: { id: sheet, gid: tab.gid }, waiting: todo.length, contents: items.filter(c => c.qty > 0), gone: items.filter(c => c.qty <= 0),
       checked: items.reduce((m, c) => (c.checked > m ? c.checked : m), '') });
@@ -2801,10 +2828,13 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
   }
   /** The same on a phone, from what a computer sent along (invPayload with gear). entries: the phone's own records are the ones it does not name. */
   function gearFromExport(rec, exp, now) {
-    const tab = { gid: exp.gear.gid, name: String(exp.name || ''), lines: (exp.contents || []).map((c, i) => ({ row: i + 1, name: c.name, q: c.qty, text: '', first: c.since || '', changed: c.changed || '', checked: c.checked || '', notes: c.info || '', marks: [] })) };
+    const rest = c => { const i = String(c.info || ''), w = String(c.where || ''); return !w ? i : i === w ? '' : i.startsWith(w + ' · ') ? i.slice(w.length + 3) : i; };      // (info has the place in it too, for an older app)
+    const tab = { gid: exp.gear.gid, name: String(exp.name || ''), lines: (exp.contents || []).map((c, i) => ({ row: i + 1, name: c.name, q: c.qty, text: '', first: c.since || '', changed: c.changed || '', checked: c.checked || '', where: c.where || '', by: c.by || '', notes: rest(c), marks: [] })) };
     const sent = new Set(exp.gear.sent || []);
     if (rec) rec.records.forEach(r => r.entries.forEach(e => { if (e.dev === 'export') sent.add(e.id); }));
-    return gearRecord(rec, tab, exp.gear.id, sent, now);
+    const I = gearRecord(rec, tab, exp.gear.id, sent, now);
+    if (exp.updated) I.sheetUpdated = exp.updated;                       // (its lines at 0 are not in the export)
+    return I;
   }
   /** Is this inventory's main copy the project's Inventory spreadsheet? */
   const inGear = (S, I) => !!(I && I.gear && S && S.sheets && S.sheets.gear && I.gear.id === S.sheets.gear.id);
@@ -2894,7 +2924,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
   // same export have equal values, so they merge into one inventory without a conflict. `target`: the place in this library
   // (the export's `target` names the writer's own cave key, so the host maps it to the project's cave).
   function invAdoptBodies(exp, target) {
-    const out = [Object.assign({ op: 'inv.set', inv: String(exp.id), target: String(target), fields: { name: invName(exp.name), desc: String(exp.desc || ''), mode: exp.mode === 'list' ? 'list' : 'log', list: String(exp.list || '') }, prev: null, source: 'export' }, exp.gear ? { gear: { id: String(exp.gear.id), gid: exp.gear.gid } } : {}, exp.gear && exp.gear.auto ? { auto: true } : {})];
+    const out = [Object.assign({ op: 'inv.set', inv: String(exp.id), target: String(target), fields: { name: invName(exp.name), desc: String(exp.desc || ''), mode: exp.mode === 'list' ? 'list' : 'log', list: String(exp.list || '') }, prev: null, source: 'export' }, exp.gear ? { gear: { id: String(exp.gear.id), gid: exp.gear.gid } } : {}, exp.gear && exp.gear.auto ? { auto: true } : {}, exp.listBy && exp.listBy.t ? { listBy: { who: String(exp.listBy.who || ''), t: String(exp.listBy.t) } } : {})];
     (Array.isArray(exp.log) ? exp.log : []).forEach(e => {
       if (!e || !e.id) return;
       const action = INV.actions.includes(e.action) ? e.action : 'note';
@@ -2957,8 +2987,9 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     const recs = gear && I.records ? [...I.records.values()].flatMap(r => r.entries.map(e => e.id)) : [];
     return Object.assign(gear ? { gear: { id: I.gear.id, gid: I.gear.gid, at: gear, auto: !I.byHand, sent: recs } } : {}, {
       id: I.id, target: I.target, name: I.name, desc: I.desc, mode: I.mode, list: I.list,
-      contents: I.contents.map(c => ({ name: c.name, qty: c.qty, changed: c.changed, checked: c.checked, since: c.since, stale: !!c.stale, info: c.info || undefined })),      // since: counted, else first seen (a viewer works out `stale` on its own clock from it)
-      checked: I.checked, stale: !!I.stale,
+      contents: I.contents.map(c => ({ name: c.name, qty: c.qty, changed: c.changed, checked: c.checked, since: c.since, stale: !!c.stale, by: c.by || undefined, where: c.where || undefined, info: [c.where, c.info].filter(Boolean).join(' · ') || undefined })),      // since: counted, else first seen (a viewer works out `stale` on its own clock from it)
+      checked: I.checked, stale: !!I.stale, updated: (gear && invUpdated(I)) || undefined,
+      listBy: I.mode === 'list' && I.fieldBy && I.fieldBy.list && !I.fieldBy.list.unknown ? { who: I.fieldBy.list.who, t: I.fieldBy.list.t } : undefined,      // when the list was last edited
       log: I.log.map(e => {
         const o = { id: e.id, date: e.date, by: e.by || e.created.who || '', action: e.action, items: e.items.map(x => ({ name: x.name, qty: x.qty })), text: e.text };
         if (e.all) o.all = true;
@@ -3141,7 +3172,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
 
   return {
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
-    INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
+    INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invItemUpdated, invUpdated, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
     T, parseTarget, sameLeads, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, rigState, rigLook, surveyPath, ropeCurve, ROPE_GLSL, drawRigIcon, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,

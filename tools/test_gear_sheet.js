@@ -53,7 +53,7 @@ const E = (action, items, dk, o) => Object.assign({ action, dk, by: 'Bo Sample',
   add({ op: 'inv.sheet', inv: 'old1', send: true, upto: [] }); ok('an older one when a person says so', FL.gearNew(S()).map(i => i.id).join() === 'old1,new1');
   add({ op: 'inv.sheet', inv: 'old1', keep: true, upto: [] }); ok('…or not', FL.gearNew(S()).map(i => i.id).join() === 'new1');
   let g = FL.gearRecord(null, tab, BOOK, new Set(), Date.parse('2026-10-10'));
-  ok('a tab nobody touched in FLEX', g.id === gid && g.name === 'Climb bag' && g.contents.map(c => c.name + ':' + c.qty).join() === 'Bolt hangers, 8 mm:14,Rope, 9 mm, 30 m:2,Webbing (200 ft):1' && g.checked === '2026-09-05' && g.contents[0].info === 'Front pocket · Project · Good · Took 6 for the climb.', g.contents);
+  ok('a tab nobody touched in FLEX', g.id === gid && g.name === 'Climb bag' && g.contents.map(c => c.name + ':' + c.qty).join() === 'Bolt hangers, 8 mm:14,Rope, 9 mm, 30 m:2,Webbing (200 ft):1' && g.checked === '2026-09-05' && g.contents[0].info === 'Project · Good · Took 6 for the climb.' && g.contents[0].where === 'Front pocket', g.contents);
   add({ op: 'inv.set', inv: gid, target: 'station:c1:BW14', fields: { name: 'Climb bag' }, gear: { id: BOOK, gid: 100 }, auto: true });
   const e1 = add({ op: 'inv.log', inv: gid, log: 'l1', date: '2026-10-01', action: 'took', items: [{ name: 'Rope, 9 mm, 30 m', qty: 1 }], photos: [], text: '' }), e2 = add({ op: 'inv.log', inv: gid, log: 'l2', date: '2026-10-01', action: 'note', items: [], photos: [], text: 'Wet' });
   const rec = () => S().inventories[gid], rope = r => r.contents.find(c => /^Rope/.test(c.name)).qty;

@@ -568,20 +568,23 @@
   const td = (text, cls) => { const c = el('td', cls || null); if (text != null) window.iconLabel(c, text); return c; };
   const thead = cols => { const h = el('thead'), r = el('tr'); cols.forEach(c => r.appendChild(el('th', null, c))); h.appendChild(r); return h; };
   const openLogs = new Set();                                  // inventories whose whole log is shown in the brief
+  /** "Last updated 2026-03-02 by Ana", or '' when no date is known. */
+  const updatedText = (inv, lead) => { const u = FL.invUpdated(inv); return u ? `${lead} ${u.date}` + (u.by ? ' by ' + u.by : '') : ''; };
+  /** A page of a notebook: one ruled line an item, the count left of the margin line, where it is (when the lines say), and a small date. */
   function contentsTable(inv) {
-    const t = el('table', 'inv-tbl inv-contents');
-    t.appendChild(thead(['Item', 'Qty', 'Last change', 'Last checked']));
+    const t = el('table', 'inv-tbl inv-contents'), placed = inv.contents.some(c => c.where);
+    t.appendChild(thead(['Qty', 'Item'].concat(placed ? ['Where'] : [], ['Updated'])));
     const tb = el('tbody');
     inv.contents.forEach(c => {
       const tr = el('tr', c.stale ? 'inv-stale' : '');
       tr.dataset.item = c.name;
-      const nm = td(c.name); if (c.info) nm.appendChild(el('div', 'inv-text', c.info)); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
-      const ck = td(c.checked || 'never', c.checked ? '' : 'inv-never');
-      if (c.stale) { ck.title = 'Possibly out of date: ' + (c.checked ? 'counted ' + c.checked : 'never counted, first seen ' + c.first); window.iconLabel(ck, ['warn', c.checked || 'never']); }
-      tr.append(nm, td(String(c.qty), 'inv-q'), td(c.changed || '–'), ck);
+      const nm = td(c.name, 'inv-n'); if (c.info) nm.appendChild(el('div', 'inv-text', c.info)); if (c.short) nm.title = 'More was taken than the log had; the record may be incomplete.';
+      const u = FL.invItemUpdated(c), up = td(c.stale ? ['warn', u.date] : (u.counted ? '✓ ' : '') + u.date, 'inv-up');
+      up.title = [c.stale && 'Possibly out of date', c.changed && 'Changed ' + c.changed, c.checked ? 'Counted ' + c.checked : 'Never counted', c.by && 'By ' + c.by].filter(Boolean).join(' · ');
+      tr.append(td(String(c.qty), 'inv-q'), nm); if (placed) tr.appendChild(td(c.where || '', 'inv-w')); tr.appendChild(up);
       tb.appendChild(tr);
     });
-    if (!inv.contents.length) { const tr = el('tr'), c = td(inv.noCounts ? inv.why : inv.gear ? 'Nothing in it now.' : inv.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'inv-none'); c.colSpan = 4; tr.appendChild(c); tb.appendChild(tr); }
+    if (!inv.contents.length) { const tr = el('tr'), c = td(inv.noCounts ? inv.why : inv.gear ? 'Nothing in it now.' : inv.log.length ? 'Nothing left there, as far as the log says.' : 'Nothing recorded yet. Add an entry: what you left, took, or counted.', 'inv-none'); c.colSpan = placed ? 4 : 3; tr.appendChild(c); tb.appendChild(tr); }
     t.appendChild(tb);
     return t;
   }
@@ -612,6 +615,8 @@
     const { inv, store } = hit, box = el('div', 'inv-card');
     box.dataset.inv = inv.id;
     if (inv.conflicts) Object.keys(inv.conflicts).forEach(k => box.appendChild(el('div', 'pj-conflict', ['warn', `${k}: edited on two devices — ` + inv.conflicts[k].map(c => `“${short(c.v, 30)}” (${c.who})`).join(' / ')])));
+    const upd = updatedText(inv, 'Last updated');
+    if (upd) box.appendChild(el('div', 'inv-upd', upd));
     const top = el('div', 'inv-top');
     if (inv.gear) {
       top.append(el('div', 'inv-foot', inv.waiting ? `From the spreadsheet, with ${inv.waiting} change${inv.waiting === 1 ? '' : 's'} not sent yet` : 'From the spreadsheet'), btn('Open', () => window._pjGear.openTab(inv.gear.gid), 'link'));
@@ -625,8 +630,7 @@
       const ul = el('div', 'inv-list');
       if (lines.length) lines.forEach(l => ul.appendChild(el('div', 'inv-li', l))); else ul.appendChild(el('div', 'inv-none', 'Nothing listed yet.'));
       box.appendChild(ul);
-      const age = inv.listAge;
-      box.appendChild(el('div', 'inv-foot' + (inv.stale ? ' inv-old' : ''), inv.stale ? ['warn', `Possibly out of date: the list was last edited ${age} days ago.`] : (inv.fieldBy.list ? 'List last edited ' + dayOf(inv.fieldBy.list.t) + (inv.fieldBy.list.who ? ' by ' + inv.fieldBy.list.who : '') : '')));
+      if (inv.stale) box.appendChild(el('div', 'inv-foot inv-old', ['warn', `Possibly out of date: the list was last edited ${inv.listAge} days ago.`]));
       const acts = el('div', 'inv-acts');
       acts.appendChild(btn(['pencil', 'Edit list…'], () => editList(hit), 'small inv-editlist'));
       box.appendChild(acts);
@@ -664,7 +668,7 @@
     let pos = null;
     try { const p = ent && ent.position && ent.position.getValue(Cesium.JulianDate.now()); if (p) pos = cartoOf(p); } catch (_) {}
     const at = labelOf(inv.target);
-    const facts = [['At', at], ['Kept in', inv.gear ? 'The Inventory spreadsheet' : store.mine ? 'My data' : 'Project “' + (pj.P.name || pj.pid) + '”'], ['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log'],
+    const facts = [['At', at], ['Kept in', inv.gear ? 'The Inventory spreadsheet' : store.mine ? 'My data' : 'Project “' + (pj.P.name || pj.pid) + '”'], ['Kept as', inv.mode === 'list' ? 'a simple list' : 'a dated log'], ['Last updated', updatedText(inv, '').trim() || 'not known'],
       ['Last checked', inv.mode === 'list' ? '–' : inv.checked || 'never'], ['Entries', String(inv.log.length)]];
     if (inv.stale) facts.push(['Note', 'Possibly out of date']);
     if (pos) facts.push(['Position', `${pos[1].toFixed(6)}, ${pos[0].toFixed(6)}`], ['Height', window._units ? window._units.height(pos[2]) : pos[2].toFixed(1) + ' m']);
@@ -682,6 +686,8 @@
     r.appendChild(el('div', 'pj-item-t', ['chest', inv.name || 'Inventory']));
     r.appendChild(el('div', 'pj-sub', [labelOf(inv.target), FL.invLine(inv, 3)].filter(Boolean).join(' · ')));
     const st = inv.noCounts ? inv.why : inv.mode === 'list' ? 'a simple list' : inv.checked ? 'checked ' + inv.checked : inv.contents.length ? 'never checked' : 'nothing recorded';
+    const u = FL.invUpdated(inv);
+    if (u) { const d = el('div', 'pj-sub inv-row-d', u.date); d.title = updatedText(inv, 'Last updated'); r.insertBefore(d, r.firstChild); }
     r.appendChild(el('div', 'pj-sub', st + (inv.stale ? ' · possibly out of date' : '') + (store.mine && pj.pid ? ' · My data' : inv.gear ? ' · from the spreadsheet' : '')));
     r.addEventListener('click', () => open(x, { fly: !stay }));
     return r;
@@ -791,11 +797,14 @@
   css.textContent = `
   .inv-card { margin: 8px 0 2px; font-size: 11.5px; color: #e8e8ee; }
   .inv-top { display: flex; align-items: center; margin-bottom: 6px; }
-  .inv-tbl { width: 100%; border-collapse: collapse; margin: 2px 0 4px; }
-  .inv-tbl th { text-align: left; font-weight: 500; font-size: 10.5px; color: rgba(255,255,255,.5); padding: 2px 6px 2px 0; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,.12); }
-  .inv-tbl td { padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.06); overflow-wrap: anywhere; }
-  .inv-tbl td.inv-q { font-variant-numeric: tabular-nums; }
-  .inv-tbl td.inv-never { color: rgba(255,255,255,.5); } .inv-tbl tr.inv-stale td:last-child { color: #f2c24e; }
+  .inv-upd { font-size: 12px; font-weight: 600; margin: 0 0 4px; }
+  .inv-tbl { width: 100%; border-collapse: collapse; margin: 2px 0 6px; }
+  .inv-tbl th { text-align: left; font-weight: 500; font-size: 10.5px; color: rgba(255,255,255,.5); padding: 2px 6px 2px 0; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,.45); }
+  .inv-tbl td { padding: 5px 6px 5px 0; vertical-align: baseline; border-bottom: 1px solid rgba(255,255,255,.22); overflow-wrap: anywhere; }
+  .inv-contents :is(th, td):first-child:not(.inv-none) { width: 1%; text-align: right; padding-right: 8px; border-right: 1px solid rgba(240,176,64,.55); }
+  .inv-contents :is(th, td):nth-child(2) { padding-left: 8px; } .inv-contents :is(th, td):last-child:not(.inv-none) { width: 1%; padding-right: 0; text-align: right; }
+  .inv-tbl td.inv-q { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; } .inv-tbl td.inv-w { color: rgba(255,255,255,.8); }
+  .inv-tbl td.inv-up { font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.6); } .inv-tbl tr.inv-stale td.inv-up { color: #f2c24e; }
   .inv-tbl td.inv-none { color: rgba(255,255,255,.5); font-style: italic; }
   .inv-log tr.inv-entry { cursor: pointer; } .inv-log tr.inv-entry:hover td { background: rgba(255,255,255,.05); }
   .inv-log tr.inv-conf td { background: rgba(255,159,28,.08); }
@@ -805,7 +814,8 @@
   .inv-h { font-weight: 700; margin: 10px 0 2px; }
   .inv-foot { color: rgba(255,255,255,.55); font-size: 11px; margin: 2px 0 4px; } .inv-foot.inv-old { color: #f2c24e; }
   .inv-acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; } .inv-acts .pj-btn { margin: 0; }
-  .inv-list { margin: 4px 0; padding: 4px 8px; background: rgba(255,255,255,.05); border-radius: 6px; } .inv-li { padding: 1px 0; overflow-wrap: anywhere; }
+  .inv-list { margin: 4px 0 6px; border-top: 1px solid rgba(255,255,255,.45); } .inv-li, .inv-list .inv-none { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,.22); overflow-wrap: anywhere; }
+  .inv-row-d { float: right; margin-left: 8px; font-variant-numeric: tabular-nums; }
   .inv-thumbs { display: flex; flex-wrap: wrap; gap: 3px; } .inv-thumbs img { width: 30px; height: 30px; object-fit: cover; border-radius: 3px; cursor: zoom-in; background: #222; }
   .inv-thumbs.inv-edit { margin-bottom: 4px; } .inv-th { position: relative; display: inline-block; } .inv-th img { width: 56px; height: 56px; }
   .inv-th .pj-btn { position: absolute; top: -4px; right: -4px; margin: 0; padding: 0 4px; line-height: 14px; }

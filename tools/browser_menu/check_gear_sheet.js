@@ -100,6 +100,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await shot('#shotbox', 'gear card.png'); await p.evaluate(() => document.getElementById('shotbox').remove());
   }
 
+  const drawn = await p.evaluate(id => { const c = window._inventory.card(window._inventory.lookup(id), true); return { upd: c.querySelector('.inv-upd').textContent, line: [...c.querySelectorAll('.inv-contents tr')].find(r => r.dataset.item === 'Bolt hangers, 8 mm').querySelectorAll('td').length, none: [...c.querySelectorAll('.inv-contents tr')].find(r => /^Webbing/.test(r.dataset.item || '')).querySelector('.inv-up').textContent }; }, bag.id);
+  ok('its card says when it was last updated and by whom; a line with no date has none', /^Last updated \d{4}-\d\d-\d\d by Tester$/.test(drawn.upd) && drawn.line === 4 && drawn.none === '', drawn);
+
   // 3. A phone's entry, from the Inbox
   drop('gear', await phone([{ op: 'inv.set', inv: bag.id, target: 'station:c1:BW14', auto: true, gear: { id: gs.sheetId(pid, 'Sample Ridge - Overview.xlsx'), gid: bag.gid }, fields: { name: 'Climb bag' }, prev: null, source: 'export' }, { op: 'inv.log', inv: bag.id, log: 'ph1', date: '2026-12-01', by: 'Ana', action: 'left', items: [{ name: 'Pulley', qty: 3 }], photos: [], text: '', prev: null }]));
   ok('goes in by itself', await until(async () => (await now()).some(x => x[0] === 'Pulley' && x[1] === 3 && x[2] === 'Lantern Cave')), rows);
