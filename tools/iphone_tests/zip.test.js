@@ -27,6 +27,28 @@ test('reads every file of a zip written by the exporter', async () => {
   assert.ok(files['terrain.glb'].startsWith('glTF'));
 });
 
+test('reads a map over 2 GB, whose far files are listed the long way', async () => {
+  // As the exporter's Python writes it: an offset past 2 GB moves to an extra field, here behind another one.
+  const small = makeZip({ 'far.txt': 'at the far end' }, { stored: true });
+  const directoryStart = small.readUInt32LE(small.length - 6), before = 2 ** 31 + 1000;
+  const entry = Buffer.from(small.subarray(directoryStart, small.length - 22)), end = Buffer.from(small.subarray(small.length - 22));
+  const extra = Buffer.alloc(18);
+  extra.writeUInt16LE(0x7075, 0); extra.writeUInt16LE(2, 2);
+  extra.writeUInt16LE(0x0001, 6); extra.writeUInt16LE(8, 8); extra.writeBigUInt64LE(BigInt(before), 10);
+  entry.writeUInt32LE(0xffffffff, 42); entry.writeUInt16LE(extra.length, 30);
+  end.writeUInt32LE(entry.length + extra.length, 12); end.writeUInt32LE(before + directoryStart, 16);
+  const tail = Buffer.concat([small.subarray(0, directoryStart), entry, extra, end]);
+  const slice = (from, to = before + tail.length) => new Blob([tail.subarray(Math.max(0, from - before), to - before)]);
+  const file = { size: before + tail.length, slice };          // 2 GB that are never read
+  const listed = await listZip(file);
+  assert.equal(listed.get('far.txt').offset, before);
+  assert.equal(await (await readZipEntry(file, listed.get('far.txt'))).text(), 'at the far end');
+  entry.writeUInt16LE(6, 30);                                  // the long number is missing
+  const cut = Buffer.concat([small.subarray(0, directoryStart), entry, extra.subarray(0, 6), end]);
+  cut.writeUInt32LE(directoryStart, cut.length - 6);
+  await assert.rejects(listZip(new Blob([cut])), /damaged/);
+});
+
 test('refuses a file that is not a zip', () => assert.rejects(listZip(new Blob(['hello'])), /not a zip/));
 test('refuses an empty file', () => assert.rejects(listZip(new Blob([])), /not a zip/));
 test('refuses a download that was cut short', () =>

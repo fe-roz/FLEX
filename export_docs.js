@@ -20,6 +20,20 @@ const FL = require('./viewer_build/libs/flexlib.js');
 
 const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
+const PHONE_CAP = 2 * 1024 * 1024 * 1024;        // bytes of page images one map carries: DOCS_TOTAL_CAP in viewer_inline.py
+const COPY_FROM = 150 * 1024, COPY_SHARE = 0.35; // export_pages.py: pages from this size go as smaller copies, about this share (measured on scans)
+
+/** About what these pages weigh on the phone, and how many of them a map has no room for: { bytes, left, cap }. */
+function phoneSize(pages, cap = PHONE_CAP) {
+  let bytes = 0, used = 0, left = 0;
+  pages.forEach(p => {
+    const b = p.size < COPY_FROM || p.ext === 'webp' ? p.size : p.size * COPY_SHARE;
+    bytes += b;
+    if (left || used + b > cap) left++; else used += b;        // (the last ones stay out, as load_docs does)
+  });
+  return { bytes: Math.round(bytes), left, cap };
+}
+
 /**
  * lib: the library module (read(scope) -> jsonl text, blobPath(name) -> file or null).
  * pid: the project id; caveIds: ids of the caves in the export (null = every cave).
@@ -65,4 +79,4 @@ function collect(lib, pid, caveIds, caveNames) {
   return { project: { id: pid, name: S.name || '' }, caves, entries, pages, docs: docs.length, groups, summary, skipped, bytes };
 }
 
-module.exports = { collect };
+module.exports = { collect, phoneSize, PHONE_CAP };
