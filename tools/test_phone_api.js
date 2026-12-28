@@ -8,6 +8,8 @@
 //     cannot read its inbox or an old build (moved to Download), a refused push (Download), no app (Download),
 //     everything refused (an error that says so); progress; cancel; one at a time; the Jobs list.
 //
+//   * the app file for download: the highest version, no other files, none at all, older than this FLEX goes with.
+//
 //   node tools/test_phone_api.js
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
@@ -225,6 +227,35 @@ const DL = '/sdcard/Download/FLEX-Cave-Ridge.zip', IN = phoneApi.INBOX + '/FLEX-
   ok('a finished send cannot be cancelled', r.code === 409, r);
   ok('unknown routes: 404', (await fetch(base + '/api/phone/nope')).status === 404 && (await fetch(base + '/api/phone/job/zz')).status === 404);
   srv.close();
+
+  // ── 6. the FLEX Field app itself, for download ────────────────────────────
+  const appDir = path.join(tmp, 'android');
+  const api2 = phoneApi({ exportsDir: tmp, env: { FLEX_ADB: 'off' }, appDir });
+  const srv2 = http.createServer((req, res) => api2.handle(req, res, new URL(req.url, 'http://x').pathname.slice('/api/phone/'.length), {}));
+  await new Promise(r => srv2.listen(0, '127.0.0.1', r));
+  const base2 = 'http://127.0.0.1:' + srv2.address().port + '/api/phone/', app = async () => (await fetch(base2 + 'app')).json();
+  s = await app();
+  ok('app: no folder, so none, and no complaint', s.ok && s.app === null && s.older === false, s);
+  ok('…its download: 404', (await fetch(base2 + 'app/download')).status === 404);
+  fs.mkdirSync(path.join(appDir, 'app'), { recursive: true });
+  const gradle = v => fs.writeFileSync(path.join(appDir, 'app', 'build.gradle.kts'), `android {\r\n    defaultConfig {\r\n        versionCode   = 9\r\n        versionName   = "${v}"\r\n    }\r\n}\r\n`);
+  gradle('2.10');
+  ['app-release.apk', 'FLEX-Field-9.9.apk.part', 'FLEX-Field-new.apk', 'other-9.0.apk'].forEach(f => fs.writeFileSync(path.join(appDir, f), 'x'));
+  fs.writeFileSync(path.join(appDir, 'FLEX-Field-9.8.apk'), '');
+  s = await app();
+  ok('…files of other names and an empty one are not offered', s.app === null && s.expected === '2.10', s);
+  fs.writeFileSync(path.join(appDir, 'FLEX-Field-2.9.apk'), 'the 2.9 app');
+  s = await app();
+  ok('…an app older than this FLEX goes with says so', s.app.version === '2.9' && s.older === true, s);
+  fs.writeFileSync(path.join(appDir, 'FLEX-Field-2.10.apk'), 'the 2.10 app');
+  fs.utimesSync(path.join(appDir, 'FLEX-Field-2.10.apk'), 1700000000, 1700000000);
+  s = await app();
+  ok('…2.10 is newer than 2.9, whatever the file dates; version, size, date, no path', s.app.version === '2.10' && s.older === false && s.app.bytes === 12 && s.app.time === 1700000000000 && !('path' in s.app), s);
+  r = await fetch(base2 + 'app/download');
+  ok('…the download: that file, its name, the Android type', r.status === 200 && r.headers.get('content-type') === 'application/vnd.android.package-archive' && r.headers.get('content-disposition') === 'attachment; filename="FLEX-Field-2.10.apk"' && await r.text() === 'the 2.10 app');
+  gradle('2.8');
+  ok('…a newer app than the source is not called older', (await app()).older === false);
+  srv2.close();
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`${pass} passed, ${fail} failed`);
