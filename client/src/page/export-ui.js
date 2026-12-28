@@ -831,25 +831,49 @@
       const open = !!(_exportCollapsible && _exportCollapsible.classList.contains('show'));
       if (open && !_wasOpen) _refTicks();                 // each time the panel opens: what is on the map now
       _wasOpen = open;
-      if (open) { _refreshFeaturesInfo(); _exportEstimate(); }
+      if (open) { _refreshFeaturesInfo(); _refreshDocsCount(); _exportEstimate(); }
     }, 1200);
   })();
 
   // ── Documents: how many the export would carry ───────────────────────────
-  // Shown beside "Include documents" when the export panel opens or the project changes.
-  async function _refreshDocsCount() {
+  // Shown beside "Include documents" while the panel is open: for the caves inside the drawn area (the whole project until one is
+  // drawn), with their size on the phone; a line under it when a map has no room for them all, or is near that.
+  let _docsKey = '', _docsNext = '', _docsPhone = null;      // _docsPhone: { pages, bytes } of what the map would carry, for the estimate
+  const _docsMb = b => b < 950 * 1048576 ? (b / 1048576).toFixed(b < 10 * 1048576 ? 1 : 0) + ' MB' : +(b / 1073741824).toFixed(1) + ' GB';
+  const _docsAsk = async (pid, ids) => (await fetch('/api/export/docs-info?project=' + encodeURIComponent(pid) +
+    (ids ? '&caves=' + (ids.map(encodeURIComponent).join(',') || '-') : ''))).json();           // '-': no cave, only what is about the whole project
+  const _docsLeft = r => `about ${(r.phone.left > 100 ? Math.round(r.phone.left / 10) * 10 : r.phone.left).toLocaleString()} of ${r.pages.toLocaleString()} scan pages will not fit: they come to about ${_docsMb(r.phone.bytes)} on the phone, and a map holds ${_docsMb(r.phone.cap)}`;
+  function _docsWhy(r) {
+    const why = document.getElementById('export_docs_why');
+    if (!why) return;
+    why.textContent = !r ? '' : r.phone.left ? _docsLeft(r).replace(/^a/, 'A') + '. The ones added last stay out. Make one map per area to have them all.'
+      : r.phone.bytes > 0.85 * r.phone.cap ? `Close to the ${_docsMb(r.phone.cap)} of scans a map holds: a few pages may stay out. One map per area leaves more room.` : '';
+    why.style.display = why.textContent ? 'block' : 'none';
+  }
+  async function _refreshDocsCount(now) {
     const lab = document.getElementById('export_docs_count'), cb = document.getElementById('export_docs_on');
     if (!lab) return;
+    const mode = document.getElementById('export_caves_mode').value, area = window._exportArea();
+    const key = JSON.stringify([(window._pj || {}).pid, area, mode, !cb || cb.checked, (window._caveImports || []).map(i => !!i && i.visible !== false)]);
+    if (now !== true && (key === _docsKey || key !== _docsNext)) { _docsNext = key; return; }      // (asked once the area has stopped changing)
+    _docsKey = _docsNext = key;
     const pjx = window._pjExport ? window._pjExport() : null;
     const pid = pjx && pjx.project && pjx.project.id;
-    if (!pid) { lab.textContent = '(open a project to include its documents)'; if (cb) cb.disabled = true; return; }
+    _docsPhone = null;
+    if (!pid) { lab.textContent = '(open a project to include its documents)'; if (cb) cb.disabled = true; _docsWhy(null); return; }
     if (cb) cb.disabled = false;
     try {
-      const r = await (await fetch('/api/export/docs-info?project=' + encodeURIComponent(pid))).json();
-      lab.textContent = r.ok ? `(${r.docs} document${r.docs === 1 ? '' : 's'}, ${r.pages} page${r.pages === 1 ? '' : 's'}, ${(r.bytes / 1048576).toFixed(1)} MB)` : '';
-    } catch (_) { lab.textContent = ''; }
+      const ids = area ? (_collectCavesInBbox(...area.bbox, { walls: false, poly: area.polygon }).cave_ids || []).map(c => c.id) : null;
+      const r = await _docsAsk(pid, ids);
+      if (key !== _docsKey) return;                          // the area changed meanwhile
+      const goes = r.ok && (!cb || cb.checked) && mode !== 'none';
+      lab.textContent = r.ok ? `(${ids ? '' : 'whole project: '}${r.docs} document${r.docs === 1 ? '' : 's'}, ${r.pages} page${r.pages === 1 ? '' : 's'}, about ${_docsMb(r.phone.bytes)} on the phone)` : '';
+      if (goes && ids) _docsPhone = { pages: r.pages - r.phone.left, bytes: Math.min(r.phone.bytes, r.phone.cap) };
+      _docsWhy(goes ? r : null);
+      _exportEstimate();
+    } catch (_) { lab.textContent = ''; _docsWhy(null); }
   }
-  if (_exportCollapsible) new MutationObserver(() => { if (_exportCollapsible.classList.contains('show')) _refreshDocsCount(); })
+  if (_exportCollapsible) new MutationObserver(() => { if (_exportCollapsible.classList.contains('show')) _refreshDocsCount(true); })
     .observe(_exportCollapsible, { attributes: true, attributeFilter: ['class'] });
 
   // ── Run export ───────────────────────────────────────────────────────────
@@ -913,6 +937,7 @@
     slope_factor: 1.6,           // the slope map against the hillshade
     shapes_bytes_per_km2: 10e6,  // ridgewalking shapes
     trees_per_km2: 40000, tree_bytes: 24,
+    page_s: 0.1,                 // a scan page: its smaller copy
     zip_factor: 1.8,             // the zip holds every part twice (the files, and the single-file viewer.html), a little compressed
   };
   function _exportAreaKm2() {
@@ -926,7 +951,7 @@
     const C = EXPORT_COSTS, v = id => (document.getElementById(id) || {}).value, on = id => !!(document.getElementById(id) || {}).checked;
     const d = Object.assign({ km2: _exportAreaKm2(), map: v('export_terrain_source') === 'map', ridge: on('export_ridgewalk'), shapes: on('export_ridge_shapes'), trees: on('export_trees'),
       slope: on('export_slope_map'), hillshade: v('export_hillshade_mode') !== 'none', cell: parseFloat(v('export_resolution')) || 0.5, mapCell: parseFloat(v('export_map_cell')) || 5,
-      maxTri: parseInt(v('export_max_tri')) || 2e6, tex: parseInt(v('export_tex_size')) || 16384 }, o || {});
+      maxTri: parseInt(v('export_max_tri')) || 2e6, tex: parseInt(v('export_tex_size')) || 16384, docs: _docsPhone }, o || {});
     const km2 = d.km2;
     if (!(km2 > 0)) return { km2: 0, seconds: 0, bytes: 0 };
     const ridge = d.ridge && !d.map, cell = d.map ? d.mapCell : ridge ? 0.3 : d.cell;
@@ -943,7 +968,8 @@
     if (ridge) b += hs * C.brush_factor + (d.shapes ? C.shapes_bytes_per_km2 * km2 : 0);
     if (d.slope && !d.map) b += (hs || hsPx * C.hillshade_bytes_per_pixel) * C.slope_factor;
     if (d.trees && !d.map) b += C.trees_per_km2 * km2 * C.tree_bytes;
-    return { km2, seconds: Math.round(s), bytes: Math.round(b * C.zip_factor), reused };
+    const docs = d.docs || { pages: 0, bytes: 0 };           // (scans are in the zip once)
+    return { km2, seconds: Math.round(s + docs.pages * C.page_s), bytes: Math.round(b * C.zip_factor + docs.bytes), reused };
   }
   function _exportEstimate() {
     const el = document.getElementById('export_estimate'); if (!el) return;
@@ -1211,8 +1237,14 @@
         });
     };
 
+    // Scan pages a map has no room for: say so before anything is made
+    const docsFit = !docsBody.docs_project ? Promise.resolve()
+      : _docsAsk(docsBody.docs_project, docsBody.docs_caves).catch(() => null).then(r => {
+          if (r && r.ok && r.phone.left && !window.confirm(_docsLeft(r).replace(/^a/, 'A') + '.\n\nOK makes the map without the ones added last. Cancel lets you draw a smaller area.')) throw new Error('Not made: draw a smaller area, or untick Include documents.');
+        });
+
     // Map terrain: read the heights here first, then send them with the job.
-    const ready0 = !mapTerrain ? Promise.resolve(body).then(withRef)
+    const ready0 = docsFit.then(() => !mapTerrain ? withRef(body)
       : _sampleMapTerrain(w, s, e, n, mapCell, (f, cell, count) =>
           _setProgress(Math.round(f * 10), `Reading the map terrain: ${Math.round(f * 100)}% of ${count.toLocaleString()} heights (${cell} m)…`))
         .then(async g => {
@@ -1221,7 +1253,7 @@
           body.resolution = g.cell;
           _setProgress(10, 'Submitting…');
           return body;
-        }).then(withRef);
+        }).then(withRef));
 
     // The project's terrain patches over the box, and a map layer chosen as satellite / hillshade (custom-layers.js)
     const ready = ready0.then(b => window._customLayers && window._customLayers.exportExtras

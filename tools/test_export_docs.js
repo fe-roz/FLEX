@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path'), os = require('os');
 const { execFileSync } = require('child_process');
 const FL = require('../viewer_build/libs/flexlib.js');
-const { collect } = require('../export_docs.js');
+const { collect, phoneSize, PHONE_CAP } = require('../export_docs.js');
 let pass = 0, fail = 0;
 const ok = (l, c, i) => { if (c) pass++; else { fail++; console.log('FAIL ' + l + (i !== undefined ? ' ' + JSON.stringify(i).slice(0, 300) : '')); } };
 
@@ -52,6 +52,28 @@ try { out = JSON.parse(execFileSync('python3', ['-I', '-c', py, inp], { encoding
 ok('exporter: entries and page files', out.entries === 2 && out.files.length === 2, out);
 ok('exporter: inline cap keeps the small page, leaves the big one to its file', out.inline && out.inline.length === 1 && out.inline[0] === '11', out);
 ok('exporter: cap 0 inlines nothing', out.none === false, out);
+
+// ── A map has room for so many pages ───────────────────────────────────────────────────────────────────────
+{
+  const mb = (n, size, ext) => Array.from({ length: n }, () => ({ size: size * 1048576, ext: ext || 'jpg' }));
+  let s = phoneSize(mb(10, 1));
+  ok('size on the phone: scans as smaller copies, nothing left out', Math.abs(s.bytes / 1048576 - 3.5) < 0.01 && s.left === 0 && s.cap === PHONE_CAP, s);
+  s = phoneSize([{ size: 1000, ext: 'jpg' }, { size: 5e6, ext: 'webp' }]);
+  ok('small pages and WebP pages count as they are', s.bytes === 5001000, s);
+  s = phoneSize(mb(10, 1), 2 * 1048576);
+  ok('past the limit: how many stay out', s.left === 5 && s.bytes > s.cap, s);
+  // the exporter, with the limit lowered: the last pages of the documents stay out, an inventory's photo does not
+  const lim = path.join(tmp, 'limit.json'), P = [];
+  for (const n of [5, 6, 7, 8]) { const f = path.join(tmp, H(n) + '.jpg'); fs.writeFileSync(f, Buffer.alloc(n === 7 ? 10 : 100)); P.push({ h: H(n), ext: 'jpg', path: f }); }
+  fs.writeFileSync(lim, JSON.stringify({ entries: [{ op: 'doc.add', doc: 'd', pages: P.slice(0, 3).map(p => ({ h: p.h, ext: 'jpg' })) }], pages: P }));
+  const r = JSON.parse(execFileSync('python3', ['-I', '-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(__dirname, '..'))})
+import viewer_inline as vi
+cap = vi.DOCS_TOTAL_CAP; vi.DOCS_TOTAL_CAP = 250; said = []
+side, files = vi.load_docs(sys.argv[1], progress=said.append)
+print(json.dumps({'cap': cap, 'pages': [p['h'][0] for p in side['pages']], 'files': len(files), 'said': said}))`, lim], { encoding: 'utf8' }));
+  ok('the exporter leaves out the last pages, keeps the inventory photo, and says how many', r.pages.join() === '5,8' && r.files === 2 && r.said.length === 1 && /last 2 page/.test(r.said[0]), r);
+  ok('the limit is one number on both sides: 2 GB', r.cap === PHONE_CAP && PHONE_CAP === 2 ** 31, r.cap);
+}
 
 // ── Groups and tags on one page: what the phone needs to follow the same order ───────────────────────────
 // A made-up library with kinds and a tagged page, exported the way the server does (collect), written into a synthetic export

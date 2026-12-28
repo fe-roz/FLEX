@@ -71,16 +71,16 @@ by itself: it is downloaded when the app opens and shown the next time.)
 
 ## Version number
 
-The top right of the map list shows something like `v2.8 · 69fb` (`v2.8` on Android):
+The top right of the map list shows something like `v2.9 · 69fb` (`v2.9` on Android):
 
-- `2.8` is the FLEX Field version, the same number on both.
+- `2.9` is the FLEX Field version, the same number on both.
 - `69fb` changes by itself whenever any file of the iPhone app changes. Two
   phones showing the same text have the same app.
 
 **When you change something, bump the number like this:**
 
 - **You changed the viewer (`viewer_build/`) or the Android app:** in
-  `android/app/build.gradle.kts`, raise `versionName` (`"2.8"` to `"2.9"`) and
+  `android/app/build.gradle.kts`, raise `versionName` (`"2.9"` to `"3.0"`) and
   add 1 to `versionCode`. Commit that with your change. Both apps use it.
 - **You only changed the iPhone app (`iphone/`):** leave the number alone, or
   Android users are told to update for nothing. The code after it changes for you.

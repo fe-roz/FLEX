@@ -29,7 +29,7 @@ def local_viewer_libs():
 # cap are read from their files beside viewer.html (an <img> loads those from
 # file:// too, so serve.bat is not needed for them).
 DOCS_INLINE_CAP = 12 * 1024 * 1024        # bytes of page images inlined in viewer.html
-DOCS_TOTAL_CAP = 400 * 1024 * 1024        # bytes of page images in one export
+DOCS_TOTAL_CAP = 2 * 1024 * 1024 * 1024   # bytes of page images in one export, as they travel; PHONE_CAP in export_docs.js is the same number
 DOCS_IMAGE_EXT = ('jpg', 'jpeg', 'png', 'webp')
 
 
@@ -42,13 +42,14 @@ def load_docs(path, progress=print, shrink=None):
     entries, pages: [{h, ext, path}]}. Returns (sidecar dict, [(zip name, Path)])
     with only pages whose file exists and fits DOCS_TOTAL_CAP. shrink(paths) ->
     {path: smaller copy} (export_pages.py) is asked about the documents' pages;
-    a page keeps its own sha256 as its name, whatever its copy's type."""
+    a page keeps its own sha256 as its name, whatever its copy's type. Past the
+    cap the documents' last pages stay out, never an inventory's photos."""
     raw = json.loads(Path(path).read_text(encoding='utf-8'))
-    pages, files, total, seen = [], [], 0, set()
     small = {}
+    mine = {str(p.get('h')) for e in raw.get('entries') or [] for p in (e.get('pages') or []) + (e.get('add') or []) if isinstance(p, dict)}
     if shrink:
-        mine = {str(p.get('h')) for e in raw.get('entries') or [] for p in (e.get('pages') or []) + (e.get('add') or []) if isinstance(p, dict)}
         small = shrink([p['path'] for p in raw.get('pages') or [] if p.get('path') and str(p.get('h')) in mine])      # (an inventory's photos: as they are)
+    found, seen = [], set()
     for pg in raw.get('pages') or []:
         h, ext, fp = str(pg.get('h') or ''), str(pg.get('ext') or ''), pg.get('path')
         if len(h) != 64 or ext not in DOCS_IMAGE_EXT or not fp or (h, ext) in seen:
@@ -59,15 +60,20 @@ def load_docs(path, progress=print, shrink=None):
         if str(fp) in small:
             f = small[str(fp)]
             ext = f.suffix[1:]
-        size = f.stat().st_size
-        if total + size > DOCS_TOTAL_CAP:
-            left = len(raw.get('pages') or []) - len(pages)
-            progress(f"  ⚠ Documents: page limit reached ({DOCS_TOTAL_CAP // 1048576} MB), {left} page(s) left out")
-            break
-        total += size
-        seen.add((h, ext))
+        seen.add((h, pg['ext']))
+        found.append((h, ext, f, f.stat().st_size))
+    room = DOCS_TOTAL_CAP - sum(size for h, _, _, size in found if h not in mine)
+    pages, files, left = [], [], 0
+    for h, ext, f, size in found:
+        if h in mine:
+            if left or size > room:
+                left += 1
+                continue
+            room -= size
         pages.append({'h': h, 'ext': ext, 'size': size})
         files.append((docs_page_file(h, ext), f))
+    if left:
+        progress(f"  ⚠ Documents: a map holds {DOCS_TOTAL_CAP / 1024 ** 3:g} GB of pages; the last {left} page(s) are left out")
     side = {'format': 1, 'project': raw.get('project') or None, 'caves': raw.get('caves') or [],
             'entries': raw.get('entries') or [], 'pages': pages}
     # What a viewer that does not replay the entries can use: the document groups and, per document, its group and tagged pages.

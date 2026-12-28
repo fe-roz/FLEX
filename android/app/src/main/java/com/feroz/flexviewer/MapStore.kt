@@ -10,6 +10,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.Reader
@@ -133,11 +134,19 @@ class MapStore(private val ctx: Context) {
     // ── Import ──────────────────────────────────────────────────────────────
     class Staged(val token: String, val dir: File, val name: String, val formatVersion: Int, val bytes: Long, val update: MapUpdate.Update? = null)
 
-    /** Unzip the data files of an export into a staging folder. Legacy exports
-     *  that only carry the single-file viewer.html are unpacked from it. */
+    /** Unzip an export into a staging folder. What fails leaves nothing behind; a full phone is said in plain words. */
     fun stage(input: InputStream, progress: (String, Int) -> Unit): Staged {
         val token = newId()
         val dir = File(staging, token).apply { deleteRecursively(); mkdirs() }
+        try { return unpack(token, dir, input, progress) } catch (e: Exception) {
+            val full = e is IOException && dir.usableSpace < 32L * 1024 * 1024
+            dir.deleteRecursively()
+            throw if (full) IOException("There is not enough free space on this phone. Unpacking a map needs about as much again as its file.") else e
+        }
+    }
+
+    /** The data files of an export. Legacy exports that only carry the single-file viewer.html are unpacked from it. */
+    private fun unpack(token: String, dir: File, input: InputStream, progress: (String, Int) -> Unit): Staged {
         val canonical = dir.canonicalPath + File.separator
         val seen = mutableSetOf<String>()
         var gotViewer = false

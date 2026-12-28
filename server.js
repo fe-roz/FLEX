@@ -103,8 +103,8 @@ const server = http.createServer((req, res) => {
             const pid = String(q.project || '');
             if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid)) return jsonResponse(res, { ok: true, docs: 0, pages: 0, bytes: 0 });
             const caves = q.caves ? String(q.caves).split(',').filter(c => /^[A-Za-z0-9_-]{1,64}$/.test(c)) : null;
-            const c = require('./export_docs').collect(library, pid, caves);
-            jsonResponse(res, { ok: true, docs: c.docs, pages: c.pages.length, bytes: c.bytes, skipped: c.skipped });
+            const X = require('./export_docs'), c = X.collect(library, pid, caves);
+            jsonResponse(res, { ok: true, docs: c.docs, pages: c.pages.length, bytes: c.bytes, skipped: c.skipped, phone: X.phoneSize(c.pages) });
         } catch (e) { jsonResponse(res, { ok: false, error: String(e.message || e) }, 500); }
     } else if ((sanitizedPath === '/api/export/bases' && req.method === 'GET') || (sanitizedPath === '/api/export/update' && req.method === 'POST')) {
         exportUpdates.handle(req, res, sanitizedPath.slice('/api/export/'.length), parsedUrl.query);       // updates with only what changed (export_updates.js)
