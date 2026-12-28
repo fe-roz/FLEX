@@ -215,7 +215,7 @@ const isHex = (c, hex, e = 0.004) => near(c[0], (hex >> 16 & 255) / 255, e) && n
   // ── 8. The brush is not this module's any more: it is a third picture of the export ─────
   const h = fs.readFileSync(path.join(root, 'viewer_build', 'viewer.html'), 'utf8');
   ok('the template has the third picture’s placeholder next to the hillshade’s, once', h.includes('<script>const TERRAIN_HS_B64  = "PLACEHOLDER_HS_B64";</script>\n<script>const TERRAIN_HSB_B64 = "PLACEHOLDER_HSB_B64";</script>') && h.split('"PLACEHOLDER_HSB_B64"').length === 2);
-  ok('…a button for it, tiles of it loaded like the hillshade’s, and the choice saved', h.includes('id="btn-layer-hsb"') && h.includes("tt.hsb ? ['hsb'] : []") && h.includes("'Hillshade + brush'") && h.includes('tex: texMode'));
+  ok('…a button for it, tiles of it loaded like the hillshade’s, and the choice saved', h.includes('id="btn-layer-hsb"') && h.includes("tt.hsb ? ['hsb'] : []") && h.includes("'Hillshade + brush'") && h.includes('tex: _texWant ? undefined : texMode'));
   ok('no compositing left in the module or the viewer', typeof v.FR.mapTexture === 'undefined' && !h.includes('FlexRidge.mapTexture') && v.ctx._images.length === 0 && v.canvases.length === 0);
 
   console.log(`${pass} passed, ${fail} failed`);
