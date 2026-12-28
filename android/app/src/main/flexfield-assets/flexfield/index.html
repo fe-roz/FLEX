@@ -51,16 +51,19 @@
   #toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: rgba(20,20,30,.95); padding: 9px 14px;
     border-radius: 18px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; border: 1px solid rgba(255,255,255,.12); }
   #toast.show { opacity: 1; }
-  .ver { text-align: center; font-size: 11px; opacity: .3; margin-top: 26px; }
+  .corner { text-align: right; }
+  .ver { font-size: 11px; opacity: .5; margin-bottom: 4px; }
 </style>
 </head>
 <body>
 <header>
   <h1>FLEX <span>Field</span></h1>
-  <button class="btn" id="author">✍ Set name</button>
+  <div class="corner">
+    <div class="ver" id="ver"></div>
+    <button class="btn" id="author">✍ Set name</button>
+  </div>
 </header>
 <div id="maps"></div>
-<div class="ver" id="ver"></div>
 <button class="btn primary" id="import">＋ Import map (zip)</button>
 <div id="toast"></div>
 
@@ -262,7 +265,7 @@ window.ffImportAsk = async json => {
 
 showAuthor();
 load();
-if (H) { try { $('#ver').textContent = 'FLEX Field ' + (H.appVersion() || ''); } catch (_) {} H.homeReady(); }
+if (H) { try { $('#ver').textContent = 'v' + H.appVersion(); } catch (_) {} H.homeReady(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 </script>
 </body>

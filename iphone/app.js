@@ -10,7 +10,8 @@ const $ = id => document.getElementById(id);
 const mapUrl = (id, file) => new URL(`maps/${id}/${file}`, document.baseURI).href;
 const megabytes = bytes => (bytes / 1048576).toFixed(1) + ' MB';
 
-function setStatus(message) {
+function setStatus(message, isError = false) {
+  $('status').classList.toggle('error', isError);
   $('status').textContent = message;
   $('status').hidden = !message;
 }
@@ -74,7 +75,7 @@ async function storeMap(zipFile) {
 }
 
 async function importMap(zipFile) {
-  $('import').disabled = true;
+  $('import').disabled = $('update').disabled = true;
   try {
     const before = await listMaps();
     const added = await storeMap(zipFile);
@@ -85,9 +86,84 @@ async function importMap(zipFile) {
     await showMaps();
     setStatus(`${added.name} is ready to use offline.`);
   } catch (error) {
-    setStatus('Import failed. ' + error.message);
+    setStatus('Import failed. ' + error.message, true);
   } finally {
-    $('import').disabled = false;
+    $('import').disabled = $('update').disabled = false;
+  }
+}
+
+// ── App updates ─────────────────────────────────────────────────────────────
+const ANSWER_TIMEOUT = 10000;     // ms for the hosting computer to answer
+const DOWNLOAD_TIMEOUT = 60000;   // ms for the new version to be downloaded and switched on
+const DOWNLOAD_FAILED = 'The download did not finish. Stay on the same wifi as the Mac, keep it awake and hosting, then try again.';
+const JUST_UPDATED = 'flex-just-updated';
+
+const UPDATE_LABELS = {
+  ready: 'Get latest version',
+  checking: 'Checking…',
+  downloading: 'Downloading…',
+  latest: '✓ Latest version',
+  failed: 'Try again',
+};
+
+function setUpdateState(state) {
+  $('update').dataset.state = state;
+  $('update').textContent = UPDATE_LABELS[state];
+}
+
+/** The build id the hosting computer offers. A phone cannot tell a wrong wifi from a computer that is not hosting. */
+async function newestBuild() {
+  if (!navigator.onLine) {
+    throw new Error('This phone has no connection. Join the same wifi as the Mac that hosts this app, then try again.');
+  }
+  let script;
+  try {
+    const response = await fetch('sw.js', { cache: 'no-store', signal: AbortSignal.timeout(ANSWER_TIMEOUT) });
+    script = await response.text();
+  } catch {
+    throw new Error(`Could not reach ${location.hostname}. Check that:
+• this phone is on the same wifi as that Mac
+• the Mac is awake and hosting the app (in the FLEX folder: node tools/host_iphone_app.js)`);
+  }
+  const [, build] = /const BUILD = '(\w+)'/.exec(script) || [];
+  if (!build) throw new Error(`${location.hostname} answered, but it is not hosting FLEX Field.`);
+  return build;
+}
+
+/** Resolves once `build` runs this app: sw.js deletes every other version when it takes over. */
+async function waitForBuild(build) {
+  const deadline = Date.now() + DOWNLOAD_TIMEOUT;
+  while (Date.now() < deadline) {
+    const versions = (await caches.keys()).filter(name => name.startsWith('flex-app-'));
+    if (versions.length === 1 && versions[0] === 'flex-app-' + build) return;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(DOWNLOAD_FAILED);
+}
+
+async function updateApp() {
+  $('update').disabled = $('import').disabled = true;
+  try {
+    setUpdateState('checking');
+    setStatus('Looking for a newer version…');
+    const build = await newestBuild();
+    if (build === $('version').dataset.build) {
+      setUpdateState('latest');
+      setStatus('You already have the latest version.');
+      return;
+    }
+    setUpdateState('downloading');
+    setStatus('Downloading the latest version…');
+    const registration = await navigator.serviceWorker.getRegistration();
+    const failed = new Promise((_, reject) => registration.update().catch(() => reject(new Error(DOWNLOAD_FAILED))));
+    await Promise.race([waitForBuild(build), failed]);
+    sessionStorage.setItem(JUST_UPDATED, 'yes');   // the reloaded page says that it worked
+    location.reload();
+  } catch (error) {
+    setUpdateState('failed');
+    setStatus('Not updated. ' + error.message, true);
+  } finally {
+    $('update').disabled = $('import').disabled = false;
   }
 }
 
@@ -128,6 +204,7 @@ async function start() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   $('install').hidden = installed;
   $('import').addEventListener('click', () => $('zip').click());
+  $('update').addEventListener('click', updateApp);
   $('zip').addEventListener('change', () => {
     const [zipFile] = $('zip').files;
     if (zipFile) importMap(zipFile).then(() => { $('zip').value = ''; });
@@ -145,8 +222,14 @@ async function start() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();   // ask iOS not to clear maps
   if (!(await caches.match(new URL('viewer.html', document.baseURI)))) throw new Error('This phone did not save the app. Reload to try again.');
   await showMaps();
-  setStatus('Ready. This app now works without a connection.');
-  $('import').disabled = false;
+  if (sessionStorage.getItem(JUST_UPDATED)) {
+    sessionStorage.removeItem(JUST_UPDATED);
+    setUpdateState('latest');
+    setStatus(`Updated to ${$('version').textContent}. Ready to use offline.`);
+  } else {
+    setStatus('Ready. This app now works without a connection.');
+  }
+  $('import').disabled = $('update').disabled = false;
 }
 
-start().catch(error => setStatus('Could not set up offline use. ' + error.message));
+start().catch(error => setStatus('Could not set up offline use. ' + error.message, true));
