@@ -225,5 +225,29 @@ with tempfile.TemporaryDirectory() as td:
     hs2 = np.asarray(Image.open(io.BytesIO(z2.read('tex_hs.jpg'))).convert('L'))
     ok('LiDAR hillshade blanked outside', np.ptp(hs2[:6, -6:]) < 12)
 
+    # 6) The same in texture tiles. The L leaves its north-east tile almost
+    # empty: with evenly spread returns no tile's hillshade is coarser.
+    et.plan_tiles = lambda w, h: (2, 2)
+    out3 = td / 'out3.zip'
+    sys.argv[sys.argv.index(str(out2))] = str(out3)
+    log = io.StringIO()
+    with redirect_stdout(log):
+        et.main()
+    text = log.getvalue()
+    names = [f'tex_hs_{c}_{r}.jpg' for r in range(2) for c in range(2)]
+    z3 = zipfile.ZipFile(out3)
+    ok('a hillshade per tile', all(n in z3.namelist() for n in names), text[-1500:])
+    cells = [float(v) for v in re.findall(r'\[4c/7\]\s+Hillshade cell ([\d.]+) m', text)]
+    whole = float(re.search(r'\[4b/7\]\s+Hillshade cell ([\d.]+) m', text).group(1))
+    ok('every tile as sharp as the whole', len(cells) == 4 and max(cells) <= 1.1 * whole, (cells, whole))
+
+# 7) The ground a tile really holds
+held = [et.covered_area(np.zeros((nx, ny), bool), x_bins, y_bins, L + [nx / 2, ny / 2], p)
+        for p in ((0, 0, 210, 160), (210, 0, 420, 160), (0, 160, 210, 320), (210, 160, 420, 320))]
+ok('the tiles share out the polygon', abs(sum(held) - et.polygon_area(L)) / et.polygon_area(L) < 0.01, held)
+ok('and by what lies in each', min(held) < 0.6 * max(held), held)
+hole = np.zeros((nx, ny), bool); hole[:100] = True
+ok('ground without data is not counted', et.covered_area(hole, x_bins, y_bins, None, (0, 0, 210, 160)) == 110 * 160)
+
 print(f'{passes} passed, {len(fails)} failed')
 sys.exit(1 if fails else 0)
