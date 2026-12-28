@@ -32,6 +32,7 @@ VIEWER_LIBS = {
 from viewer_inline import build_inline_viewer, load_docs, docs_inline_json, clean_features, features_text   # stdlib only (tools/rebuild_viewer.py)
 from tex_tiles import plan_tiles, make_tiles, meta_entry, derive_tiles   # texture tiles for areas over ~5 km
 
+import re
 import numpy as np
 from scipy.interpolate import NearestNDInterpolator
 from scipy.stats import binned_statistic_2d
@@ -892,11 +893,110 @@ def _choose_zoom(lat_mid, target_mpp, tile_px, zmin=10, zmax=19):
     return max(zmin, min(zmax, z))
 
 
+TILE_WORKERS = 8                     # downloads at a time from Bing and Esri
+TILE_WORKERS_OTHER = 4               # ... and from any other tile or map server (often a small one)
+TILE_RETRY_WAITS = (2, 10, 30)       # seconds before each further try of the tiles that did not come
+MISSING_TILES = []                   # what the finished textures lack, said once more at the end of the export
+
+
+def _download_tiles(todo, url_for, tile_px, headers, timeout, workers, paste, progress, label):
+    """Fetch every tile (tx, ty) of `todo` and hand it to paste(tx, ty, image), a few at a time over
+    connections that are kept open. Tiles that fail for a reason that may pass (no connection, a busy
+    server, a broken picture) are tried again after the others. Returns {(tx, ty): why} for those that
+    never came; stops at once when the server cannot be reached at all."""
+    import io as _io
+    import threading, time
+    from concurrent.futures import ThreadPoolExecutor
+    total, lock, local, sessions = len(todo), threading.Lock(), threading.local(), []
+    st = {'got': 0, 'dead': 0, 'net': 0, 'said': 0, 'said_at': time.monotonic(), 'hold': 0.0}
+    missing, again = {}, {}
+
+    def fetch(t):
+        """-> (image, None, None), or (None, why, 'net' | 'busy' | 'bad' | 'never')"""
+        if not hasattr(local, 's'):
+            local.s = requests.Session()
+            with lock:
+                sessions.append(local.s)
+        try:
+            r = local.s.get(url_for(*t), timeout=timeout, headers=headers)
+            code = r.status_code
+            if code == 429 or (code == 503 and r.headers.get('Retry-After')):
+                after = r.headers.get('Retry-After', '')
+                with lock:                  # everyone waits, not only this download
+                    st['hold'] = max(st['hold'], time.monotonic() + min(60, int(after) if after.isdigit() else 5))
+                return None, f'HTTP {code}', 'busy'
+            if code >= 400:
+                return None, f'HTTP {code}', 'bad' if code >= 500 or code == 408 else 'never'
+            tile = Image.open(_io.BytesIO(r.content)).convert('RGB')
+            if tile.size != (tile_px, tile_px):
+                tile = tile.resize((tile_px, tile_px), Image.LANCZOS)
+            return tile, None, None
+        except (requests.ConnectionError, requests.Timeout) as e:
+            return None, 'too slow' if isinstance(e, requests.Timeout) else 'no connection', 'net'
+        except requests.RequestException as e:
+            return None, type(e).__name__, 'bad'
+        except Exception:
+            return None, 'not a picture', 'bad'
+
+    def cut_off():
+        # unreachable from the start (each try can cost the full timeout), or lost on the way: end this round
+        return unreachable() or st['dead'] >= 3 * workers
+
+    def unreachable():
+        return st['got'] == 0 and st['net'] >= 4
+
+    def one(t):
+        while True:
+            with lock:
+                if cut_off():
+                    again[t] = None         # not asked in this round
+                    return
+                wait = st['hold'] - time.monotonic()
+            if wait <= 0:
+                break
+            time.sleep(wait)
+        tile, why, kind = fetch(t)
+        with lock:
+            if tile is None:
+                st['net'] += kind == 'net'
+                st['dead'] += kind in ('net', 'busy')
+                (missing if kind == 'never' else again)[t] = why
+                return
+            paste(*t, tile)
+            st['got'] += 1
+            st['dead'] = 0
+            pct, now = 100 * st['got'] // total, time.monotonic()
+            if pct >= st['said'] + 5 or st['got'] == total or now - st['said_at'] >= 5:
+                st['said'], st['said_at'] = pct, now
+                progress(f"  {label} tiles: {st['got']:,} of {total:,} ({pct}%)")
+
+    try:
+        for wait in (0,) + TILE_RETRY_WAITS:
+            if wait:
+                progress(f"  {len(todo):,} {label} tiles did not come ({why}); trying again in {wait} s")
+                time.sleep(wait)
+            before = st['got']
+            st['dead'], again = 0, {}
+            with ThreadPoolExecutor(workers) as ex:
+                list(ex.map(one, todo))
+            if not again or unreachable():
+                break
+            if wait and st['got'] == before and not cut_off():
+                break                       # the server answers, but not with these: asking on does not help
+            # the ones not asked yet go first, so a few bad tiles never hold up the rest
+            todo = sorted(again, key=lambda t: again[t] is not None)
+            why = again[todo[-1]] or 'no connection'
+    finally:
+        for s in sessions:
+            s.close()
+    missing.update((t, w or 'no connection') for t, w in again.items())
+    return missing
+
+
 def _stitch_tiles(ll_box, zoom, tile_px, url_for, headers, progress, label,
-                  timeout=15):
+                  timeout=15, workers=TILE_WORKERS_OTHER):
     """Download and paste every tile covering ll_box. Returns the mosaic and the
     world-pixel position of its top-left corner."""
-    import io as _io
     from PIL import Image as _PILImage
     _PILImage.MAX_IMAGE_PIXELS = None   # we build this canvas ourselves; no bomb risk
     minLon, minLat, maxLon, maxLat = ll_box
@@ -908,29 +1008,24 @@ def _stitch_tiles(ll_box, zoom, tile_px, url_for, headers, progress, label,
     ntx, nty = tx1 - tx0 + 1, ty1 - ty0 + 1
     progress(f"  {label} zoom={zoom}, {ntx}x{nty}={ntx * nty} tiles...")
     canvas = Image.new('RGB', (ntx * tile_px, nty * tile_px), (120, 120, 120))
-    fetched = 0
-    dead = 0    # connection failures in a row with nothing fetched yet
-    for ty in range(ty0, ty1 + 1):
-        for tx in range(tx0, tx1 + 1):
-            if dead >= 4 and fetched == 0:
-                break   # host unreachable (each try can cost the full timeout): stop, not tiles x timeout
-            url = url_for(tx, ty, zoom)
-            try:
-                r = requests.get(url, timeout=timeout, headers=headers)
-                r.raise_for_status()
-                tile = Image.open(_io.BytesIO(r.content)).convert('RGB')
-                if tile.size != (tile_px, tile_px):
-                    tile = tile.resize((tile_px, tile_px), Image.LANCZOS)
-                canvas.paste(tile, ((tx - tx0) * tile_px, (ty - ty0) * tile_px))
-                fetched += 1
-                dead = 0
-            except Exception as e:
-                if isinstance(e, (requests.ConnectionError, requests.Timeout)):
-                    dead += 1
-                progress(f"  WARNING: {label} tile {zoom}/{tx}/{ty} failed: {e}")
-    progress(f"  Fetched {fetched}/{ntx * nty} tiles")
-    if fetched == 0:
-        raise RuntimeError(f"All {label} tiles failed")
+    total = ntx * nty
+
+    def paste(tx, ty, tile):
+        canvas.paste(tile, ((tx - tx0) * tile_px, (ty - ty0) * tile_px))
+    missing = _download_tiles([(tx, ty) for ty in range(ty0, ty1 + 1) for tx in range(tx0, tx1 + 1)],
+                              lambda tx, ty: url_for(tx, ty, zoom), tile_px, headers, timeout, workers,
+                              paste, progress, label)
+    progress(f"  Fetched {total - len(missing):,}/{total:,} tiles")
+    if len(missing) == total:
+        raise RuntimeError(f"All {label} tiles failed ({next(iter(missing.values()))})")
+    if missing:
+        why = {}
+        for m in missing.values():
+            why[m] = why.get(m, 0) + 1
+        note = (f"WARNING: {len(missing):,} of {total:,} {label} tiles are missing, they are plain grey on the map ("
+                + ', '.join(f"{n:,} x {m}" for m, n in sorted(why.items(), key=lambda kv: -kv[1])[:4]) + ")")
+        progress("  " + note)
+        MISSING_TILES.append(note)
     return canvas, tx0 * tile_px, ty0 * tile_px
 
 
@@ -1076,7 +1171,8 @@ def fetch_imagery(grid, tex_size, source='bing', url_template=None, progress=pri
     zoom = _choose_zoom(lat_mid, target_mpp, tile_px)
     if max_zoom is not None and 0 <= int(max_zoom) < zoom:
         zoom = int(max_zoom)
-    canvas, ox, oy = _stitch_tiles(ll, zoom, tile_px, url_for, headers, progress, label)
+    canvas, ox, oy = _stitch_tiles(ll, zoom, tile_px, url_for, headers, progress, label,
+                                   workers=TILE_WORKERS_OTHER if source == 'xyz' else TILE_WORKERS)
     img = warp_mercator_to_utm(canvas, (ox, oy), zoom, tile_px, grid, out_w, out_h)
     progress(f"  {label} texture: {out_w}x{out_h} px, warped onto UTM zone {grid.zone} "
              f"({target_mpp:.2f} m/px)")
@@ -1111,7 +1207,7 @@ def build_extra_maps(specs, grid, tex_size, poly_utm=None, progress=print):
     out = []
     if len(specs) > EXTRA_MAPS_MAX:
         progress(f"More maps: {len(specs)} asked, the first {EXTRA_MAPS_MAX} are taken")
-    for raw in specs[:EXTRA_MAPS_MAX]:
+    for k, raw in enumerate(specs[:EXTRA_MAPS_MAX]):
         name = 'Map'
         try:
             spec = json.loads(raw) if isinstance(raw, str) else dict(raw)
@@ -1127,7 +1223,8 @@ def build_extra_maps(specs, grid, tex_size, poly_utm=None, progress=print):
                 said = f"covers {share * 100:.0f}% of the area"
             elif spec.get('url'):
                 img = fetch_imagery(grid, tex_size, source='xyz', url_template=str(spec['url']),
-                                    tile_px=int(spec.get('tile_px') or 256), progress=lambda m: None,
+                                    tile_px=int(spec.get('tile_px') or 256),
+                                    progress=part_progress(progress, k, min(len(specs), EXTRA_MAPS_MAX), f'More maps: "{name}"'),
                                     max_zoom=spec.get('max_zoom'))
                 said = 'from its tiles'
             else:
@@ -1144,6 +1241,12 @@ def build_extra_maps(specs, grid, tex_size, poly_utm=None, progress=print):
         except Exception as e:
             progress(f"WARNING: the map \"{name}\" was left out ({e})")
     return out
+
+
+def part_progress(progress, k, n, name):
+    """progress() for part k (from 0) of n equal parts: its lines carry the part's name, and a percent at
+    their end becomes that of all the parts together."""
+    return lambda m: progress(f"{name}: " + re.sub(r'\((\d+)%\)$', lambda g: f"({(100 * k + int(g[1])) // n}%)", m.strip()))
 
 
 def fetch_satellite_texture(grid, tex_size=8192, source='esri', progress=print):
@@ -2917,13 +3020,18 @@ def main():
         tcols, trows = plan_tiles(grid.width, grid.height)
         if tcols * trows > 1:
             print(f"[4c/7] Texture tiles: {tcols} x {trows}")
+            parts_done = [0]
+            def next_part():               # each part's satellite, then its hillshade tiles when those are downloaded too
+                k, n = parts_done[0], tcols * trows * (2 if hs_bytes and hs_mode == 'url' else 1)
+                parts_done[0] += 1
+                return part_progress(lambda m: print(f"[4c/7] {m}"), k, n, f"Part {k + 1} of {n}")
             tile_files, tile_hs = make_tiles(
                 grid, tcols, trows, lambda e0, n0, e1, n1: UtmGrid(e0, n0, e1, n1, zone, south),
                 lambda g: fetch_satellite_texture(g, tex_size=args.tex_size, source=args.satellite_source,
-                                                  progress=lambda m: print(f"[4c/7] {m}")),
+                                                  progress=next_part()),
                 (lambda g, frac: build_lidar_hillshade(x, y, z, g, covered_m2 * frac, mode=ground_mode,
                                                        max_px=args.hillshade_max_px)[0]) if hs_bytes and hs_mode == 'lidar'
-                else (lambda g, frac: fetch_imagery(g, args.tex_size, source='xyz', url_template=args.hillshade_url))
+                else (lambda g, frac: fetch_imagery(g, args.tex_size, source='xyz', url_template=args.hillshade_url, progress=next_part()))
                 if hs_bytes and hs_mode == 'url' else None,
                 (lambda im, g: blank_outside(im, g, poly_utm)) if poly_utm is not None else None,
                 hs_overview=Image.open(_hs_io.BytesIO(hs_bytes)) if hs_bytes else None,
@@ -3188,11 +3296,14 @@ def main():
     if ridge is not None and ridge_tmp is not None:
         ridge_tmp.cleanup()
     # The manifest: what the map's data files are (size, sha256), so a later export can be sent as an update (export_update.py)
+    print("[7/7] Listing what is in the map, for later updates...")
     import export_update
     man = export_update.add_manifest(args.out, caves_out["meta"].get("name") or map_name, args.map_id, (caves_out["meta"].get("about") or {}).get("exported", ""))
     if args.manifest_out:
         Path(args.manifest_out).write_text(json.dumps(man, separators=(',', ':')), encoding='utf-8')
     sz = os.path.getsize(args.out) / 1e6
+    for note in MISSING_TILES:
+        print(f"[7/7] {note}")
     print(f"[7/7] Done.")
     print(f"[done] {args.out} ({sz:.1f} MB)")
 

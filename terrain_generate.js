@@ -27,6 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const pyJobs = require('./py_jobs');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const OLD_MAPS = 'FLEX maps';          // where they went before: still read, never written
@@ -245,12 +246,12 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
     json(res, { ok: true, jobId });
 
     let proc;
-    try { proc = spawn(python, args, { cwd: path.dirname(script) }); }
+    try { proc = spawn(python, args, { cwd: path.dirname(script), env: pyJobs.env() }); }
     catch (e) { job.status = 'error'; job.error = 'could not start Python: ' + e.message; job.ended = Date.now(); return; }
     job.proc = proc;
-    const take = pre => d => d.toString().split('\n').forEach(l => { l = l.trim(); if (l) { job.progress.push(pre + l); console.log('[terrain]', l); } });
-    proc.stdout.on('data', take(''));
-    proc.stderr.on('data', take('⚠ '));
+    const take = pre => l => { l = l.trim(); if (l) { job.progress.push(pre + l); console.log('[terrain]', l); } };
+    pyJobs.lines(proc.stdout, take(''));
+    pyJobs.lines(proc.stderr, take('⚠ '));
     proc.on('error', e => {
       job.status = 'error'; job.ended = Date.now(); job.error = `could not run ${python} (${e.code || e.message}): set FLEX_PYTHON to the Python that has PDAL`;
       try { fs.rmSync(outDir, { recursive: true, force: true }); } catch (_) {}

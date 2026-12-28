@@ -20,6 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const pyJobs = require('./py_jobs');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const FILE_RE = /^(routes\.geojson|summary\.json|grids\/(grid\.json|brush\.png|slope\.png|shade\.png|ground_hs\.png|dem_diff\.png))$/;
@@ -127,16 +128,16 @@ module.exports = function routeApi({ python, script, outRoot, cacheDir }) {
 
     let proc;
     const args = [script, '--params', paramsFile, '--out', outDir].concat(cacheDir ? ['--cache-dir', cacheDir] : []);
-    try { proc = spawn(python, args, { cwd: path.dirname(script), env: Object.assign({}, process.env, { FLEX_APP_DIR: __dirname }) }); }
+    try { proc = spawn(python, args, { cwd: path.dirname(script), env: pyJobs.env({ FLEX_APP_DIR: __dirname }) }); }
     catch (e) { job.status = 'error'; job.error = 'could not start Python: ' + e.message; job.ended = Date.now(); return; }
     job.proc = proc;
-    const take = err => d => d.toString().split('\n').forEach(l => {
+    const take = err => l => {
       l = l.replace(/\r$/, '').trimEnd(); if (!l.trim()) return;
       if (err) { job.progress.push('! ' + l.trim()); job.errLines.push(l); } else { job.progress.push(l.trim()); if (/^!\s/.test(l)) job.errLines.push(l.replace(/^!\s*/, '')); }
       console.log('[route]', l.trim());
-    });
-    proc.stdout.on('data', take(false));
-    proc.stderr.on('data', take(true));
+    };
+    pyJobs.lines(proc.stdout, take(false));
+    pyJobs.lines(proc.stderr, take(true));
     proc.on('error', e => { job.errLines.push(`could not run ${python} (${e.code || e.message}): set FLEX_PYTHON to the Python that has PDAL`); });
     proc.on('close', code => {
       job.proc = null; job.ended = Date.now();

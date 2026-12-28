@@ -15,7 +15,7 @@ ok('elapsed: m:ss', M.fmtElapsed(0) === '0:00' && M.fmtElapsed(65000) === '1:05'
 ok('elapsed: h:mm:ss', M.fmtElapsed(3725000) === '1:02:05');
 ok('elapsed: bad input is 0:00', M.fmtElapsed(-5) === '0:00' && M.fmtElapsed(undefined) === '0:00');
 ok('step: "[2/4] CSF cloth DEM" → "2/4 CSF cloth DEM"', M.stepOfMessage('[2/4] CSF cloth DEM') === '2/4 CSF cloth DEM');
-ok('step: 4b markers and the warning mark', M.stepOfMessage('[4b/7] Textures') === '4b/7 Textures' && M.stepOfMessage('⚠ something odd') === 'something odd');
+ok('step: 4b markers and the warning mark', M.stepOfMessage('[4b/7] Textures') === '4b/7 Textures' && M.stepOfMessage('[4c/7] Part 1') === '4c/7 Part 1' && M.stepOfMessage('⚠ something odd') === 'something odd');
 ok('step: a long line is cut', M.stepOfMessage('x'.repeat(300)).length <= 140);
 ok('pill: counts', M.pillText([{ state: 'running' }, { state: 'running' }]) === 'Jobs: 2 running'
   && M.pillText([{ state: 'running' }, { state: 'waiting' }, { state: 'failed' }]) === 'Jobs: 1 running · 1 waiting · 1 failed'
