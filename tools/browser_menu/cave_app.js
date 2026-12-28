@@ -7,6 +7,7 @@
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
 const KIT = String(arg('kit', path.join(os.homedir(), 'flex-tests'))).replace(/^~/, os.homedir());
+if (!fs.existsSync(path.join(KIT, 'node_modules/cesium'))) { console.log('SKIPPED: no kit in ' + KIT + ' (tools/ci/README.md)'); process.exit(process.env.CI ? 1 : 0); }
 const { chromium } = require(path.join(KIT, 'node_modules/playwright'));
 const REPO = path.resolve(String(arg('repo', path.join(__dirname, '..', '..')))), CES = path.join(KIT, 'node_modules/cesium/Build/Cesium');
 const PORT = +(process.env.PORT || 8397), SHOT = arg('shot', '');
@@ -63,7 +64,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     window._ws.loadCave('Example Cave', plt, { mode: 'anchor', station: 'P0_0', survey: 'P0', lat: 45.1234, lon: -100.5678, elev: 600, declination: 0 }, null);
     window.cesiumViewer.camera.cancelFlight();
   }, PLT + extra);
-  await p.waitForFunction(() => window._caveImports[0] && window._caveImports[0]._linePrim, null, { timeout: 60000 });
+  await p.waitForFunction(() => { const i = (window._caveImports || [])[0]; window.cesiumViewer.scene.requestRender(); return i && i._linePrim && i._linePrim.ready; }, null, { timeout: 60000 });
 
   // Look down at a station from dist metres, tilted; the picture settled.
   const look = async (st, dist, pitch = -60) => {

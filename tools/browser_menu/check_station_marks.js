@@ -109,7 +109,8 @@ const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 
 
   await look('P40_51', 1200); await p.waitForTimeout(400);
   const height = () => p.evaluate(() => Cesium.Cartesian3.distance(window.cesiumViewer.camera.positionWC, window._pjApi.stationPos('c1', 'P40_51')));
-  { const m = (await marks()).filter(o => o.mark && o.icon).sort((a, b) => (b.icon[2] - b.icon[0]) - (a.icon[2] - a.icon[0]))[0]; await p.mouse.click(m.px + (m.icon[0] + m.icon[2]) / 2, m.py + (m.icon[1] + m.icon[3]) / 2); await p.waitForTimeout(2500); }
+  { const m = (await marks()).filter(o => o.mark && o.icon).sort((a, b) => (b.icon[2] - b.icon[0]) - (a.icon[2] - a.icon[0]))[0]; await p.mouse.click(m.px + (m.icon[0] + m.icon[2]) / 2, m.py + (m.icon[1] + m.icon[3]) / 2); }
+  for (let i = 0; i < 60 && await height() >= 900; i++) await p.waitForTimeout(250);            // (a slow computer needs longer to get there)
   ok('the mark of several stations: a click flies closer', await height() < 900, await height());
 
   await clear(); await look('P20_20', 20);
