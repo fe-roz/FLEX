@@ -45,7 +45,10 @@
       const hit = window._inventory && window._inventory.lookup(prop(e, 'invId')), t = hit && A.FL.parseTarget(hit.inv.target);
       return t && t.kind === 'station' ? { ent: e, kind: 'chest', name: t.name, cid: t.cave, id: prop(e, 'invId') } : null;
     }
-    if (prop(e, 'isCaveLead')) return { ent: e, kind: 'lead', name: prop(e, 'leadStation'), id: window._flexLeads ? window._flexLeads.fileLeadIdOf(e) : e.id };
+    if (prop(e, 'isCaveLead')) {
+      const f = window._flexLeads && window._flexLeads.fileLeadOf(e);
+      return { ent: e, kind: 'lead', name: prop(e, 'leadStation'), id: f ? f.own : window._flexLeads ? null : e.id, file: true, twice: !!(f && f.pc && A.leadInSheet && A.leadInSheet(f.pc, f.ld)) };
+    }
     const name = prop(e, 'stationName');
     if (prop(e, 'isRigMark')) return { ent: e, kind: 'rope', name, cid: prop(e, 'cave'), id: prop(e, 'rigId') || e.id };      // project-rigging.js
     if (name && (prop(e, 'isFeatureLead') || prop(e, 'isProjectLead'))) return { ent: e, kind: 'lead', name, cid: prop(e, 'cave'), id: prop(e, 'leadId') || e.id, suggested: !!prop(e, 'suggested') };
@@ -104,15 +107,18 @@
     const E = src.entities; E.suspendEvents(); E.removeAll();
     by.forEach(s => {
       const on = l => l.filter(m => m.ent._smShown), uniq = l => [...new Set(l.map(m => m.id))].length;
-      const L = on(s.lead), I = on(s.chest), R = on(s.rope), y = stationLayout(uniq(L), uniq(I), uniq(R));
+      // A survey file's lead that the project's spreadsheet has too: the spreadsheet's marker stands for both, when it is there.
+      const main = s.lead.some(m => !m.file && !m.suggested && m.ent._smShown), gone = main ? s.lead.filter(m => m.twice) : [];
+      const L = on(s.lead).filter(m => !gone.includes(m)), I = on(s.chest), R = on(s.rope), y = stationLayout(uniq(L), uniq(I), uniq(R));
       all(s).forEach(m => { m.ent._smStation = s; });
-      s.lead.forEach(m => place(m.ent, y.leadX, y.lead !== 'count', !y.several));
+      gone.forEach(m => place(m.ent, 0, false, false));
+      s.lead.filter(m => !gone.includes(m)).forEach(m => place(m.ent, y.leadX, y.lead !== 'count', !y.several));
       s.chest.forEach(m => place(m.ent, y.chestX, y.chest !== 'count', !y.several));
       s.rope.forEach(m => place(m.ent, y.ropeX, y.rope !== 'count', !y.several));
       if (!y.several) return;
       const C = Cesium, add = o => { const e = E.add(Object.assign({ position: s.pos, name: 'At ' + s.name, properties: { isStationMark: true, stationName: s.name } }, o)); e._smStation = s; };
       const many = (list, x) => {
-        const b = (list.find(m => prop(m.ent, 'rigged') === false) || list[0]).ent.billboard; if (!b) return;       // rigging: one that is not rigged shows
+        const b = (['no', 'part'].map(r => list.find(m => prop(m.ent, 'rigState') === r)).find(Boolean) || list[0]).ent.billboard; if (!b) return;       // rigging: a note that is not rigged goes first
         const w = val(b.width), h = val(b.height), n = numbered(val(b.image), w, h, uniq(list));
         add({ billboard: { image: n.image, width: n.width, height: n.height, verticalOrigin: C.VerticalOrigin.BOTTOM, pixelOffset: new C.Cartesian2(x + (n.width - w) / 2, -UP), disableDepthTestDistance: 5000,
           distanceDisplayCondition: list.every(m => prop(m.ent, 'isCaveLead')) ? val(b.distanceDisplayCondition) : undefined } });
@@ -120,7 +126,7 @@
       if (y.lead === 'count') many(L, y.leadX);
       if (y.chest === 'count') many(I, y.chestX);
       if (y.rope === 'count') many(R, y.ropeX);
-      const seen = new Set(), texts = L.concat(R, I).filter(m => !seen.has(m.id) && seen.add(m.id)).map(m => ({ lead: '? ', rope: '⌇ ', chest: '▣ ' })[m.kind] + ((m.ent.label && val(m.ent.label.text)) || s.name));
+      const seen = new Set(), texts = L.concat(R, I).filter(m => !seen.has(m.id) && seen.add(m.id)).map(m => ({ lead: '? ', rope: 'rope: ', chest: 'gear: ' })[m.kind] + ((m.ent.label && val(m.ent.label.text)) || s.name));
       add({ label: { text: labelLines(texts).join('\n'), font: '12px sans-serif', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 3, style: C.LabelStyle.FILL_AND_OUTLINE,
         verticalOrigin: C.VerticalOrigin.BOTTOM, pixelOffset: new C.Cartesian2(0, -UP - 34), distanceDisplayCondition: new C.DistanceDisplayCondition(0, 300), disableDepthTestDistance: 5000 } });
     });
@@ -170,7 +176,7 @@
     b(['pin', s.name], 'Select the station', () => select(e));
     const seen = new Set([id]);
     s.lead.concat(s.chest).forEach(m => {
-      if (seen.has(m.id) || m.suggested || !m.ent._smShown) return; seen.add(m.id);
+      if (seen.has(m.id) || m.suggested || m.twice || !m.ent._smShown) return; seen.add(m.id);
       b([m.kind === 'lead' ? 'help' : 'chest', String((m.ent.label && val(m.ent.label.text)) || s.name).slice(0, 26)], m.ent.name, () => { V().selectedEntity = m.ent; });
     });
     const cid = (all(s).find(m => m.cid) || {}).cid, f = cid ? null : fileStation(s), c = cid || (f && A.caveFor(f.imp, f.code));

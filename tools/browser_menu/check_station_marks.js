@@ -64,6 +64,22 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
     const m = await p.evaluate(([x, y]) => { const r = window.cesiumViewer.canvas.getBoundingClientRect(); return window._selMenu(new Cesium.Cartesian2(x - r.left, y - r.top)).map(i => i.label); }, [x1, y1 - 22]);
     ok('right-click on a "?": its station, and adding things there', ['Station P30_50', 'Add lead at P30_50…', 'Add rigging at P30_50…', 'Add inventory here (P30_50)…'].every(t => m.includes(t)), m); }
 
+  // A lead of the survey file that the spreadsheet has too: one marker for both, and none lost when only the file has it.
+  const twice = on => p.evaluate(on => {
+    const v = window.cesiumViewer, imp = window._caveImports[0], S = window._stationMarks, st = imp.parsed.stations.find(x => x.name === 'P30_50'), v0 = x => (x && x.getValue ? x.getValue(Cesium.JulianDate.now()) : x);
+    if (!v.entities.getById('madeFileLead')) {
+      imp.parsed.leads = (imp.parsed.leads || []).concat([{ station: 'P30_50', d: 'Tight crawl!' }]);
+      v.entities.add({ id: 'madeFileLead', position: imp._convertFn(st.n, st.e, st.v), billboard: window._leadBillboardProps(), label: { text: 'Tight crawl!' }, properties: { isCaveLead: true, surveyName: imp.name, leadStation: 'P30_50', leadD: 'Tight crawl!' } });
+      imp.cesiumIds = (imp.cesiumIds || []).concat(['madeFileLead']);
+    }
+    window._pjApi.leadInSheet = on ? (c, ld) => c === 'c1' && ld.d === 'Tight crawl!' : undefined;
+    S.refresh();
+    return { file: v0(v.entities.getById('madeFileLead').billboard.show), marks: v.dataSources.getByName('station-marks')[0].entities.values.filter(e => e.properties.stationName.getValue() === 'P30_50').length };
+  }, on);
+  s = await twice(false); ok('a file lead beside another lead: numbered', s.file === false && s.marks === 2, s);
+  s = await twice(true); ok('… the same lead in the spreadsheet: one plain marker, not counted twice', s.file === false && s.marks === 0, s);
+  await p.evaluate(() => { const v = window.cesiumViewer, imp = window._caveImports[0]; v.entities.removeById('madeFileLead'); imp.cesiumIds.pop(); imp.parsed.leads.pop(); window._stationMarks.refresh(); });
+
   // Switches: with the leads off, the chest is a single thing again; everything comes back with them.
   const count = () => p.evaluate(() => window.cesiumViewer.dataSources.getByName('station-marks')[0].entities.values.filter(e => e.properties.stationName.getValue() === 'P30_52').length);
   await p.evaluate(() => window._setCaveLeadsVisible(false)); await p.waitForTimeout(200);
