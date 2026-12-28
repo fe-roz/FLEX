@@ -969,15 +969,21 @@
     const ins = window._inspector && window._inspector.el, r = ins && ins.getBoundingClientRect();
     const w = Math.min(460, window.innerWidth - 24);
     x.style.width = w + 'px';
-    const left = r && r.width ? r.left - w - 10 : window.innerWidth - w - 12;
+    // Left of the details panel; without room there (its card stands by what was clicked) to its right, never over it if it can.
+    const left = !(r && r.width) ? window.innerWidth - w - 12 : r.left - w - 10 < 8 && r.right + 10 + w <= window.innerWidth - 8 ? r.right + 10 : r.left - w - 10;
     x.style.left = Math.max(8, left) + 'px';
     x.style.top = (r && r.width ? r.top : 52) + 'px';
+  }
+  /** Its foot stays in the window: beside a low card, or grown (a video), it moves up. Dragged, it stays where it was put. */
+  function fit(x) {
+    const top = parseFloat(x.style.top), most = Math.max(8, window.innerHeight - x.offsetHeight - 8);
+    if (!I.moved && top > most) x.style.top = most + 'px';
   }
   function expand() {
     clearTimeout(I.tOpen);
     if (!I.subject) I.subject = cardSubject();
     if (!I.subject) return;
-    if (!I.x) { I.x = make(); I.pinned = false; I.moved = false; document.body.appendChild(I.x); place(I.x); }
+    if (!I.x) { I.x = make(); I.pinned = false; I.moved = false; document.body.appendChild(I.x); place(I.x); const x = I.x; new ResizeObserver(() => fit(x)).observe(x); }
     paintPin();
     render();
   }
