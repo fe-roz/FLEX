@@ -36,7 +36,7 @@ const KML = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengi
   await p.evaluate(() => { window._pjWsState.moves = []; const V = window.cesiumViewer; V.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(-100.5665, 45.1238, 900) }); });
   await p.mouse.click(500, 640); await p.keyboard.press('Escape');
   await p.keyboard.press('z'); ok('Z keeps a point', await until(async () => Object.values((await window._myData.state(true)).features).length === 1));
-  await p.keyboard.press('c'); await p.waitForSelector('.pj-modal .pj-input'); await p.keyboard.type('Example hollow'); await p.keyboard.press('Enter');
+  await p.keyboard.press('c'); await until(() => !!document.activeElement && document.activeElement.matches('.pj-modal .pj-input')); await p.keyboard.type('Example hollow'); await p.keyboard.press('Enter');
   ok('C keeps one under the name typed', await until(async () => Object.values((await window._myData.state(true)).features).some(f => /Example hollow/.test(f.name))), await all());
   const pts = await p.evaluate(async () => { const c = window.cesiumViewer.camera.positionCartographic, d = Cesium.Math.toDegrees; return { cam: [d(c.longitude), d(c.latitude)], at: (await window._myData.points()).map(q => [q.lon, q.lat, q.group]) }; });
   ok('both stand where the camera is, not where the mouse is', pts.at.length === 2 && pts.at.every(q => Math.abs(q[0] - pts.cam[0]) < 1e-6 && Math.abs(q[1] - pts.cam[1]) < 1e-6), pts);
