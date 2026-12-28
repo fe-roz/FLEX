@@ -39,11 +39,15 @@ const reading = (lines, at, target, name = 'Climb bag', gid = 100) => Object.ass
   const have = id => p.evaluate(i => { const r = ViewerInv.get(i); return r && { t: r.rec.target, where: r.where, n: r.rec.log.length, c: Object.fromEntries(r.rec.contents.map(c => [c.name, c.qty])) }; }, id);
   let t = await card(ID);
   ok('its card: the counts, where each is, and whose copy it is', /Climb bag/.test(t) && /from the spreadsheet, read 2026-01-0[12]/.test(t) && /Front pocket/.test(t) && /Webbing \(200 ft\)/.test(t), t);
+  const upd = () => p.textContent('.ic-upd'), line = n => p.evaluate(n => [...document.querySelectorAll('.inv-contents tr')].find(r => r.dataset.item === n).innerText.split('\t').map(s => s.trim()), n);
+  ok('last updated, from its lines', await upd() === 'Last updated 2026-09-05 by Ana Example', await upd());
+  ok('a line: how many, what, where, when; no date, none made up', (l => l[0] === '14' && /^Bolt hangers/.test(l[1]) && l[2] === 'Front pocket' && l[3] === '✓ 2026-09-05')(await line('Bolt hangers, 8 mm')) && (await line('Webbing (200 ft)'))[3] === '', await line('Webbing (200 ft)'));
   if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone gear.png') });
   await p.click('.ic-edit'); t = await p.textContent('#inv-card');
   ok('Edit: nothing that is the spreadsheet’s', /changed in the spreadsheet/.test(t) && !/Rename|Remove inventory|simple list/.test(t), t);
   // Took two hangers
   await p.click('.ic-add'); await p.locator('.inv-act', { hasText: 'Took' }).click(); await p.fill('.inv-name', 'Bolt hangers, 8 mm'); await p.fill('.inv-qty', '2'); await p.fill('.inv-date', '2026-10-01'); await p.click('.inv-save'); await p.waitForTimeout(300);
+  ok('last updated: the entry just made', await upd() === 'Last updated 2026-10-01 by Ana', await upd());
   let h = await have(ID);
   ok('taken off the counts on the phone', h.c['Bolt hangers, 8 mm'] === 12 && h.c['Rope, 9 mm, 30 m'] === 2 && h.n === 1, h);
   const es0 = await p.evaluate(() => ffEntries.proj.filter(e => /^inv\./.test(e.op)));

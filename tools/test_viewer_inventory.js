@@ -131,5 +131,22 @@ ok('a station’s or a surface point’s library target; none without the cave�
 ok('items as text, a name cut short, the day', VI.itemsText([{ name: 'Rope', qty: 2 }, { name: 'Stove', qty: 1 }]) === '2 × Rope, Stove' && VI.shortName('A rather long inventory name', 14) === 'A rather long…' && VI.shortName('Short', 14) === 'Short' && /^\d{4}-\d{2}-\d{2}$/.test(VI.localDay()) && VI.localDay(new Date(2026, 2, 2)) === '2026-03-02');
 ok('what an inventory holds, as names: the log’s contents, a list’s lines', VI.itemNames(R.rec).join() === 'Rope 50 m,Stove,Tarp' && VI.itemNames(eff([], [stash()])[0].rec).join() === '2 x carbide,spare lamp');
 
+// ── 9. last updated ──────────────────────────────────────────────────────────────────────────────────────────────────
+const U = r => { const u = FL.invUpdated(r); return u && u.date + '|' + u.by; };
+ok('a log: its latest day, and everybody who wrote that day', U(R.rec) === '2026-02-01|Bo, Cy', U(R.rec));
+ok('…a line: the day it last changed, or was counted, and by whom', R.rec.contents.map(c => { const u = FL.invItemUpdated(c); return [c.name, u.date, u.counted, c.by].join(); }).join(';') === 'Rope 50 m,2026-02-01,false,Bo;Stove,2026-01-10,false,Ana;Tarp,2026-02-01,false,Cy', R.rec.contents);
+const list0 = record('pc', [['inv.set', { inv: 'x-new', target, fields: { name: 'Shelf', desc: '', mode: 'list', list: 'lamp' }, prev: null }, { t: '2026-05-04T12:00:00.000Z' }]]), LI = FL.replayInventories(list0)['x-new'], LX = Object.assign(FL.invPayload(LI), { station: 'A5', cave: 'Cave Ridge' });
+ok('a simple list: the day it was edited, on the phone too, and after the phone takes it in', U(LI) === '2026-05-04|pc' && U(eff([], [LX])[0].rec) === '2026-05-04|pc' && U(eff(record('pd', VI.adoptionPlan(eff([], [LX])[0], target, NOW)), [LX])[0].rec) === '2026-05-04|pc', [U(LI), LX.listBy]);
+ok('a list from a map that does not say when: nothing, not the day of the map', U(eff([], [fresh()])[0].rec) === null && U(eff(record('pe', VI.adoptionPlan(eff([], [fresh()])[0], target, NOW)), [fresh()])[0].rec) === null);
+ok('nothing recorded, nothing said', U(FL.replayInventories(record('pf', [['inv.set', { inv: 'n1', target, fields: { name: 'Box' }, prev: null }]]))['n1']) === null);
+const tab = l => ({ gid: 1, name: 'Bag', lines: l.map((x, i) => Object.assign({ row: i + 2, q: 1, text: '', cave: '', where: '', owner: '', cond: '', first: '', changed: '', checked: '', by: '', notes: '', marks: [] }, x)) });
+const G1 = FL.gearRecord(null, tab([{ name: 'Rope', where: 'Shelf 1', owner: 'Project', changed: '2026-03-01', checked: '2026-04-02', by: 'Ana' }, { name: 'Drill', q: 0, changed: '2026-06-07', by: 'Bo' }, { name: 'Bucket' }]), 'bk', new Set()), X1 = FL.invPayload(G1, '2026-07-01T00:00:00Z');
+ok('a spreadsheet: the latest of its lines, one at 0 too; a line with no date has none', U(G1) === '2026-06-07|Bo' && FL.invItemUpdated(G1.contents.find(c => c.name === 'Bucket')).date === '' && FL.invItemUpdated(G1.contents.find(c => c.name === 'Rope')).counted, G1.contents);
+const P1 = FL.gearFromExport(null, X1), rp = P1.contents.find(c => c.name === 'Rope');
+ok('…the same on the phone, with where each is once, and all in one text for an older app', U(P1) === '2026-06-07|Bo' && rp.where === 'Shelf 1' && rp.info === 'Project' && rp.by === 'Ana' && X1.contents.find(c => c.name === 'Rope').info === 'Shelf 1 · Project', [U(P1), rp, X1.contents]);
+const old = JSON.parse(JSON.stringify(X1)); delete old.updated; old.contents.forEach(c => { delete c.where; delete c.by; });
+ok('…and from an older map: its text as it was', FL.gearFromExport(null, old).contents.find(c => c.name === 'Rope').info === 'Shelf 1 · Project' && U(FL.gearFromExport(null, old)) === '2026-04-02|');
+ok('a spreadsheet with no dates at all: nothing', U(FL.gearRecord(null, tab([{ name: 'Bucket', by: 'Ana' }]), 'bk', new Set())) === null);
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
