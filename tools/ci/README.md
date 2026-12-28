@@ -15,6 +15,8 @@ GitHub runs the tests by itself (`.github/workflows/tests.yml`):
 | `iphone` | the iPhone app, in Safari's engine | the same, or anything in `iphone/` |
 | `android` | the Android app builds; how it stores and imports maps, notes, pages and sync files (`android/app/src/test`); its Kotlin rules | anything in `android/` |
 
+The desktop checks are slow on GitHub's computers, so up to three of them share the work (`desktop 1/3` and so on).
+
 ## Run them yourself
 
 ```
