@@ -213,7 +213,8 @@
   }
   /** Grey hillshade (light from the north-west, 45° up), 0 where there's no data. */
   function hillshade(z, w, h, cx, cy, nd) {
-    const out = new Uint8Array(w * h * 4), az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180;
+    // The light and the slopes both as angles from east, anticlockwise: north-west is 135 (as a compass bearing it is 315).
+    const out = new Uint8Array(w * h * 4), az = 135 * Math.PI / 180, alt = 45 * Math.PI / 180;
     const zen = Math.PI / 2 - alt, cz = Math.cos(zen), sz = Math.sin(zen);
     const bad = v => v == null || isNaN(v) || (nd != null && v === nd) || v < -1e30;
     const at = (c, r) => { c = c < 0 ? 0 : c >= w ? w - 1 : c; r = r < 0 ? 0 : r >= h ? h - 1 : r; return z[r * w + c]; };
