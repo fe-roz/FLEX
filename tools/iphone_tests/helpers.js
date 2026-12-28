@@ -3,6 +3,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
@@ -67,6 +68,16 @@ async function serve(folder, port = 0) {
   };
 }
 
+/** Accepts connections on a port and never answers, like a Mac that is asleep or out of wifi range. */
+async function serveSilence(port) {
+  const sockets = new Set();
+  const server = net.createServer(socket => { sockets.add(socket); socket.on('error', () => {}); });
+  await new Promise(resolve => server.listen(port, resolve));
+  return {
+    stop: () => { sockets.forEach(socket => socket.destroy()); return new Promise(resolve => server.close(resolve)); },
+  };
+}
+
 /** An iPhone-like WebKit whose storage lives in `profile`, so it can be closed and reopened. */
 async function openPhone(profile) {
   const { webkit, devices } = require('playwright');
@@ -95,4 +106,4 @@ async function importZip(page, zip, outcome = 'ready to use offline') {
   await waitForStatus(page, outcome);
 }
 
-module.exports = { ROOT, MAP_ZIPS, PLACE, tempFolder, makeZip, buildApp, serve, openPhone, openApp, importZip, waitForStatus };
+module.exports = { ROOT, MAP_ZIPS, PLACE, tempFolder, makeZip, buildApp, serve, serveSilence, openPhone, openApp, importZip, waitForStatus };

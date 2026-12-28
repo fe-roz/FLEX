@@ -137,8 +137,11 @@ async function start() {
     setStatus('This needs iOS 16.4 or newer, opened over https.');
     return;
   }
-  await navigator.serviceWorker.register('sw.js');
-  await navigator.serviceWorker.ready;
+  // Only the first visit has to wait. After that the phone has the app, and register() can hang
+  // behind an update check for as long as the computer that hosts the app does not answer.
+  const registering = navigator.serviceWorker.register('sw.js');
+  if (navigator.serviceWorker.controller) registering.catch(() => {});   // offline: keep the app we have
+  else { await registering; await navigator.serviceWorker.ready; }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();   // ask iOS not to clear maps
   if (!(await caches.match(new URL('viewer.html', document.baseURI)))) throw new Error('This phone did not save the app. Reload to try again.');
   await showMaps();
