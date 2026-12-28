@@ -536,6 +536,25 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
   // Active unless its status is one of the closed ones (no status = open).
   const leadActive = l => !l.deleted && (LEAD.status.find(s => s[0] === (l.fields && l.fields.status)) || [0, 0, true])[2];
 
+  /**
+   * A survey file's leads that the project's spreadsheet has too, so that each is listed once: the ids in `file`.
+   * Only a sure match counts: the same station, the same words (spaces and capitals aside), and no date or size that says otherwise.
+   * One line stands for one lead. Nothing is changed in either. file, sheet: [{ id, target, fields }].
+   */
+  function sameLeads(file, sheet) {
+    const words = f => String((f && f.desc) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const day = f => (/\d{4}-\d\d-\d\d/.exec(String((f && f.found) || '')) || [''])[0];
+    const len = v => (v == null || v === '' || !isFinite(v) ? null : +v), near = (a, b) => len(a) == null || len(b) == null || Math.abs(a - b) < 0.05;
+    const at = new Map(), out = new Set();
+    (sheet || []).forEach(x => { const w = words(x.fields); if (!w || parseTarget(x.target).kind !== 'station') return; const k = x.target + '|' + w; if (!at.has(k)) at.set(k, []); at.get(k).push(x); });
+    if (at.size) (file || []).forEach(x => {
+      const w = words(x.fields), l = w && at.get(x.target + '|' + w), a = x.fields;
+      const i = l ? l.findIndex(({ fields: b }) => (!day(a) || !day(b) || day(a) === day(b)) && near(a.w, b.w) && near(a.h, b.h)) : -1;
+      if (i >= 0) { l.splice(i, 1); out.add(x.id); }
+    });
+    return out;
+  }
+
   // ── The Leads spreadsheet ─────────────────────────────────────────────────
   // A project's leads kept by people in a shared spreadsheet: one line a lead, a line of headings near the top. Columns
   // are found by their heading, in any order; a heading FLEX does not know is left alone. rows: the cells as shown.
@@ -3124,7 +3143,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, rigState, rigLook, surveyPath, ropeCurve, ROPE_GLSL, drawRigIcon, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, sameLeads, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, rigState, rigLook, surveyPath, ropeCurve, ROPE_GLSL, drawRigIcon, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
