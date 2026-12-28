@@ -216,7 +216,7 @@ publish it.
 
 To offer the build for download in FLEX (Process → 4 · Send to phone → FLEX
 Field app), copy it to `android/FLEX-Field-<versionName>.apk` in the FLEX folder
-that runs, for example `android/FLEX-Field-2.4.apk`. FLEX shows the highest
+that runs, for example `android/FLEX-Field-2.5.apk`. FLEX shows the highest
 version there, and warns when it is below `versionName` in
 `app/build.gradle.kts`, so raise that number with every build handed out.
 `*.apk` is git-ignored; keep it that way.
