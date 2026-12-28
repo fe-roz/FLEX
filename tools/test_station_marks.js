@@ -4,7 +4,7 @@
 const { arrange, MAX_ROWS } = require('./load_classic')(require('path').join(__dirname, '..', 'client', 'src', 'modules', 'station-marks.js'));
 let pass = 0, fail = 0;
 const ok = (label, cond, info) => { if (cond) pass++; else { fail++; console.error('FAIL ' + label + (info !== undefined ? '\n  ' + JSON.stringify(info) : '')); } };
-const st = (x, y, d, lead, rope = 0, chest = 0, more = {}) => Object.assign({ x, y, d, kinds: { lead, rope, chest }, rows: Array(lead + rope + chest).fill(120) }, more);
+const st = (x, y, d, lead, rope = 0, chest = 0, more = {}) => Object.assign({ x, y, d, names: d <= 60, kinds: { lead, rope, chest }, rows: Array(lead + rope + chest).fill(120) }, more);
 const covers = (a, b) => a[0] < b[2] - 0.01 && a[2] > b[0] + 0.01 && a[1] < b[3] - 0.01 && a[3] > b[1] + 0.01;
 const clash = R => { const B = R.filter(r => r.box); for (let i = 0; i < B.length; i++) for (let j = 0; j < i; j++) if (covers(B[i].box, B[j].box)) return [B[i], B[j]]; return null; };
 const all = R => R.reduce((n, r) => n + (r.of ? r.kinds.lead + r.kinds.rope + r.kinds.chest : 0), 0);

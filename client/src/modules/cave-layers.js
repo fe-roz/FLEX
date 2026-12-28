@@ -207,6 +207,7 @@ export function installLazyPick(viewer) {
     const orig = h.getInputAction(type);
     if (!orig) continue;
     h.setInputAction(e => {
+      if (type === Cs.ScreenSpaceEventType.LEFT_CLICK && window._stationMarks && window._stationMarks.clickAt(e.position)) return;      // an icon or a name at a station (station-marks.js)
       const picked = pickCave(viewer.scene, e.position);
       const id = picked && picked.id;
       if (id && id._caveLazy) {
