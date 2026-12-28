@@ -28,7 +28,9 @@ returns far below the ground, a patch of brush. Pins down:
     the pit that sits on a tile line is neither cut nor doubled;
   * --npz with a polygon and --no-shapes.
 """
-import io, json, os, sys, tempfile, time, contextlib
+import io, json, multiprocessing, os, sys, tempfile, time, contextlib
+if sys.platform != 'win32':
+    multiprocessing.set_start_method('fork')          # else each worker would run this whole file again (macOS, Python 3.14)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import numpy as np
 import ridgewalk as rw

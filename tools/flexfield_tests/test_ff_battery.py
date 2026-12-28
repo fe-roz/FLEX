@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 from playwright.async_api import async_playwright
 from battery_measure import INIT
 
-PORT = 8767
+PORT = 8771
 fails, passes = [], 0
 pic = lambda png: Image.open(io.BytesIO(png)).convert('RGB')
 def ok(label, cond, info=''):

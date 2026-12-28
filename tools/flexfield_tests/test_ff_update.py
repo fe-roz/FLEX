@@ -4,7 +4,7 @@ import asyncio, json, math, os, sys, subprocess, time
 from playwright.async_api import async_playwright
 
 EXPORT = os.path.join(WORK, 'export')
-PORT = 8767
+PORT = 8772
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', EXPORT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8)
 fails, passes = [], 0

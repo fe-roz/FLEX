@@ -99,6 +99,7 @@ true_hag = z - truth_ground(x, y)
 e = np.abs(hag - true_hag)
 print(f"2. HAG error on 2 m median grid: mean {e.mean():.3f} m, "
       f"p95 {np.percentile(e,95):.3f} m")
+assert e.mean() < 0.1 and np.percentile(e, 95) < 0.3, "heights above ground are off"
 print()
 
 # ── 3. THE RULE: sub-ground returns must survive ────────────────────────────
@@ -127,6 +128,7 @@ print("4. Vegetation band fraction (0.30-1.50 m)")
 print(f"   thick-brush quadrant : {np.nanmean(frac[thick_cells]):.3f}")
 print(f"   open quadrant        : {np.nanmean(frac[open_cells]):.3f}")
 print(f"   separation           : {np.nanmean(frac[thick_cells])/max(np.nanmean(frac[open_cells]),1e-9):.1f}x")
+assert np.nanmean(frac[thick_cells]) > 0.3 and np.nanmean(frac[open_cells]) < 0.01, "brush and open ground are not told apart"
 print()
 
 # ── 5. void detection ───────────────────────────────────────────────────────
@@ -138,19 +140,4 @@ print(f"   cells flagged inside 10 m of the pit : {(found & (dist < 10)).sum()}"
 print(f"   cells flagged elsewhere              : {(found & (dist > 25)).sum()}")
 if (found & (dist < 10)).any():
     print(f"   deepest reading at the pit           : {np.nanmin(depth[found & (dist<10)]):.2f} m")
-print()
-
-# ── 6. performance at realistic scale ───────────────────────────────────────
-print("6. Performance")
-for n in (1_000_000, 4_000_000):
-    bx = rng.uniform(0, EXTENT, n); by = rng.uniform(0, EXTENT, n)
-    bz = truth_ground(bx, by) + rng.uniform(-1, 20, n)
-    bc = np.where(rng.random(n) < 0.4, 2, 5).astype(np.uint8)
-    t0 = time.time()
-    gg = L.grid_for_points(bx, by, 2.0)
-    gr, _ = L.build_ground_grid(bx, by, bz, bc, gg, stat="median")
-    gr = L.fill_pyramid(gr)
-    hh = L.compute_hag(bx, by, bz, gr, gg)
-    L.band_fraction(bx, by, hh, gg, 0.3, 1.5)
-    L.void_raster(bx, by, hh, gg)
-    print(f"   {n:>9,} points -> full pass in {time.time()-t0:.2f} s")
+assert (found & (dist < 10)).any() and not (found & (dist > 25)).any(), "the pit was missed, or found where there is none"

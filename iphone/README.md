@@ -132,7 +132,7 @@ npm test
 ```
 
 They run in WebKit, the engine Safari uses, on made-up maps, and on every pull
-request (`.github/workflows/iphone.yml`). Making the maps needs Python 3 with
+request that can affect them ([`tools/ci/README.md`](../tools/ci/README.md)). Making the maps needs Python 3 with
 numpy, scipy, Pillow, pygltflib and requests; set `PYTHON` to choose which.
 Apple's own check of the certificate only runs on a Mac, so GitHub skips it.
 The compass, share sheet and memory limits still need a check on a real phone.

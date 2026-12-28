@@ -77,6 +77,7 @@ async def main():
         ctxA = await b.new_context(viewport={'width': 412, 'height': 860}, device_scale_factor=1, has_touch=True, accept_downloads=True)
         page, errs = await open_viewer(ctxA)
         # 1) Project: asked at load; new project; the export's cave becomes a project cave.
+        await page.wait_for_selector('.ff-modal')
         t = await modal_text(page)
         ok('asks which project', 'Which project is this map part of?' in t, t)
         await click_modal(page, 'New project')

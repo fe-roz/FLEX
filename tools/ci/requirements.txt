@@ -1,0 +1,7 @@
+# Python packages the tests need. The point-cloud tools (PDAL, GDAL) are not needed: the tests use made-up data.
+numpy
+scipy
+Pillow
+pygltflib
+requests
+playwright

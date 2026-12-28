@@ -80,7 +80,15 @@ const OPEN = RING.slice(0, -1);
       let up = false; for (let k = 0; k < 80 && !up; k++) { await sleep(250); up = await req('GET', '/api/jobs').then(() => true, () => false); }
       ok('the server is up', up);
       const lons = OPEN.map(p => p[0]), lats = OPEN.map(p => p[1]), bbox = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
-      const post = async x => JSON.parse(await req('POST', '/api/export/terrain', Object.assign({ bbox, polygon: OPEN, eptPath: EPT, name: 'Cave Ridge', caves: { surveys: [] } }, x)));
+      // One job at a time writes its arguments down: together they would write into each other's lines.
+      let started = 0;
+      const written = () => fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').split('=====\n').length - 1 : 0;
+      const post = async x => {
+        const job = JSON.parse(await req('POST', '/api/export/terrain', Object.assign({ bbox, polygon: OPEN, eptPath: EPT, name: 'Cave Ridge', caves: { surveys: [] } }, x)));
+        started++;
+        for (let k = 0; k < 200 && written() < started; k++) await sleep(50);
+        return job;
+      };
       const log = async id => req('GET', '/api/jobs/export.' + id + '/log');
       const jobs = [];
       jobs.push(await post({ area: 'a1', ridgewalk: true, trees: true }));                                   // 0 everything reused
