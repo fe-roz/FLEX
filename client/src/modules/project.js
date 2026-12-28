@@ -142,6 +142,7 @@
   .pjo-what { min-height: 1.3em; }
   .pj-choices .pj-btn { text-align: left; padding: 7px 10px; }
   .pj-form { display: flex; flex-direction: column; gap: 7px; }
+  .pj-ends { display: flex; gap: 8px; } .pj-ends > * { flex: 1 1 0; min-width: 0; }
   .pj-f-l { font-size: 11px; color: rgba(255,255,255,.6); margin-bottom: 2px; }
   .pj-chips { display: flex; flex-wrap: wrap; }
   .pj-check { display: flex; gap: 6px; align-items: center; }

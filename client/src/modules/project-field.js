@@ -27,6 +27,7 @@
     fieldSrc.entities.removeAll();
     pj.fieldPos = new Map();
     pj.fieldInfo = {};
+    pj.fieldLegs = {};                                          // cave → [[from, to, metres]]: a rope can follow them too (project-rigging.js)
     if (!pj.pid) return;
     const byCave = {};
     pj.P.order.forEach(id => { const sv = pj.P.surveys[id]; if (sv && sv.cave) (byCave[sv.cave] || (byCave[sv.cave] = [])).push(sv); });
@@ -60,6 +61,7 @@
           conv: () => 0,                                 // the local frame is true north
         });
         const W = a => Cesium.Matrix4.multiplyByPoint(toFixed, new Cesium.Cartesian3(a[0], a[1], a[2]), new Cesium.Cartesian3());
+        res.legs.forEach(L => { if (L.from && L.to) (pj.fieldLegs[cid] || (pj.fieldLegs[cid] = [])).push([L.from, L.to, Math.hypot(L.b[0] - L.a[0], L.b[1] - L.a[1], L.b[2] - L.a[2])]); });
         res.legs.forEach(L => fieldSrc.entities.add({
           polyline: { positions: [W(L.a), W(L.b)], width: 3, material: color, depthFailMaterial: color.withAlpha(0.5) },
           properties: { isFieldShot: true, cave: cid, survey: sv.name, from: L.from, to: L.to },
@@ -80,6 +82,7 @@
         pj.fieldInfo[sv.id] = { cave: cid, legs: res.legs.length, loose: res.loose.length, closures: res.closures, decl: res.decl };
       }
     }
+    if (Object.keys(pj.fieldLegs).length) X.drawRigs();         // rigging at those stations
     V.scene.requestRender && V.scene.requestRender();
   }
   // Active project leads (not the file's own, which FLEX already marks) as the

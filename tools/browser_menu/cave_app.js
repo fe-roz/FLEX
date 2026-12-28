@@ -2,7 +2,7 @@
 // project, for the checks of what a click on a cave does (check_pick_station.js, check_station_marks.js). Needs a kit with
 // node_modules (cesium 1.122, bootstrap, http-proxy, playwright) and a built PotreeCopied.
 //   options of both: [--kit ~/flex-tests] [--shot folder] [--repo <checkout>] [--potree <built PotreeCopied>] [--gpu]
-// require('./cave_app.js')({ log: [entries of the project's log] }) -> { b, p, look, at, state, click, clear, shot }
+// require('./cave_app.js')({ log: [entries of the project's log], extra: more survey lines }) -> { b, p, look, at, state, click, clear, shot }
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
@@ -30,7 +30,7 @@ for (let p = 0; p < N_P; p++) {
 }
 const PLT = rows.join('\n') + '\n';
 
-module.exports = async ({ log = [] } = {}) => {
+module.exports = async ({ log = [], extra = '' } = {}) => {      // extra: more lines of the made-up .plt
 if (log.length) fs.appendFileSync(path.join(LIB, 'log-t.jsonl'), log.map((e, i) => JSON.stringify(Object.assign({ t: '2000-01-01T00:00:00.000Z', who: 'T', dev: 't', seq: i + 2, id: 't.' + (i + 2) }, e))).join('\n') + '\n');
 const server = cp.spawn('node', ['server.js', 'pickstation'], { cwd: APP, stdio: 'ignore', env: Object.assign({}, process.env, { FLEX_PROJECT_INDEX: '0' }) });
 process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(WORK, { recursive: true, force: true }); } catch (_) {} });
@@ -62,7 +62,7 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
     await window._pj._setProject('big', { keep: true });
     window._ws.loadCave('Example Cave', plt, { mode: 'anchor', station: 'P0_0', survey: 'P0', lat: 45.1234, lon: -100.5678, elev: 600, declination: 0 }, null);
     window.cesiumViewer.camera.cancelFlight();
-  }, PLT);
+  }, PLT + extra);
   await p.waitForFunction(() => window._caveImports[0] && window._caveImports[0]._linePrim, null, { timeout: 60000 });
 
   // Look down at a station from dist metres, tilted; the picture settled.

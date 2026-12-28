@@ -131,7 +131,7 @@
         if (i < 0) return;
         const fields = tidy(Object.assign({}, out[i].fields, c.fields));
         if (!K.rig && !fields.status) fields.status = 'open';
-        out[i] = Object.assign({}, out[i], { fields, station: out[i].station || c.station || '', open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
+        out[i] = Object.assign({}, out[i], { fields, station: (c.station && (!out[i].station || out[i].station === w.station) ? c.station : out[i].station) || '', open: c.fields.status !== undefined ? FL.leadActive({ fields }) : out[i].open, waiting: c });
       });
       return out;
     }

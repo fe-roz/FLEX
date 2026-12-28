@@ -409,10 +409,12 @@
   ];
   // ── Rigging notes: one a drop ─────────────────────────────────────────────
   // At its station (target station:…), or for the cave as a whole while nobody knows the station (cave:…). Given a station
-  // later, the entry says where the note was: rig.set { target, prevTarget }.
+  // later, or another one, the entry says where the note was: rig.set { target, prevTarget }. That is the start of the rope;
+  // `end` is the name of the station it goes to, in the same cave (with it the map shows a rope along the survey).
   // rig.set / rig.del / rig.restore { rig, target, fields, prev, base } work as lead.set and the rest do, and so does the
   // project's Rigging spreadsheet (sheet.set kind 'rigging', rig.sheet). A project without one keeps them here.
   const RIG_FIELDS = [
+    { k: 'end', label: 'End station', kind: 'station' },
     { k: 'where', label: 'Name of the drop', kind: 'text' },
     { k: 'no', label: 'Number, from the entrance', kind: 'num' },
     { k: 'type', label: 'Type', kind: 'one', choices: ['Pit', 'Handline', 'Free climb', 'Aid climb', 'Traverse', 'Other'] },
@@ -439,6 +441,88 @@
   // (len: a length in metres in the units shown.) A project's rigging notes go in order from the entrance.
   const byDrop = (a, b) => (Number(a.fields.no) || 1e9) - (Number(b.fields.no) || 1e9) || String(a.fields.where || '').localeCompare(String(b.fields.where || ''), undefined, { numeric: true });
   const liveRigs = S => Object.values((S && S.rigs) || {}).filter(R => !R.deleted).sort(byDrop);
+  /** Is it rigged? 'yes', 'part', 'no', or '' when nobody said (or in words FLEX doesn't know): never guessed. */
+  function rigState(f) {
+    const v = String((f && f.inplace) || '').trim().toLowerCase();
+    return /^(yes|y|true|rigged|in place)$/.test(v) ? 'yes' : /^(no|n|false|none|not rigged|derigged|de-rigged)$/.test(v) ? 'no' : /^part(ly|ially|ial)?( rigged)?$/.test(v) ? 'part' : '';
+  }
+  // How each is shown, on the computer and the phone. gap: the part of a dash that is empty (0: an unbroken rope), so
+  // that nobody has to tell green from red.
+  const RIG_LOOK = {
+    yes: { color: '#3ddc6e', gap: 0, word: 'rigged' }, part: { color: '#ffb02e', gap: 0.22, word: 'partly rigged' },
+    no: { color: '#ff5050', gap: 0.45, word: 'not rigged' }, '': { color: '#d8c7a0', gap: 0, word: '' },
+  };
+  const rigLook = f => RIG_LOOK[rigState(f)];
+
+  // ── The rope of a rigging note ────────────────────────────────────────────
+  /** The shortest way along the survey from one station to another: [a, …, b], or null. adj: station → [neighbour, metres, neighbour, metres, …]. */
+  function surveyPath(adj, a, b) {
+    if (a === b || !adj.has(a) || !adj.has(b)) return null;
+    const dist = new Map([[a, 0]]), prev = new Map(), done = new Set(), heap = [[0, a]];
+    const push = x => { let i = heap.push(x) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= x[0]) break; heap[i] = heap[p]; i = p; } heap[i] = x; };
+    const pop = () => { const top = heap[0], x = heap.pop(), n = heap.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= x[0]) break; heap[i] = heap[c]; i = c; } heap[i] = x; } return top; };
+    while (heap.length) {
+      const [d, k] = pop();
+      if (done.has(k)) continue;
+      if (k === b) { const out = [b]; while (out[0] !== a) out.unshift(prev.get(out[0])); return out; }
+      done.add(k);
+      const nb = adj.get(k);
+      for (let j = 0; j < nb.length; j += 2) { const nd = d + nb[j + 1]; if (nd < (dist.has(nb[j]) ? dist.get(nb[j]) : Infinity)) { dist.set(nb[j], nd); prev.set(nb[j], k); push([nd, nb[j]]); } }
+    }
+    return null;
+  }
+  /**
+   * The rope itself, from the stations it passes ([x, y, z] in metres, z up): tied at both ends, a little beside the survey
+   * line between them so that both can be seen, and hanging slightly where it goes across. → { pts: evenly spaced, len }
+   */
+  function ropeCurve(sts) {
+    const p = sts.filter((q, i) => !i || Math.hypot(q[0] - sts[i - 1][0], q[1] - sts[i - 1][1], q[2] - sts[i - 1][2]) > 1e-3);
+    if (p.length < 2) return null;
+    const a = p[0], b = p[p.length - 1], hx = b[0] - a[0], hy = b[1] - a[1], h = Math.hypot(hx, hy), seg = [];
+    let total = 0;
+    for (let i = 0; i + 1 < p.length; i++) { const d = Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1], p[i + 1][2] - p[i][2]); seg.push(d); total += d; }
+    const side = h > 0.05 * total ? [-hy / h, hx / h] : [1, 0], off = Math.min(0.3, total * 0.05), ease = Math.min(1.5, total * 0.25), raw = [], N = 10;
+    let at = 0;
+    seg.forEach((d, i) => {
+      const u = p[i], v = p[i + 1], sag = Math.min(0.4, 0.05 * Math.hypot(v[0] - u[0], v[1] - u[1]));
+      for (let k = i ? 1 : 0; k <= N; k++) {
+        const t = k / N, s = at + d * t, e = Math.min(1, Math.min(s, total - s) / ease), w = off * e * e * (3 - 2 * e);
+        raw.push([u[0] + (v[0] - u[0]) * t + side[0] * w, u[1] + (v[1] - u[1]) * t + side[1] * w, u[2] + (v[2] - u[2]) * t - sag * 4 * t * (1 - t)]);
+      }
+      at += d;
+    });
+    const cum = [0]; for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1], raw[i][2] - raw[i - 1][2]));
+    const len = cum[cum.length - 1], n = Math.max(12, Math.min(400, Math.ceil(len / 0.4))), pts = [];
+    for (let i = 0, j = 0; i <= n; i++) {
+      const s = len * i / n; while (j + 2 < cum.length && cum[j + 1] < s) j++;
+      const t = Math.max(0, Math.min(1, (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1))), u = raw[j], v = raw[j + 1];
+      pts.push([u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t]);
+    }
+    return { pts, len };
+  }
+  // The rope's look, for both shaders. m: metres along it, t: -1…1 across, gap: RIG_LOOK. The strands are as wide as real ones
+  // up close and grow in steps from farther away, so that it always looks like a rope and never shimmers.
+  const ROPE_GLSL = `
+vec4 flexRope(float m, float t, vec3 col, float gap) {
+  float px = max(fwidth(m), 0.00001), lay = max(0.12, exp2(ceil(log2(px * 7.0)))), r = abs(t);
+  float s = fract(m / lay + t * 0.4), strand = smoothstep(0.0, 0.22, s) * (1.0 - smoothstep(0.78, 1.0, s));
+  vec3 c = col * mix(0.42, 1.0, strand) * mix(0.62, 1.12, sqrt(max(0.0, 1.0 - t * t)));
+  c = mix(c, vec3(0.04, 0.05, 0.05), smoothstep(0.62, 0.8, r));
+  float a = 1.0 - smoothstep(0.88, 1.0, r);
+  if (gap > 0.0) { float w = lay * 3.5, d = fract(m / w), f = min(px / w, 0.1); a *= smoothstep(0.0, f, d) * (1.0 - smoothstep(1.0 - gap - f, 1.0 - gap, d)); }
+  return vec4(min(c, vec3(1.0)), a);
+}`;
+  /** The mark of a rigging note: a carabiner. Its gate is shut when the drop is rigged and open when it isn't; "?" when nobody said. px: its height on the screen; g.: a canvas at twice that. */
+  function drawRigIcon(px, state, canvas) {
+    const c = canvas || document.createElement('canvas'), W = Math.max(8, Math.round(px * 2)); c.width = c.height = W;
+    const g = c.getContext('2d'), k = W / 52, col = RIG_LOOK[state || ''].color;
+    g.scale(k, k); g.lineCap = 'round'; g.lineJoin = 'round';
+    const body = () => { g.beginPath(); g.moveTo(37, 19); g.bezierCurveTo(37, 9, 31, 5, 24, 5); g.bezierCurveTo(15, 5, 12, 10, 12, 17); g.lineTo(14, 37); g.bezierCurveTo(15, 44, 19, 47, 25, 47); g.bezierCurveTo(32, 47, 36, 43, 36, 37); g.stroke(); };
+    const gate = () => { g.beginPath(); g.moveTo(36, 37); if (state === 'no') g.lineTo(24, 24); else if (state === 'part') g.lineTo(30, 21); else g.lineTo(37, 19); g.stroke(); };
+    [['rgba(0,0,0,.85)', 11, 9.5], [col, 6, 4.5]].forEach(([s, w, w2]) => { g.strokeStyle = s; g.lineWidth = w; body(); g.lineWidth = w2; gate(); });
+    if (!state) { g.font = '900 24px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.85)'; g.strokeText('?', 25, 27); g.fillStyle = col; g.fillText('?', 25, 27); }
+    return c;
+  }
   function leadLists(S) {
     const out = {};
     Object.keys(LEAD).forEach(k => {
@@ -470,7 +554,7 @@
   };
   // The Rigging spreadsheet: the same, with a line a drop (Cave, Where, Station, Drop, Rope, …). It has no status: every line counts.
   const RIG_COLS = {
-    cave: ['cave', 'cave name'], no: ['#', 'no', 'no.', 'number'], where: ['where', 'name', 'pitch', 'drop name', 'name of the drop'], station: ['station', 'survey station'], area: ['area', 'part of the cave'], type: ['type', 'kind'],
+    cave: ['cave', 'cave name'], no: ['#', 'no', 'no.', 'number'], where: ['where', 'name', 'pitch', 'drop name', 'name of the drop'], station: ['station', 'survey station', 'start station', 'from station'], end: ['end station', 'to station'], area: ['area', 'part of the cave'], type: ['type', 'kind'],
     drop: ['drop', 'depth'], rope: ['rope', 'rope length'], anchors: ['anchors', 'anchor'], rebelays: ['rebelays', 'rebelay'], inplace: ['in place', 'rope in place'], rigged: ['last rigged', 'rigged', 'rigged on'],
     by: ['by', 'rigged by', 'who'], notes: ['notes', 'note', 'comments'], recent: ['recently added'], id: ['flex id'],
   };
@@ -3040,7 +3124,7 @@
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,
     FORMAT, FT, DOCS, projScope, scopeProject, sha256, uid, clone, nowIso, same, cmp, sortEntries, surveyCode,
-    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
+    T, parseTarget, areaHas, DOC_KINDS, DOC_KIND_LABELS, docMedia, dateKey, resolveProposals, reviewQueue, causalOrder, LEAD, LEAD_FIELDS, RIG_FIELDS, LISTS, movedTo, FILE_LIST, readFileSheet, cavesIn, placesIn, fileWords, fileType, sameFile, inFolder, cellList, readCaveSheet, namedCaves, fileOutbox, suggestFile, ropeLine, byDrop, liveRigs, rigState, rigLook, surveyPath, ropeCurve, ROPE_GLSL, drawRigIcon, readLeadSheet, readRigSheet, readSheet, leadSheetCell, sheetIdCell, recentIsOld, sameValue, sheetFields, sheetOutbox, couldGo, leadLists, statusLabel, leadActive, heads,
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
