@@ -684,6 +684,18 @@
     if (!rows.length) { const tr = mk('tr'), c = td('No entries yet.', 'none'); c.colSpan = 5; tr.appendChild(c); b.appendChild(tr); }
     return { t, more: rows.length - Math.min(rows.length, cap) };
   }
+  /** "Here:" on the card of an inventory at a station of this map: the station (its card lists its leads and rigging), and the other inventories there. */
+  function hereRow(it) {
+    const pl = it.kind === 'station' ? placeOf(it) : null, st = pl && pl.st;
+    if (!st) return null;
+    const row = mk('div', 'ic-acts ic-here'); row.appendChild(mk('span', 'ic-note', 'Here:'));
+    const some = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : ''), leads = typeof ffLeadsAt === 'function' ? ffLeadsAt(st).filter(x => x.active).length : 0, rigs = typeof ffRigsAt === 'function' ? ffRigsAt(st).length : 0;
+    const b = btn(['◎ ' + st.name, some(leads, 'lead'), rigs ? some(rigs, 'rigging note') : ''].filter(Boolean).join(' · '), 'ic-station', () => { closeCard(); selectStation(st); });
+    b.title = 'Select the station';
+    row.appendChild(b);
+    at(st).forEach(o => { if (o.id !== it.id) row.appendChild(btn('📦 ' + shortName(o.rec.name || 'Inventory', 22), 'ic-other', () => open(o.id))); });
+    return row;
+  }
   function renderCard() {
     const it = C.id && get(C.id);
     if (!it) { closeCard(); return; }
@@ -707,6 +719,7 @@
     }
     if (rec.stale) chips.appendChild(mk('span', 'ic-chip old', 'possibly out of date'));
     el.appendChild(chips);
+    const here = hereRow(it); if (here) el.appendChild(here);
     if (rec.conflicts) Object.keys(rec.conflicts).forEach(k => el.appendChild(mk('div', 'ic-warn', `⚠ ${k} was edited on two devices: ` + rec.conflicts[k].map(c => `“${shortName(c.v, 30)}” (${c.who || '?'})`).join(' / ') + '. ✎ Edit and save to settle.')));
     // the body
     if (rec.mode === 'list') {

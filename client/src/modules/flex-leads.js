@@ -237,8 +237,8 @@
     }
     return null;
   }
-  /** The id of a file lead's marker (entity), as its card needs. */
-  function fileLeadIdOf(ent) {
+  /** The file lead a marker (entity) stands for: { ld, pc: its cave in the project or null, own: its id }, or null. */
+  function fileLeadOf(ent) {
     const pr = k => (ent.properties && ent.properties[k] ? ent.properties[k].getValue() : null);
     const imp = imps().find(i => i.name === pr('surveyName'));
     if (!imp) return null;
@@ -247,9 +247,10 @@
     if (!ld) return null;
     const s = A.stationsOf(imp, st)[0];
     const pc = pj.pid ? A.caveFor(imp, s ? s.survey || '' : '') : null;
-    const own = A.exportLeadId(pc || mineCid(imp), ld);
-    return own;
+    return { ld, pc, own: A.exportLeadId(pc || mineCid(imp), ld) };
   }
+  /** The id of a file lead's marker (entity), as its card needs. */
+  const fileLeadIdOf = ent => { const f = fileLeadOf(ent); return f && f.own; };
   /** { L, row, store } for a lead id: the project's, My data's, or a file's. */
   function lookup(id) {
     const P = pj.P && pj.P.leads[id];
@@ -350,5 +351,5 @@
     mineLoad(true).then(() => { redraw(); if (A.render) A.render(); });
   }, 400);
 
-  window._flexLeads = { mineCid, mineStore, add, at, mineAt, look, redraw, syncFile, setClosed, closed, visibility, exportFor, panel, card, fileLeadFor, fileLeadIdOf, lookup, labelOf, stationPos, all, load: mineLoad, descHtml };
+  window._flexLeads = { mineCid, mineStore, add, at, mineAt, look, redraw, syncFile, setClosed, closed, visibility, exportFor, panel, card, fileLeadFor, fileLeadOf, fileLeadIdOf, lookup, labelOf, stationPos, all, load: mineLoad, descHtml };
 })();
