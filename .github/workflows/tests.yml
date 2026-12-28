@@ -14,7 +14,7 @@ permissions:
 
 # A new push to a pull request stops the run of the push before. Every push to main or dev is tested.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: tests-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.sha || '' }}      # (main and dev can stand at the same commit)
   cancel-in-progress: true
 
 env:
