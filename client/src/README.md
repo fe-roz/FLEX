@@ -221,6 +221,7 @@ Short, in this order:
 | `modules/cave-georef.js` | Georectification (rectify panel, control points) and the warp | `computeWarpedOffset` (pure); `setupCaveGeoref({ … })` |
 | `modules/cave-display.js` | show/hide, the cave list, selection, re-anchor hooks, line/station drawing, colour by, display options | `SURVEY_PALETTE`, `defaultDisplayOptions`, `CAVE_COLOUR_MODES`, `fitColourRange`; `setupCaveDisplay(...)` |
 | `modules/cave-passages.js` | passage volumes from LRUDs, section frames | LRUD helpers, frames, spline, `buildBlocky`/`buildSmooth`, `PASSAGE_*`; `setupCavePassages(...)` |
+| `modules/project-scans.js` | – (classic script, after project-segments) | Colour by → Scans: `window._caveScans`, `_caveScanLegendHtml`, `_pjScans.changed`; the rules are `scanCover` / `scanShots` in flexlib.js |
 | `modules/cave-leads-labels.js` | lead markers, area labels and their panel, their visibility switches | `setupCaveLeadsLabels(...)` |
 | `modules/cave-depth.js` | station points, level frame, ground grids, depth from loaded LiDAR | `caveElevAt`, `lidarGroundAt`; `setupCaveDepth(...)` |
 | `modules/cave-utm.js` | UTM placement of caves (`_caveUtmConvertFn`, `_pcDatumDz`) | `latLonToUtm`; `setupCaveUtm(...)` |

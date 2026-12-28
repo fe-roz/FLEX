@@ -557,6 +557,9 @@ export function setupCavePassages({
     // Difficulty: each shot's measured width/height at both ends and its
     // steepness; wall vertices point into these (see _pushVert).
     const hard = state.colourMode === 'hard' ? { WA: [], HA: [], WB: [], HB: [], st: [] } : null;
+    // Scans: a colour per shot, for the walls round it.
+    const scan = state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
+    const shotRgb = [];
     const groups = new Map();
     // Pass 1: the legs that get walls, and the stations more than one of them touches.
     const legs = [], seen = new Map(), joints = new Set();
@@ -588,6 +591,11 @@ export function setupCavePassages({
           hard.st.push(steepScore(Math.hypot(B.e - A.e, B.n - A.n), B.v - A.v));
         }
       }
+      if (scan) {
+        if (!g.sh) { g.sh = []; g.tt = []; g.cur = { s: -1, t: 0 }; }
+        g.base = shotRgb.length; g.cur.s = -1;
+        for (let i = 0; i + 1 < pts.length; i++) shotRgb.push(scan.shot(pts[i].name, pts[i + 1].name, seg.survey || ''));
+      }
       const perp = dopt.passageUpAxis === 'shot';
       if (mode === 'smooth') buildSmooth(g, pts, lr, convertFn, perp, joints);
       else buildBlocky(g, pts, lr, convertFn, perp);
@@ -612,13 +620,14 @@ export function setupCavePassages({
         boundingSphere: Cesium.BoundingSphere.fromVertices(g.pos),
       });
       Cesium.GeometryPipeline.computeNormal(geometry);
-      if (colourRgb || hard) {
+      if (colourRgb || hard || scan) {
         // A colour per vertex: with no per-instance colour, PerInstanceColorAppearance
         // reads the geometry's own 'color' attribute.
         const P = g.pos, nv = P.length / 3, rgba = new Uint8Array(nv * 4), a8 = Math.round(alpha * 255);
         for (let k = 0; k < nv; k++) {
-          const si = hard ? g.sh[k] : 0;
-          const c = !hard ? colourRgb(P[3 * k], P[3 * k + 1], P[3 * k + 2])
+          const si = hard || scan ? g.sh[k] : 0;
+          const c = scan ? shotRgb[si] || HARD_UNKNOWN
+            : !hard ? colourRgb(P[3 * k], P[3 * k + 1], P[3 * k + 2])
             : si < 0 ? HARD_UNKNOWN
             : wallHardRgb(hard.WA[si], hard.HA[si], hard.WB[si], hard.HB[si], hard.st[si], g.tt[k]);
           rgba[4 * k] = c[0] * 255; rgba[4 * k + 1] = c[1] * 255; rgba[4 * k + 2] = c[2] * 255; rgba[4 * k + 3] = a8;
