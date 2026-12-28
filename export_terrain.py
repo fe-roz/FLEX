@@ -420,13 +420,11 @@ def fill_empty_cells(z, valid, near=None):
     takes the same time however far it looks; the two differ only in which of
     several equally near cells they take."""
     from scipy.ndimage import distance_transform_edt
-    from scipy.spatial import KDTree      # not cKDTree: its leaf size differs, and with it the choice among equals
     todo = ~valid if near is None else ~valid & near
     if todo.any():
-        tree = KDTree(np.argwhere(valid))
-        _, k = tree.query(np.argwhere(todo))
-        z[todo] = z[valid][k]
-        del tree, k
+        # scipy's own, not a tree picked here: which of several equally near
+        # cells it takes depends on the tree, and that differs between versions.
+        z[todo] = NearestNDInterpolator(np.argwhere(valid), z[valid])(np.argwhere(todo))
     if near is not None:
         todo = ~valid & ~near
         if todo.any():
