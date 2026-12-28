@@ -203,11 +203,11 @@
     });
     return r;
   }
-  /** Generated files of a cave: its survey export (FLEX/Survey exports/<cave>/, or Caves/<cave>/Survey/ from before). */
+  /** Generated files of a cave: its survey export (Survey Data/Survey exports/<cave>/, FLEX/Survey exports/<cave>/, or Caves/<cave>/Survey/ from before). */
   function generated(c) {
     if (c.level !== 'cave' || !c.cid || !T.files.length) return [];
     const cave = clean(caveNameOf(c.cid)).toLowerCase();
-    return T.files.filter(f => { const p = f.p.split('/'); return (p.length === 4 && p[0] === 'FLEX' && p[1] === 'Survey exports' && p[2].toLowerCase() === cave) || (p.length === 4 && p[0] === 'Caves' && p[1].toLowerCase() === cave && p[2] === 'Survey'); })
+    return T.files.filter(f => { const p = f.p.split('/'); return (p.length === 4 && (p[0] === 'FLEX' || p[0] === 'Survey Data') && p[1] === 'Survey exports' && p[2].toLowerCase() === cave) || (p.length === 4 && p[0] === 'Caves' && p[1].toLowerCase() === cave && p[2] === 'Survey'); })
       .sort((a, b) => a.p.localeCompare(b.p));
   }
   let lastGen = '';

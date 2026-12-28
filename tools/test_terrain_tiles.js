@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ttiles_'));
 const projDirs = { p1: path.join(tmp, 'proj1') }; fs.mkdirSync(projDirs.p1, { recursive: true });
 const blobs = {};
 const library = {
-  ROOT: path.join(tmp, 'library'), safeName: s => String(s).replace(/[^\w .()-]/g, '-'), projDir: id => projDirs[id] || null,
+  ROOT: path.join(tmp, 'library'), safeName: s => String(s).replace(/[^\w .()-]/g, '-'), projDir: id => projDirs[id] || null, madeDir: require('../library').madeDir, findMade: require('../library').findMade,
   putBlob: (buf, ext) => { const h = crypto.createHash('sha256').update(buf).digest('hex'); const f = path.join(tmp, h + '.' + ext); fs.writeFileSync(f, buf); blobs[h + '.' + ext] = f; return { h, ext }; },
   blobPath: n => blobs[n] || null,
 };

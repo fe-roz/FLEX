@@ -121,7 +121,7 @@ module.exports = function (L) {
   }
 
   // ── Add shared folder ──────────────────────────────────────────────────────
-  const REMADE = new Set(['Read me.txt', 'Project index.html']);      // FLEX writes these itself: not a clash
+  const REMADE = new Set(['Read me.txt', 'Project index.html']);      // FLEX's own, at the top of a project in its folder: a shared folder doesn't get them
   const busy = new Set();
   /** Give a project the shared layout: in its own folder (no path), or copied to `path`, which FLEX uses from then on. */
   async function addSharedFolder(pid, { path: p } = {}) {
@@ -146,20 +146,21 @@ module.exports = function (L) {
     const mk = r => { const parts = r.split('/'); for (let i = 1; i <= parts.length; i++) { const d = abs(to, parts.slice(0, i).join('/')); if (!fs.existsSync(d)) { fs.mkdirSync(d); madeDirs.push(d); } } };
     const wanted = f => !/\.part$/.test(f.p) && f.p !== '.flex/project.json';
     try {
+      const layout = L.isEmptyFolder(to), place = L.ownPlace(from) ? L.sharedPlace : r => r;       // (folders are only made in an empty one)
       const w = await walk(from, { max: Infinity, hidden: true });
       const files = w.files.filter(wanted), clash = [], skip = new Set();
       for (const f of files) {                         // a file that is there already: the same one is fine, another is not
-        const t = abs(to, f.p); if (!fs.existsSync(t)) continue;
+        if (REMADE.has(f.p)) { skip.add(f.p); continue; }
+        const t = abs(to, place(f.p)); if (!fs.existsSync(t)) continue;
         skip.add(f.p);
-        if (REMADE.has(f.p)) continue;
         const st = fs.statSync(t);
         if (!st.isFile() || st.size !== f.s || (await hashFile(t)) !== (await hashFile(abs(from, f.p)))) clash.push(f.p);
       }
       if (clash.length) throw new Error(`${clash.length} file${clash.length > 1 ? 's' : ''} of this project ${clash.length > 1 ? 'are' : 'is'} there already with other contents (${clash.slice(0, 3).join(', ')}${clash.length > 3 ? '…' : ''}). Choose an empty folder.`);
-      w.dirs.forEach(mk);
+      w.dirs.map(place).filter(d => d !== 'FLEX').forEach(mk);
       const copy = async f => {
-        const t = abs(to, f.p), i = f.p.lastIndexOf('/');
-        if (i > 0) mk(f.p.slice(0, i));
+        const p = place(f.p), t = abs(to, p), i = p.lastIndexOf('/');
+        if (i > 0) mk(p.slice(0, i));
         if (!done.has(f.p)) made.push(t);
         await fs.promises.copyFile(abs(from, f.p), t + '.part');
         await fs.promises.rename(t + '.part', t);
@@ -179,7 +180,7 @@ module.exports = function (L) {
       for (const f of made) if (!fs.existsSync(f)) throw new Error('a copied file is gone again: ' + path.basename(f));
       const pj = path.join(to, '.flex', 'project.json');
       fs.copyFileSync(path.join(from, '.flex', 'project.json'), pj); made.push(pj);
-      L.makeShared(to, pid, pr.name);
+      L.makeShared(to, pid, pr.name, { layout });
       L.adoptFolder(pid, to);
     } catch (e) {                                      // only what this copy made is taken away again
       if (projDir(pid) !== to) {
