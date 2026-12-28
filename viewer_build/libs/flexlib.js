@@ -2001,6 +2001,75 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     return { shot, station };
   }
   const segmentsAt = (S, cid, name) => segmentsOf(S, cid).filter(g => g.shots.some(([a, b]) => a === name || b === name));
+  // ── Which shots of a cave have a survey scan (Colour by → Scans, computer and phone) ──
+  // A scan here is a document (or a page of one) in Survey notes or Sketches, a TopoDroid export included: the notes
+  // somebody has to have. It covers what it is tagged to: a station, a range of stations, a survey or a segment. One
+  // tagged only to the cave says nothing about which shots it holds: it covers none and is counted in `loose`.
+  // → { has(station), codes: Set of surveys, segs: Set of segment ids, any, loose }
+  function scanCover(D, cid) {
+    const exact = new Set(), ranges = new Map(), codes = new Set(), segs = new Set(), loose = new Set();
+    const split = x => { const m = /^(.*?)(\d+)([^\d]*)$/.exec(String(x).trim()); return m ? { pre: m[1], num: +m[2] } : null; };
+    const add = (target, doc) => {
+      const t = parseTarget(target);
+      if (t.cave !== cid) return;
+      if (t.kind === 'station') exact.add(String(t.name).trim());
+      else if (t.kind === 'survey') codes.add(t.code);
+      else if (t.kind === 'segment') segs.add(t.seg);
+      else if (t.kind === 'cave') loose.add(doc);
+      else if (t.kind === 'area') String(t.spec || '').split(',').forEach(item => {      // the same reading as areaHas, split once
+        item = item.trim();
+        const k = item.indexOf('~');
+        if (k < 0) { if (item) exact.add(item); return; }
+        const a = split(item.slice(0, k)), b = split(item.slice(k + 1));
+        if (!a || !b || a.pre !== b.pre) return;
+        if (!ranges.has(a.pre)) ranges.set(a.pre, []);
+        ranges.get(a.pre).push([Math.min(a.num, b.num), Math.max(a.num, b.num)]);
+      });
+    };
+    const paper = g => g === 'notes' || g === 'sketches';
+    Object.values((D && D.docs) || {}).forEach(d => {
+      const pages = d.pages || [];
+      if (d.deleted || (!pages.length && !d.file)) return;
+      if (pages.length ? pages.some(p => paper(pageGroup(d, p))) : paper(docGroupOf(d))) (d.tagList || Object.keys(d.tags || {})).forEach(t => add(t, d.id));
+      pages.forEach(p => { if (p && p.targets && paper(pageGroup(d, p))) p.targets.forEach(t => add(t, d.id)); });
+    });
+    const has = name => {
+      const n = String(name || '').trim();
+      if (!n) return false;
+      if (exact.has(n)) return true;
+      const x = ranges.size ? split(n) : null, r = x && ranges.get(x.pre);
+      return !!r && r.some(([lo, hi]) => x.num >= lo && x.num <= hi);
+    };
+    return { has, codes, segs, any: !!(exact.size || ranges.size || codes.size || segs.size), loose: loose.size };
+  }
+  // The shots of one cave, all of them: [{ a, b, code, scan? }] (scan: known to have one) → [true | false], in the same order.
+  // A shot has a scan when both its stations have one, or its survey or segment has. With one station only, it is the
+  // shot that ties a survey to another one: it was written down with its own survey, so the station that is not the
+  // other survey's decides (when both or neither are shared, the one named like most of the survey's stations).
+  function scanShots(cover, shots, segIdx) {
+    const at = new Map(), names = new Map();
+    const pre = n => { const m = /^(.*?)\d+[^\d]*$/.exec(n); return m ? m[1] : n; };
+    shots.forEach(s => [s.a, s.b].forEach(n => {
+      if (!n) return;
+      let c = at.get(n); if (!c) at.set(n, c = new Set());
+      if (c.has(s.code)) return;
+      c.add(s.code);
+      let k = names.get(s.code); if (!k) names.set(s.code, k = new Map());
+      k.set(pre(n), (k.get(pre(n)) || 0) + 1);
+    }));
+    return shots.map(s => {
+      if (s.scan || cover.codes.has(s.code)) return true;
+      if (cover.segs.size && segIdx && (segIdx.shot.get(s.a + '|' + s.b) || []).some(id => cover.segs.has(id))) return true;
+      const A = cover.has(s.a), B = cover.has(s.b);
+      if (A === B) return A;
+      const yes = A ? s.a : s.b, no = A ? s.b : s.a;
+      if (!no) return true;
+      const ty = at.get(yes).size > 1, tn = at.get(no).size > 1;
+      if (ty !== tn) return tn;
+      const k = names.get(s.code);
+      return k.get(pre(yes)) > k.get(pre(no));
+    });
+  }
   // What a proposal is about: its entry's target (notes, leads, survey versions carry one).
   function proposalTarget(p) {
     const e = p && p.entry;
@@ -3191,7 +3260,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     pageZoom, pageKeepIn, DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
-    segmentsOf, segmentIndex, segmentsAt, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
+    segmentsOf, segmentIndex, segmentsAt, scanCover, scanShots, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,
     liveFeatures, liveGroups, groupPath, PROCESS_GROUP_KIND, PROCESS_GROUP_NAME, processGroup, processAreas, areaRing, areaRingKey, processAreaState, presetClean, PROCESS_PRESETS, livePresets, featuresGeoJSON, featuresKML, featuresGPX, flexTag, makeFlexTag,

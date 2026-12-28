@@ -828,7 +828,8 @@
                     <button type="button" data-mode="depth" onclick="window._setCaveColourMode('depth')" title="By depth below ground: the 3D terrain straight above each point, less its height. One range across all loaded caves" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;">Depth</button>
                     <button type="button" data-mode="hard" onclick="window._setCaveColourMode('hard')" title="By passage difficulty from the measured LRUDs: narrow (blue), low (red), both (magenta), steep (green), as in the portable viewer" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;">Difficulty</button>
                     <button type="button" data-mode="review" onclick="window._setCaveColourMode('review')" title="By the open project's review state: segments checked against the notes, partly, not checked, waiting for review, confirmed problems" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;">Review</button>
-                    <button type="button" data-mode="segment" onclick="window._setCaveColourMode('segment')" title="Each segment of the open project (shots surveyed together) in its own colour; neighbours always differ" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;border-radius:0 4px 4px 0;">Segments</button>
+                    <button type="button" data-mode="segment" onclick="window._setCaveColourMode('segment')" title="Each segment of the open project (shots surveyed together) in its own colour; neighbours always differ" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;">Segments</button>
+                    <button type="button" data-mode="scan" onclick="window._setCaveColourMode('scan')" title="By survey scans in the open project: green has one, red is missing" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;border-radius:0 4px 4px 0;">Scans</button>
                   </div>
                 </div>
                 <div id="lp-cave-colour-legend" style="display:none; margin-top:4px;"></div>
@@ -1865,6 +1866,7 @@
 <script src="client/src/modules/project-inbox.js"></script>  <!-- a phone's file in the project's Inbox -->
 <script src="client/src/modules/project.js"></script>
 <script src="client/src/modules/project-segments.js"></script>
+<script src="client/src/modules/project-scans.js"></script>  <!-- Colour by → Scans: which shots have a survey scan -->
 <script src="client/src/modules/project-workspace.js"></script>
 <!-- 📁 Project: the Projects list, the open project's overview -->
 <script src="client/src/modules/caltopo-match.js"></script>  <!-- which project surface features are on the CalTopo map (📁 Project, 📍 Surface) -->

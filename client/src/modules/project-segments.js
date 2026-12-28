@@ -148,6 +148,7 @@
   function changed(e) {
     if (e && e.op === 'trip.set') { if (dockOpen() && seg.sel) renderDock(); return; }      // only the card's Same trip line changes
     if (e && !/^(segment\.|accept$|reject$|note\.|lead\.|doc\.|survey\.version|cave\.)/.test(e.op)) return;
+    if (window._pjScans) window._pjScans.changed();       // Colour by → Scans (project-scans.js)
     seg.info.clear();
     if (seg.sel && !(pj.P.segments[seg.sel.sid] && !pj.P.segments[seg.sel.sid].removed)) seg.sel = null;
     if (dockOpen()) renderDock();

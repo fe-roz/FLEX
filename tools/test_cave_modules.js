@@ -183,7 +183,7 @@ const L4 = (l, r, u, d) => ({ l, r, u, d });
   ok('defaultDisplayOptions: no surveys -> one default colour', o2.surveyColors[''] === '#00e5ff');
   const many = X.defaultDisplayOptions({ surveys: Array.from({ length: 20 }, (_, i) => ({ code: 'S' + i })) });
   ok('palette wraps', many.surveyColors.S15 === X.SURVEY_PALETTE[0]);
-  ok('colour modes', X.CAVE_COLOUR_MODES.join() === 'survey,elev,depth,hard,review,segment');
+  ok('colour modes', X.CAVE_COLOUR_MODES.join() === 'survey,elev,depth,hard,review,segment,scan');
   const pr = vals => vals.length ? { lo: Math.min(...vals), hi: Math.max(...vals) } : null;
   ok('fitColourRange: elevation as is', JSON.stringify(X.fitColourRange([5, 9], 'elev', pr)) === '{"lo":5,"hi":9}');
   ok('fitColourRange: depth starts at the surface', X.fitColourRange([-3, 40], 'depth', pr).lo === Math.min(0, 40 - 1) && X.fitColourRange([-3, 40], 'depth', pr).hi === 40);

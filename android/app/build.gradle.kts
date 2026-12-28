@@ -13,8 +13,8 @@ android {
         applicationId = "com.feroz.flexfield"
         minSdk        = 26
         targetSdk     = 34
-        versionCode   = 7
-        versionName   = "2.5"
+        versionCode   = 8
+        versionName   = "2.6"
 
         // ML Kit's on-device text reader (scan import) is native code, ~11 MB
         // per ABI. Phones are ARM; drop this line to build for an x86 emulator.

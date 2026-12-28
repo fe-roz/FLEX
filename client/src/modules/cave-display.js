@@ -55,7 +55,9 @@ export const STATION_REACH_M         = 30.48;  // a click at a station this clos
 // 'review' / 'segment': by the open project's segments — their review state,
 // or a colour each (project-segments.js sets window._caveShotColour; without
 // it, survey colours).
-export const CAVE_COLOUR_MODES = ['survey', 'elev', 'depth', 'hard', 'review', 'segment'];
+// 'scan': shots, dots and walls by whether the open project has a survey scan of
+// them (project-scans.js sets window._caveScans).
+export const CAVE_COLOUR_MODES = ['survey', 'elev', 'depth', 'hard', 'review', 'segment', 'scan'];
 
 // The range the colour ramp spans for a set of values: the 2nd–98th percentile
 // (percentileRange, cave-layers.js); depth always starts at the surface.
@@ -369,6 +371,7 @@ export function setupCaveDisplay({
     const dopt = imp.displayOptions || defaultDisplayOptions(imp.parsed);
     if (typeof convertFn !== 'function' || (!force && dopt.showStations === false)) return;
     const colourAt = _caveColourAt(imp, convertFn), hard = state.colourMode === 'hard';
+    const scan = _caveScan(imp), scanColour = s => { const c = scan.station(s.name, s.survey || ''); return new Cesium.Color(c[0], c[1], c[2], 1); };
     const base = Cesium.Color.fromCssColorString(dopt.stationColor || '#ffeb3b');
     const hardColour = st => { const c = whRgb(lrudWH(stationEffectiveLrud(imp, st))); return new Cesium.Color(c[0], c[1], c[2], 1); };
     const withShots = new Set(imp.parsed.segments.map(sg => sg.survey));
@@ -386,7 +389,7 @@ export function setupCaveDisplay({
       const pos = convertFn(s.n, s.e, s.v);
       if (!pos) continue;
       dots.push({
-        position: pos, color: hard ? hardColour(s) : colourAt ? colourAt(pos, 1) : base, label: s.name || '',
+        position: pos, color: scan ? scanColour(s) : hard ? hardColour(s) : colourAt ? colourAt(pos, 1) : base, label: s.name || '',
         id: lazyPick(() => _stationEnt(imp, s, pos)),
       });
     }
@@ -395,7 +398,8 @@ export function setupCaveDisplay({
     });
   }
 
-  const _caveHookMode = () => state.colourMode === 'review' || state.colourMode === 'segment';
+  const _caveHookMode = () => state.colourMode === 'review' || state.colourMode === 'segment' || state.colourMode === 'scan';
+  const _caveScan = imp => state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
   let _caveColourRange = null;            // { lo, hi } metres: elevation, or depth below ground
 
   // Every loaded cave's stations in the current mode → the shared range.
@@ -450,8 +454,9 @@ export function setupCaveDisplay({
     if (!lg) return;
     if (state.colourMode === 'survey' || !_caveImports.length) { lg.style.display = 'none'; return; }
     if (_caveHookMode()) {
-      const h = typeof window._caveReviewLegendHtml === 'function' ? window._caveReviewLegendHtml(state.colourMode) : '';
-      lg.innerHTML = h || `<div style="font-size:9px;opacity:0.6;margin-top:2px;">Open a project to colour by its review state.</div>`;
+      const scan = state.colourMode === 'scan', legend = scan ? window._caveScanLegendHtml : window._caveReviewLegendHtml;
+      const h = typeof legend === 'function' ? legend(state.colourMode) : '';
+      lg.innerHTML = h || `<div style="font-size:9px;opacity:0.6;margin-top:2px;">Open a project to colour by its ${scan ? 'survey scans' : 'review state'}.</div>`;
       lg.style.display = 'block';
       return;
     }
@@ -497,6 +502,7 @@ export function setupCaveDisplay({
     lg.style.display = html ? 'block' : 'none';
   }
   window._caveColourModeNow = () => state.colourMode;
+  window._caveColourLegend = _renderCaveColourUI;
   window._setCaveColourMode = function(mode) {
     state.colourMode = CAVE_COLOUR_MODES.includes(mode) ? mode : 'survey';
     // Depth again: try caves whose terrain read failed once more.
@@ -604,7 +610,8 @@ export function setupCaveDisplay({
       // turns into the clicked shot's info (see cave-layers.js).
       const dopt = imp.displayOptions || defaultDisplayOptions(imp.parsed);
       const colourAt = _caveColourAt(imp, convertFn), hard = state.colourMode === 'hard';
-      const review = _caveHookMode() && typeof window._caveShotColour === 'function' ? window._caveShotColour(imp, state.colourMode) : null;
+      const scan = _caveScan(imp);
+      const review = scan ? scan.shot : _caveHookMode() && state.colourMode !== 'scan' && typeof window._caveShotColour === 'function' ? window._caveShotColour(imp, state.colourMode) : null;
       const chains = [], allPos = [];
       for (const seg of imp.parsed.segments) {
         if (dopt.hiddenSurveys && dopt.hiddenSurveys[seg.survey]) continue;
@@ -621,7 +628,7 @@ export function setupCaveDisplay({
         const eff = hard ? new Map(seg.points.map((p, i) => [p, effectiveLrud(imp, p, seg.points[i - 1])])) : null;
         const flush = () => {
           if (runPos.length >= 2 && review) {
-            // Review: a line per shot, coloured by the state of what it belongs to.
+            // Review, scans: a line per shot, coloured by the state of what it belongs to.
             for (let k = 0; k + 1 < run.length; k++) {
               const A = run[k], B = run[k + 1], pos = [runPos[k], runPos[k + 1]];
               const c = review(A.name, B.name, seg.survey || '') || [0.4, 0.42, 0.45];

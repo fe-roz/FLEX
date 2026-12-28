@@ -530,7 +530,7 @@
       </details>
       <details class="help-sec">
         <summary class="help-section">DISPLAY AND FOCUS</summary>
-        <div class="help-row"><span class="help-icon">🎨</span><span class="help-desc">Colour by survey / elevation / depth / difficulty (narrow blue, low red, steep green).</span></div>
+        <div class="help-row"><span class="help-icon">🎨</span><span class="help-desc">Colour by survey / elevation / depth / difficulty (narrow blue, low red, steep green) / survey scans (green: have one, red: missing).</span></div>
         <div class="help-row"><span class="help-icon">🧱</span><span class="help-desc">Walls: On = one see-through layer, the nearest, at the opacity you set · Ghost = see-through, every layer, with sliders for strength, edges and depth fade · Off.</span></div>
         <div class="help-row"><span class="help-icon">👁</span><span class="help-desc">Show or hide stations (with their names), leads, inventories, area names, tracks and imported layers. Choose imagery and terrain.</span></div>
         <div class="help-row"><span class="help-icon">⛰️</span><span class="help-desc">Terrain → <b>Underside</b>: how solid the inside of the ground is. What is behind a ridge, or above you when you look up from underground, is covered that much; what is inside the ridge shows as before. 0 % = everything shows through.</span></div>
@@ -2935,6 +2935,7 @@ const COLOUR_MODES = [
   { key: 'elev',   name: 'Elevation' },
   { key: 'cover',  name: 'Depth below ground' },
   { key: 'hard',   name: 'Difficulty (LRUD + steepness)' },
+  { key: 'scan',   name: 'Survey scans' },
 ];
 let colourMode = dispGet('colourMode');   // a new map: by elevation
 let caveLines = null;                       // one LineSegments for every shot
@@ -2995,6 +2996,8 @@ function colourVertices(obj, baseKey, mode) {
   let rgb = obj.userData[baseKey];
   if (obj.userData.rgbOverride) {
     rgb = obj.userData.rgbOverride;           // a route is showing its difficulty on the walls
+  } else if (mode === 4) {
+    rgb = scanColours(obj);
   } else if (mode === 3) {
     rgb = obj === caveLines ? difficultyLineColours() : difficultyWallColours(obj);
   } else if (mode !== 0) {
@@ -3026,9 +3029,10 @@ function applyWallColours() {
 function applyColourMode() {
   if (caveLines) colourVertices(caveLines, 'baseCol', colourMode);
   applyWallColours();
-  const R = (colourMode === 1 || colourMode === 2) ? colourRange(colourMode) : null, c = new THREE.Color();
+  const R = (colourMode === 1 || colourMode === 2) ? colourRange(colourMode) : null, c = new THREE.Color(), scan = colourMode === 4 ? scanData() : null;
   stationMap.forEach(st => {
-    st._dispColor = colourMode === 3 ? '#' + stationHardColor(st, c).getHexString()
+    st._dispColor = scan ? '#' + SCAN_COLOURS[scan.station(st)].getHexString()
+      : colourMode === 3 ? '#' + stationHardColor(st, c).getHexString()
       : colourMode ? '#' + rampColor(depthT(colourMode, depthValue(colourMode, st.pos.x, st.pos.y, st.pos.z), R), c).getHexString()
       : st.hexColor;
     if (st._mesh && st._mesh !== _selMesh) st._mesh.material.color.set(st._dispColor);
@@ -3043,6 +3047,7 @@ function applyColourMode() {
 }
 
 function updateDepthLegend() {
+  const mkEl = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
   const el = document.getElementById('depth-legend');
   if (!el) return;
   const hardEl = document.getElementById('dl-hard');
@@ -3073,6 +3078,20 @@ function updateDepthLegend() {
     el.classList.add('show');
     return;
   }
+  if (colourMode === 4) {
+    const d = scanData(), pc = d.len ? Math.min(100, Math.max(d.got > 0 ? 1 : 0, d.got < d.len ? Math.min(99, Math.round(100 * d.got / d.len)) : 100)) : 0;
+    document.getElementById('dl-title').textContent = 'Survey scans';
+    hardEl.textContent = '';
+    (d.known ? [[2, `Have a scan (${pc}%)`], [1, 'Missing'], ...(d.grey ? [[0, 'Cave not in the project']] : [])]
+             : [[0, ffReady ? 'This map was made without scans' : 'Reading the scans…']]).forEach(([k, label]) => {
+      const r = mkEl('div', 'dl-hrow'), chip = mkEl('span', 'dl-chip');
+      chip.style.background = '#' + SCAN_COLOURS[k].getHexString();
+      r.append(chip, mkEl('span', '', label)); hardEl.appendChild(r);
+    });
+    showBar(false);
+    el.classList.add('show');
+    return;
+  }
   showBar(true);
   const R = colourMode ? colourRange(colourMode) : null;
   if (!colourMode || !R) { el.classList.remove('show'); return; }
@@ -3095,10 +3114,89 @@ document.getElementById('btn-colour').addEventListener('click', () => {
   if (!stationMap.size && !caveLines) return;
   let next = (colourMode + 1) % COLOUR_MODES.length;
   if (next === 2 && !_hgrid) next = 3;           // no terrain: no depth below ground
+  if (next === 4 && !scanData().known) next = 0;  // a map made without scans can't say what is missing
   colourMode = next;
   applyColourMode();
   showToast('Colour: ' + COLOUR_MODES[colourMode].name);
 });
+
+// ── Survey scans (🌈 fifth mode) ────────────────────────────────────────────
+// Green: the shot has a survey scan in the project (FL.scanCover / scanShots, the desktop's rules); red: none. Grey where
+// this map can't tell: it was made without documents (a scan added on this phone does not make the rest "missing"), or
+// the cave is not linked to the project. Worked out only when shown, and again after the documents changed.
+const SCAN_COLOURS = [RAMP_UNKNOWN, new THREE.Color('#ff3b47'), new THREE.Color('#3ccf6e')];   // can't tell, missing, has one
+let _scan = null;
+function scanData() {
+  if (_scan && _scan.D === ffD && _scan.P === ffP && _scan.lines === caveLines && _scan.links === ffLinks) return _scan;
+  const known = !!ffPid && (!!(ffExp && ffExp.entries.length) || FL.docsOf(ffD, ffP).some(d => { const e = ffD.byId.get(d.history[0]); return e && e.dev !== ffDev; }));
+  const nSeg = caveLines ? caveLines.geometry.attributes.position.count / 2 : 0, flags = new Uint8Array(nSeg), caves = new Map();
+  const caveOf = name => {
+    let c = caves.get(name);
+    if (!c) { const cid = known ? ffLinks.byName[name] : null; caves.set(name, c = cid ? { cover: FL.scanCover(ffD, cid), segs: FL.segmentIndex(ffP, cid), shots: [], at: [] } : { shots: [], at: [] }); }
+    return c;
+  };
+  const nameOf = v => { const st = _segKeys[v] != null ? stationMap.get(_segKeys[v]) : null; return st ? st.name : ''; };
+  for (let s = 0; s < nSeg; s++) {
+    const sv = _segSurvey[s], c = caveOf(sv.cave);
+    c.shots.push({ a: nameOf(2 * s), b: nameOf(2 * s + 1), code: sv.code, scan: sv.scans[s - sv.first] }); c.at.push(s);
+  }
+  let len = 0, got = 0, grey = false;
+  const S = nSeg ? caveLines.geometry.attributes.position.array : null;
+  caves.forEach(c => {
+    if (!c.cover) { grey = grey || c.shots.length > 0; return; }
+    FL.scanShots(c.cover, c.shots, c.segs).forEach((yes, i) => {
+      const s = c.at[i], o = 6 * s, L = Math.hypot(S[o + 3] - S[o], S[o + 4] - S[o + 1], S[o + 5] - S[o + 2]);
+      flags[s] = yes ? 2 : 1; len += L; if (yes) got += L;
+    });
+  });
+  const station = st => {
+    const c = caveOf(st.cave || '');
+    if (!c.cover) return 0;
+    return c.cover.has(st.name) || c.cover.codes.has(FL.surveyCode(st.surveyName)) || (c.segs.station.get(st.name) || []).some(id => c.cover.segs.has(id)) ? 2 : 1;
+  };
+  return (_scan = { D: ffD, P: ffP, lines: caveLines, links: ffLinks, known, flags, len, got, grey, station });
+}
+// Per vertex of the lines or the walls: the colour of its shot.
+function scanColours(obj) {
+  const d = scanData();
+  if (obj.userData.scanOf === d) return obj.userData.baseCol_m4;
+  const n = obj.geometry.attributes.position.count, out = new Float32Array(n * 3), wall = obj === caveLines ? null : scanWallFlags(obj, d);
+  for (let v = 0; v < n; v++) SCAN_COLOURS[wall ? wall[v] : d.flags[v >> 1]].toArray(out, 3 * v);
+  obj.userData.scanOf = d;
+  return (obj.userData.baseCol_m4 = out);
+}
+// The walls' answer per vertex. A vertex at a station stands on two shots' walls, and the shot map picks either: where a
+// triangle's corners disagree, the shot its three corners fit best decides for it, so a box of one shot is one colour
+// (corners that triangles of both sides share, as in a round tube, keep the map's pick).
+function scanWallFlags(wm, d) {
+  const map = wallShotMap(), n = wm.geometry.attributes.position.count, F = new Uint8Array(n), I = passageMesh.userData.fullIndex;
+  if (!map) return F;
+  for (let v = 0; v < n; v++) F[v] = map.segIdx[v] < 0 ? 0 : d.flags[map.segIdx[v]];
+  const P = wm.geometry.attributes.position.array, says = new Uint8Array(n), odd = new Uint8Array(n);
+  let at = null;                              // station → its shots
+  const shotsAt = s => [_segKeys[2 * s], _segKeys[2 * s + 1]].flatMap(k => (k != null && at.get(k)) || [s]);
+  for (let i = 0; i + 2 < I.length; i += 3) {
+    const t = [I[i], I[i + 1], I[i + 2]];
+    let f = F[t[0]];
+    if (F[t[1]] !== f || F[t[2]] !== f) {
+      if (!at) { at = new Map(); for (let v = 0; v < _segKeys.length; v++) { const k = _segKeys[v]; if (k != null) { if (!at.has(k)) at.set(k, []); at.get(k).push(v >> 1); } } }
+      let best = Infinity;
+      new Set(t.flatMap(v => (map.segIdx[v] < 0 ? [] : shotsAt(map.segIdx[v])))).forEach(s => {
+        const x = t.reduce((a, v) => a + map.shotFit(s, P[3 * v], P[3 * v + 1], P[3 * v + 2]), 0);
+        if (x < best) { best = x; f = d.flags[s]; }
+      });
+      t.forEach(v => { odd[v] = 1; });
+    }
+    t.forEach(v => { says[v] |= 1 << f; });
+  }
+  for (let v = 0; v < n; v++) if (odd[v] && (says[v] === 1 || says[v] === 2 || says[v] === 4)) F[v] = says[v] >> 1;
+  return F;
+}
+let _scanTimer = 0;
+function scanRecolour() {                     // the documents or the caves' links changed
+  if (colourMode !== 4 || _scanTimer) return;
+  _scanTimer = setTimeout(() => { _scanTimer = 0; if (colourMode === 4) { applyColourMode(); if (routes.length) routeApplyAlpha(); } }, 0);
+}
 
 // ── Passage difficulty (🌈 fourth mode, and route colouring) ────────────────
 // From measured LRUDs only: width = L+R, height = U+D at each station. Three
@@ -3285,6 +3383,7 @@ const REACH_UNREACHED_ALPHA = 0.02;
 const REACH_HALF_MIN = 20, REACH_HALF_MAX = 3000;   // slider range, metres (log scale)
 let reach = null;                 // { origin, dist: Map(key → m), half }
 let caveEdges = [];               // [fromKey, toKey, length] per shot
+let _segSurvey = [];              // per line: its survey { cave, code, first, scans }
 let _segKeys = [];                // per line vertex: its station key (or null)
 let _segChain = [];               // per line segment: its chain (shots that follow on = one FLEX wall tube)
 let _caveAdj = null;
@@ -3478,7 +3577,8 @@ function wallShotMap() {
       for (let i = lo; i < hi; i++) { const v = order[i]; if (segIdx[v] >= 0 && !own.has(CH[segIdx[v]])) closest(v, own); }
     }
   }
-  wm.userData.segIdx = segIdx; wm.userData.segT = segT;
+  grid.clear();
+  wm.userData.segIdx = segIdx; wm.userData.segT = segT; wm.userData.shotFit = norm;
   return wm.userData;
 }
 
@@ -4950,11 +5050,11 @@ function renderToolsSheet() {
 // ── 🎨 Display: how things look, and what's shown ──
 function renderDisplaySheet() {
   sheetHead('Colour by');
-  sheetSeg(['Survey', 'Elev', 'Depth', 'Hard'], colourMode, i => {
+  sheetSeg(['Survey', 'Elev', 'Depth', 'Hard', 'Scans'], colourMode, i => {
     colourMode = i; applyColourMode();
     if (routes.length) routeApplyAlpha();
     rerenderSheet();
-  }, [false, false, !_hgrid, false]);
+  }, [false, false, !_hgrid, false, colourMode !== 4 && !scanData().known]);
   if (passageMesh || ffWallGroup.children.length) {
     sheetHead('Walls');
     sheetSeg(['On', 'Ghost', 'Off'], wallMode, i => { wallMode = i; applyWallMode(); if (routes.length) routeApplyAlpha(); rerenderSheet(); });
@@ -5615,6 +5715,7 @@ function ffReplay() {
     const name = ffCaveName(cid);
     if (name != null) ffState.caveUpdates[name] = ffP.caveUpdates[cid];
   });
+  scanRecolour();
   const mine = new Set(FL.docsOf(ffD, ffP, {}).map(d => d.id).concat(FL.docsOf(ffD, ffP, { deleted: true }).map(d => d.id)));
   ffLog = FL.sortEntries(ffEntries.proj.concat(ffEntries.docs.filter(e => mine.has(e.doc)), ffEntries.map));
 }
@@ -5823,6 +5924,7 @@ async function ffLinkOne(name) {
   }
   ffLinks.byName[name] = cid;
   ffLinks.byId[cid] = name;
+  _scan = null; scanRecolour();
   return true;
 }
 // Station ↔ cave id
@@ -6698,7 +6800,7 @@ function ffCompute() {
       const a = [L.a.x, L.a.y, L.a.z], b = [L.b.x, L.b.y, L.b.z], sh = sv.shots[L.i], r = ffShotReading(sh);
       out.lines.push([a, b]);
       out.shots.push({ from_name: String(L.from).trim(), to_name: String(L.to).trim(), from_xyz: a, to_xyz: b,
-                       length: r.len, azimuth: r.az, inclination: r.inc });
+                       length: r.len, azimuth: r.az, inclination: r.inc, scan: !!(sh.src && sh.src.doc) });      // (read from a scanned page)
     });
     res.pos.forEach((p, k) => {
       const name = k.slice(cave ? cave.length + 1 : 0);
@@ -6817,7 +6919,7 @@ function ffRebuildCave() {
   });
   document.querySelectorAll('#legend .leg-row').forEach(n => n.remove());
   const wm = passageMesh && passageMesh.userData.meshes && passageMesh.userData.meshes[0];
-  if (wm) wm.userData = {};                          // wall → shot map is per line set
+  if (wm) wm.userData = wm.userData.baseCol ? { baseCol: wm.userData.baseCol } : {};      // wall → shot map is per line set; the survey colours stay the wall's own
   buildCaveLines();
   // Mark field stations so the card can offer their survey.
   ffBuilt.forEach(sv => {
@@ -7551,6 +7653,7 @@ async function ffInit() {
   if (upd) ffApplyWallHiding();
   ffDecorateLeads();
   if (document.getElementById('fp-lead-list')) leadsRender();
+  scanRecolour();
 }
 
 uiStash();          // the GPS sheet's body and the terrain sliders wait off-screen
@@ -7650,7 +7753,7 @@ function buildCaveLines() {
   // Every shot goes into one LineSegments with per-vertex colours: one draw
   // call however big the cave, and 🌈 recolours it in place.
   const _segPos = [], _segCol = [];
-  _segKeys = []; _segChain = []; caveEdges = []; _caveAdj = null; routeEdges = null; _routeAdj = null;
+  _segKeys = []; _segSurvey = []; _segChain = []; caveEdges = []; _caveAdj = null; routeEdges = null; _routeAdj = null;
   let chainN = 0;
 
   surveys.forEach(sv => {
@@ -7660,6 +7763,7 @@ function buildCaveLines() {
     let drawn = false;
     // Station names are unique within a cave, not across caves.
     const cavePfx = sv.cave ? sv.cave + '|' : '';
+    const svRec = { cave: sv.cave || '', code: FL.surveyCode(sv.name), first: _segPos.length / 6, scans: [] };
 
     let lastTo = null;
     (sv.lines || []).forEach((line, li) => {
@@ -7668,6 +7772,7 @@ function buildCaveLines() {
       for (let k = 0; k + 1 < pts.length; k++) {
         _segPos.push(pts[k].x, pts[k].y, pts[k].z, pts[k + 1].x, pts[k + 1].y, pts[k + 1].z);
         _segCol.push(col.r, col.g, col.b, 1, col.r, col.g, col.b, 1);
+        _segSurvey.push(svRec); svRec.scans.push(!!(sv.shots && sv.shots[li] && sv.shots[li].scan));
       }
       drawn = true;
 
