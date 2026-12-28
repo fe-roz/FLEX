@@ -59,6 +59,12 @@ def shaped_ground(res=1.0, its=12, reach=12.0):
     z = 100 + 9 * np.sin(x / 31) * np.cos(y / 23) + (rng.random(len(x)) < 0.1) * rng.uniform(2, 15, len(x))
     kw = dict(csf_iterations=its, progress=lambda m: None, extent=(0, 0, 700, 600), return_valid=True)
     a, xb, yb, _, _, va = et.build_dem(x, y, z, res, **kw)
+    # the fill as it always was (scipy's interpolator, on every empty cell)
+    g0 = rng.uniform(0, 9, va.shape); g1 = np.where(va, g0, np.nan)
+    et.fill_empty_cells(g1, va)
+    from scipy.interpolate import NearestNDInterpolator
+    ok('fill: the same choice among equally near cells as scipy', np.array_equal(
+        g1[~va], NearestNDInterpolator(list(zip(*np.nonzero(va))), g0[va])(*np.nonzero(~va))))
     b, _, _, _, _, vb = et.build_dem(x, y, z, res, poly_utm=poly, reach_m=reach, **kw)
     X, Y = np.meshgrid(xb[:-1] + res / 2, yb[:-1] + res / 2, indexing='ij')
     ins = et.polygon_inside_grid(poly, xb[:-1] + res / 2, yb[:-1] + res / 2)
@@ -171,7 +177,7 @@ with tempfile.TemporaryDirectory() as td:
         et.main()
     text = log.getvalue()
     ok('export ran', out.exists(), text[-2000:])
-    z = zipfile.ZipFile(out)
+    z = zipfile.ZipFile(io.BytesIO(out.read_bytes()))
     meta = json.loads(z.read('caves.json'))['meta']
     ok('meta has the polygon', len(meta.get('area_polygon') or []) == len(L), meta)
     ok('log says nothing outside is exported', 'nothing outside it is exported' in text)
@@ -220,7 +226,7 @@ with tempfile.TemporaryDirectory() as td:
     import re
     m = re.search(r'Polygon: kept ([\d,]+) of ([\d,]+) points', text)
     ok('points outside the polygon not gridded', m and int(m.group(1).replace(',', '')) < 0.92 * int(m.group(2).replace(',', '')), text[-1500:])
-    z2 = zipfile.ZipFile(out2)
+    z2 = zipfile.ZipFile(io.BytesIO(out2.read_bytes()))
     ok('LiDAR export has a hillshade', 'tex_hs.jpg' in z2.namelist(), text[-1500:])
     hs2 = np.asarray(Image.open(io.BytesIO(z2.read('tex_hs.jpg'))).convert('L'))
     ok('LiDAR hillshade blanked outside', np.ptp(hs2[:6, -6:]) < 12)
@@ -235,7 +241,7 @@ with tempfile.TemporaryDirectory() as td:
         et.main()
     text = log.getvalue()
     names = [f'tex_hs_{c}_{r}.jpg' for r in range(2) for c in range(2)]
-    z3 = zipfile.ZipFile(out3)
+    z3 = zipfile.ZipFile(io.BytesIO(out3.read_bytes()))
     ok('a hillshade per tile', all(n in z3.namelist() for n in names), text[-1500:])
     cells = [float(v) for v in re.findall(r'\[4c/7\]\s+Hillshade cell ([\d.]+) m', text)]
     whole = float(re.search(r'\[4b/7\]\s+Hillshade cell ([\d.]+) m', text).group(1))
