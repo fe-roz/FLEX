@@ -381,7 +381,9 @@
   }
 
   // ── The chests on the map ───────────────────────────────────────────────────────────────────────────
-  const CHEST_WORLD_M = 1.2, CHEST_MIN_PX = 22, CHEST_MAX_PX = 32;       // a real-world size, held between two on-screen sizes
+  const CHEST_WORLD_M = 1.2, CHEST_MIN_PX = 22, CHEST_MAX_PX = 32, CHEST_FAR_PX = 12;       // a real-world size, held between two on-screen sizes; far away as small as a lead's mark
+  const CHEST_SIDE = 0.45;                        // how far right of its station a chest stands, in chest widths
+  const CHEST_NAME_M = 300;                       // names of chests are drawn within this distance, and only where they cover no nearer chest
   const S = { group: null, sprites: new Map(), shown: true, timer: null, ui: false };
   /** The chest, drawn on a canvas: an arched lid, a band and a lock, outlined and glowing so it reads on terrain, walls and dark cave. */
   function drawChest(g, S0) {
@@ -422,9 +424,9 @@
     const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false });
     if (W.FlexFx && FlexFx.patch) FlexFx.patch(mat);
     const sp = new THREE.Sprite(mat);
-    sp.center.set(-0.12, 0.5);                      // to the right of the station, so its dot, name and lead mark stay clear
+    sp.center.set(-CHEST_SIDE / aspect, 0.5);                      // to the right of the station, so its dot, name and lead mark stay clear
     sp.renderOrder = 3;
-    sp.userData = { inv: it.id, label, aspect, px: CHEST_MIN_PX, base: 1, st: null };
+    sp.userData = { inv: it.id, label, aspect, full: aspect, named: true, px: CHEST_MIN_PX, base: 1, st: null };
     return sp;
   }
   function dropSprite(sp) {
@@ -497,15 +499,27 @@
     S.timer = setTimeout(redraw, 0);
   }
   /** Every drawn frame: each chest is a real size held between two on-screen sizes (like the lead marks), and as faint as its station is (a route or reach dims the rest of the cave). */
+  const sizeV = typeof THREE === 'undefined' ? null : new THREE.Vector3();
   function size() {
     if (!S.group || !S.group.visible || !S.sprites.size) return;
-    const h = renderer.domElement.clientHeight || window.innerHeight || 1, tanH = 2 * Math.tan(camera.fov * Math.PI / 360);
-    S.sprites.forEach(sp => {
-      const dist = Math.max(0.01, camera.position.distanceTo(sp.position));
-      const px = Math.min(CHEST_MAX_PX, Math.max(CHEST_MIN_PX, CHEST_WORLD_M * h / (tanH * dist)));
-      const u = tanH * px / h, st = sp.userData.st, a = sp.userData.base * (st && st._reachAlpha != null ? st._reachAlpha : 1);
-      sp.scale.set(u * sp.userData.aspect, u, 1);
-      sp.userData.px = px;
+    const w = renderer.domElement.clientWidth || window.innerWidth || 1, h = renderer.domElement.clientHeight || window.innerHeight || 1, tanH = 2 * Math.tan(camera.fov * Math.PI / 360), all = [];
+    S.sprites.forEach(sp => { sp.userData.d = Math.max(0.01, camera.position.distanceTo(sp.position)); all.push(sp); });
+    all.sort((a, b) => a.userData.d - b.userData.d);
+    const boxes = [];
+    all.forEach(sp => {
+      const o = sp.userData, px = Math.min(CHEST_MAX_PX, Math.max(o.d <= CHEST_NAME_M ? CHEST_MIN_PX : CHEST_FAR_PX, CHEST_WORLD_M * h / (tanH * o.d)));
+      const u = tanH * px / h, st = o.st, a = o.base * (st && st._reachAlpha != null ? st._reachAlpha : 1);
+      let named = o.d <= CHEST_NAME_M;
+      if (named) {                                    // its name, unless that would cover a nearer chest or be covered by it
+        const v = sizeV.copy(sp.position).project(camera), x = (v.x + 1) / 2 * w + CHEST_SIDE * px, y = (1 - v.y) / 2 * h - (1 - sp.center.y) * px, x1 = x + px * o.full, y1 = y + px;
+        if (v.z <= 1) { named = !boxes.some(b => x < b[2] && x1 > b[0] && y + 2 < b[3] && y1 - 2 > b[1]); boxes.push([x, y, named ? x1 : x + px, y1]); }
+      }
+      if (o.named !== named) {                        // without it: the picture's left end, the chest alone
+        o.named = named; o.aspect = named ? o.full : 1;
+        sp.material.map.repeat.x = o.aspect / o.full; sp.center.x = -CHEST_SIDE / o.aspect;
+      }
+      sp.scale.set(u * o.aspect, u, 1);
+      o.px = px;
       if (sp.material.opacity !== a) sp.material.opacity = a;
     });
   }
@@ -1094,7 +1108,7 @@
   return Object.assign(Core, {
     visible, setVisible, refresh, redraw, changed, size, pick, open, closeCard, isOpen, go, at, stationLine, stationEdit, addHere,
     findMatches, describe, inverse, pagesPicked, exportData, entryForm, showPhotos, offMap, offMapDialog, addOffMap,
-    list: () => model().v, get, sprites: () => [...S.sprites.entries()].map(([id, sp]) => ({ id, x: sp.position.x, y: sp.position.y, z: sp.position.z, opacity: sp.material.opacity, visible: sp.visible && S.group.visible, label: sp.userData.label })),
+    list: () => model().v, get, sprites: () => [...S.sprites.entries()].map(([id, sp]) => ({ id, x: sp.position.x, y: sp.position.y, z: sp.position.z, opacity: sp.material.opacity, named: sp.userData.named, px: sp.userData.px, visible: sp.visible && S.group.visible, label: sp.userData.label })),
     hitPoint: id => {                                            // the middle of a chest on the page, in client pixels (for taps in tests)
       const sp = S.sprites.get(str(id));
       if (!sp) return null;

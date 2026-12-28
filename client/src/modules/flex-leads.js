@@ -128,17 +128,16 @@
   const mineAt = (imp, station) => { const t = FL.T.station(mineCid(imp), station); return mineRows().filter(x => x.target === t && (x.active || showClosed)); };
 
   // ── What a lead looks like on the map ──────────────────────────────────────
-  const shortText = (fields, station) => { const t = String((fields && fields.desc) || '').replace(/\s+/g, ' ').trim() || String(station || ''); return t.length > 26 ? t.slice(0, 25) + '…' : t; };
+  const shortText = (fields, station, max = 26) => { const t = String((fields && fields.desc) || '').replace(/\s+/g, ' ').trim() || String(station || ''); return t.length > max ? t.slice(0, max - 1) + '…' : t; };
   function look({ fields, station, faded, ground }) {
     const icon = typeof window._leadBillboardProps === 'function' ? window._leadBillboardProps() : null;
     const out = {};
-    if (icon) out.billboard = Object.assign({}, icon, { color: faded ? Cesium.Color.WHITE.withAlpha(0.45) : Cesium.Color.WHITE, scale: faded ? 0.75 : 1, disableDepthTestDistance: 5000 },
+    if (icon) out.billboard = Object.assign({}, icon, { color: faded ? Cesium.Color.WHITE.withAlpha(0.45) : Cesium.Color.WHITE, scale: faded ? 0.75 : 1, disableDepthTestDistance: 5000, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3000) },      // as far as a survey file's leads (cave-leads-labels.js)
       ground ? { pixelOffset: new Cesium.Cartesian2(0, -12) } : {});
     else out.label = { text: '?', font: 'bold 18px sans-serif', fillColor: Cesium.Color.fromCssColorString('#ffeb3b').withAlpha(faded ? 0.5 : 1), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
       style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -14), disableDepthTestDistance: 5000 };
-    const text = shortText(fields, station);
-    if (text && icon) out.label = { text, font: '12px sans-serif', fillColor: Cesium.Color.WHITE.withAlpha(faded ? 0.6 : 1), outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
-      style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, ground ? -40 : -28),
+    const text = shortText(fields, station, ground ? 26 : 60);       // at a station: station-marks.js cuts it
+    if (text && icon) out.label = { text, font: '600 15px sans-serif', showBackground: true, backgroundColor: Cesium.Color.fromCssColorString('#14181c'), backgroundPadding: new Cesium.Cartesian2(6, 4), fillColor: Cesium.Color.WHITE.withAlpha(faded ? 0.6 : 1), style: Cesium.LabelStyle.FILL, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, ground ? -40 : -28),
       distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 300), disableDepthTestDistance: 5000 };
     return out;
   }
@@ -173,6 +172,16 @@
     syncFile();
     v.scene.requestRender && v.scene.requestRender();
   }
+  // A file's leads and stations by name, made once a file: a big cave has a thousand leads at twenty thousand stations.
+  const indexes = new WeakMap();
+  function indexOf(list, keyOf) {
+    let I = list && indexes.get(list);
+    if (!list || (I && I.n === list.length)) return I ? I.by : new Map();
+    I = { n: list.length, by: new Map() }; list.forEach(x => { const k = keyOf(x); if (!I.by.has(k)) I.by.set(k, x); }); indexes.set(list, I);
+    return I.by;
+  }
+  const leadAt = (imp, st, d) => indexOf(imp.parsed.leads, l => l.station + '\n' + (l.d == null ? '' : l.d)).get(st + '\n' + d);
+  const stationAt = (imp, st) => indexOf(imp.parsed.stations, s => s.name).get(st) || A.stationsOf(imp, st)[0];
   /** The file's own markers: hidden once their lead was adopted and then closed or removed. */
   function syncFile() {
     const v = V();
@@ -184,10 +193,10 @@
         if (!e || !e.properties || !e.properties.isCaveLead) return;
         const st = e.properties.leadStation && e.properties.leadStation.getValue();
         const d = e.properties.leadD ? e.properties.leadD.getValue() : '';
-        const ld = (imp.parsed.leads || []).find(l => l.station === st && String(l.d == null ? '' : l.d) === d);
+        const ld = leadAt(imp, st, d);
         let gone = false;
         if (ld) {
-          const s = A.stationsOf(imp, st)[0];
+          const s = stationAt(imp, st);
           const ids = [A.exportLeadId(mineCid(imp), ld)];
           const cid = pj.pid ? A.caveFor(imp, s ? s.survey || '' : '') : null;
           if (cid) ids.push(A.exportLeadId(cid, ld));
@@ -243,9 +252,9 @@
     const imp = imps().find(i => i.name === pr('surveyName'));
     if (!imp) return null;
     const st = pr('leadStation'), d = pr('leadD') || '';
-    const ld = (imp.parsed.leads || []).find(l => l.station === st && String(l.d == null ? '' : l.d) === d);
+    const ld = leadAt(imp, st, d);
     if (!ld) return null;
-    const s = A.stationsOf(imp, st)[0];
+    const s = stationAt(imp, st);
     const pc = pj.pid ? A.caveFor(imp, s ? s.survey || '' : '') : null;
     return { ld, pc, own: A.exportLeadId(pc || mineCid(imp), ld) };
   }

@@ -163,9 +163,9 @@
     const off = p.surface ? -12 : 0;
     return {
       billboard: { image: chestIcon(), width: ICON_PX, height: ICON_PX, verticalOrigin: C.VerticalOrigin.BOTTOM, color: C.Color.WHITE.withAlpha(fade),
-        pixelOffset: new C.Cartesian2(ICON_PX * 0.6, off), disableDepthTestDistance: 5000 },
-      label: { text: markLabel(inv), font: '12px sans-serif', fillColor: C.Color.WHITE.withAlpha(inv.stale ? 0.7 : 1), outlineColor: C.Color.BLACK, outlineWidth: 3,
-        style: C.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: C.VerticalOrigin.BOTTOM, pixelOffset: new C.Cartesian2(ICON_PX * 0.6, off - ICON_PX - 2),
+        pixelOffset: new C.Cartesian2(ICON_PX * 0.6, off), disableDepthTestDistance: 5000, distanceDisplayCondition: new C.DistanceDisplayCondition(0, 3000) },
+      label: { text: markLabel(inv), font: '600 15px sans-serif', showBackground: true, backgroundColor: C.Color.fromCssColorString('#14181c'), backgroundPadding: new C.Cartesian2(6, 4), fillColor: C.Color.WHITE.withAlpha(inv.stale ? 0.7 : 1),
+        style: C.LabelStyle.FILL, verticalOrigin: C.VerticalOrigin.BOTTOM, pixelOffset: new C.Cartesian2(ICON_PX * 0.6, off - ICON_PX - 6),
         distanceDisplayCondition: new C.DistanceDisplayCondition(0, 300), disableDepthTestDistance: 5000 },
     };
   }

@@ -1,6 +1,7 @@
 // Browser check of leads, inventories and rigging at cave stations (station-marks.js), in the whole app with a real Cesium
-// globe and made-up data: the station under a lead can be selected, a station with several things shows all of them, and
-// each of them opens with a click. Not part of tools/test_*.js; what it needs and its options: cave_app.js.
+// globe and made-up data (leads in the survey file, as a Breakout import has them, and leads, rigging and inventories added
+// by hand at the same and at close stations): each thing has its own place and name, nothing covers anything at any distance,
+// each opens with a click, and the station under them can be selected. Not part of tools/test_*.js; what it needs and its options: cave_app.js.
 //
 //   node tools/browser_menu/check_station_marks.js
 'use strict';
@@ -10,13 +11,47 @@ const lead = (id, st, desc) => ({ op: 'lead.set', lead: id, target: at(st), fiel
 const inv = (id, st, name) => ({ op: 'inv.set', inv: id, target: at(st), fields: { name, mode: 'log' }, prev: null });
 const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High window'), lead('L3', 'P30_52', 'Wet dig'), lead('L4', 'P30_52', 'Side passage'),
   inv('I1', 'P30_52', 'Rope bag'), { op: 'rig.set', rig: 'R1', target: at('P30_52'), fields: { where: 'Short drop', rope: 20 } },
-  lead('L5', 'P30_54', 'Dome'), inv('I2', 'P30_54', 'Dry box'), inv('I3', 'P30_54', 'Drill kit')];
+  lead('L5', 'P30_54', 'Dome'), inv('I2', 'P30_54', 'Dry box'), inv('I3', 'P30_54', 'Drill kit'),
+  // a crowd: neighbouring stations with several things each
+  lead('L6', 'P40_50', 'Added by hand'), lead('L7', 'P40_52', 'Pit, needs rope'), inv('I4', 'P40_52', 'Bolt kit'), inv('I5', 'P41_51', 'Food box'),
+  { op: 'rig.set', rig: 'R2', target: at('P40_50'), fields: { where: 'First drop', rope: 20, inplace: 'Yes' } }, { op: 'rig.set', rig: 'R3', target: at('P40_52'), fields: { where: 'Second drop', rope: 30, inplace: 'No' } }];
+const FILE = [['P40_50', 'Tight crawl, air'], ['P40_50', 'Climb to a window'], ['P40_51', 'Wet dig below'], ['P40_52', 'Side crawl'], ['P41_51', 'Dome lead'], ['P41_52', 'Low airspace'], ['P39_51', 'Breakdown'], ['P39_51', 'Canyon continues']]
+  .concat(Array.from({ length: 60 }, (_, i) => [`P${i}_${(i * 7 + 3) % 100}`, 'Going lead ' + i])).concat(Array.from({ length: 9 }, (_, i) => ['P20_20', 'Hole ' + i]));
+const extra = FILE.map(([s, d]) => `;LEAD\t${s}\t${JSON.stringify({ d, w: 1, h: 1, t: '2000-01-01' })}`).join('\n') + '\n';
 
 (async () => {
-  const { b, p, look, at: onPage, state, clear, shot } = await require('./cave_app.js')({ log: LOG });
+  const { b, p, look: fly, at: onPage, state, clear, shot } = await require('./cave_app.js')({ log: LOG, extra });
   await p.waitForFunction(() => window._stationMarks && window.cesiumViewer.dataSources.getByName('station-marks')[0], null, { timeout: 20000 });
+  // Every icon and name of the leads, rigging and inventories on the screen, as Cesium draws them.
+  const marks = () => p.evaluate(() => {
+    const v = window.cesiumViewer, now = Cesium.JulianDate.now(), g = x => (x && x.getValue ? x.getValue(now) : x), c = document.createElement('canvas').getContext('2d'), out = [], r0 = v.canvas.getBoundingClientRect(); c.font = '12px sans-serif';
+    const prop = (e, k) => g(e.properties && e.properties[k]);
+    const add = (e, ds) => {
+      if (!e.show || (ds && !ds.show) || !(prop(e, 'isCaveLead') || prop(e, 'stationName') || prop(e, 'isInventory')) || prop(e, 'isRope')) return;
+      const q = g(e.position), w = q && Cesium.SceneTransforms.worldToWindowCoordinates(v.scene, q), d = q && Cesium.Cartesian3.distance(q, v.camera.positionWC); if (!w || w.x < 0 || w.y < 0 || w.x > v.canvas.clientWidth || w.y > v.canvas.clientHeight) return;
+      const o = { id: e.id, st: prop(e, 'leadStation') || prop(e, 'stationName') || null, mark: !!prop(e, 'isStationMark'), kind: prop(e, 'isCaveLead') || prop(e, 'leadId') ? 'lead' : prop(e, 'isRigMark') ? 'rope' : prop(e, 'isInventory') ? 'chest' : 'mark', px: r0.left, py: r0.top };
+      const near = b => { const n = g(b.distanceDisplayCondition); return !n || d < n.far; }, on = b => b && g(b.show) !== false && near(b), box = (b, W, H) => { const f = g(b.pixelOffset) || { x: 0, y: 0 }, h = g(b.horizontalOrigin) || 0, t = g(b.verticalOrigin) || 0;
+        const l = w.x + f.x - (h === 1 ? 0 : h === -1 ? W : W / 2), y = w.y + f.y - (t === 1 ? H : t === -1 ? 0 : H / 2); return [l, y, l + W, y + H]; };
+      if (on(e.billboard) && e._smText) {                          // a name on its plate: with its icon
+        o.text = e._smText; o.name = box(e.billboard, g(e.billboard.width), g(e.billboard.height)); if (e._smItem) o.of = e._smItem.id;
+      } else if (on(e.billboard) && g(e.billboard.rotation) === undefined) o.icon = box(e.billboard, g(e.billboard.width), g(e.billboard.height));
+      if (on(e.label)) { const t = String(g(e.label.text)).split('\n'); o.text = t.join(' / '); o.name = box(e.label, Math.max(...t.map(x => c.measureText(x).width)), t.length * 14); }
+      if (o.icon || o.name) out.push(o);
+    };
+    v.entities.values.forEach(e => add(e)); ['pj-leads', 'flex-leads', 'pj-rigging', 'flex-inventories', 'station-marks'].forEach(n => { const ds = v.dataSources.getByName(n)[0]; if (ds) ds.entities.values.forEach(e => add(e, ds)); });
+    out.filter(o => o.of).forEach(o => { const m = out.find(x => x.id === o.of); if (m) { m.text = o.text; m.name = o.name; out.splice(out.indexOf(o), 1); } });
+    return out;
+  });
+  /** Which of them cover another by more than 2 px. */
+  const over = l => { const B = l.flatMap(o => [['icon', o.icon], [o.text, o.name]].filter(x => x[1]).map(([what, r]) => ({ what: o.st + ' ' + what, r }))), out = [];
+    B.forEach((a, i) => B.slice(0, i).forEach(b => { if (Math.min(a.r[2], b.r[2]) - Math.max(a.r[0], b.r[0]) > 2 && Math.min(a.r[3], b.r[3]) - Math.max(a.r[1], b.r[1]) > 2) out.push(a.what + ' / ' + b.what); })); return out; };
+  /** Click the middle of an icon or a name: { id or text } */
+  const clickOn = async (find, part = 'icon') => { const o = (await marks()).find(find); if (!o) return { missing: true }; const r = o[part]; return clickAt(null, o.px + (r[0] + r[2]) / 2, o.py + (r[1] + r[3]) / 2); };
+  /** Look at a station, and wait until the camera counts as stopped (a slow computer draws a frame a second). */
+  const look = async (...a) => { await p.evaluate(() => { window.__stop = 0; const e = window.cesiumViewer.camera.moveEnd, f = () => { window.__stop = 1; e.removeEventListener(f); }; e.addEventListener(f); });
+    await fly(...a); await p.waitForFunction(() => window.__stop, null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(150); };
   /** Click dx, dy pixels from a station. */
-  const clickAt = async (st, dx, dy) => { const [x, y] = await onPage(st, 'P30_60', 0); await p.mouse.click(x + dx, y + dy); await p.waitForTimeout(700);
+  const clickAt = async (st, dx, dy) => { const [x, y] = st ? await onPage(st, 'P30_60', 0) : [0, 0]; await p.mouse.click(x + dx, y + dy); await p.waitForTimeout(700);
     return Object.assign(await state(), await p.evaluate(() => { const e = window.cesiumViewer.selectedEntity, g = k => e && e.properties && e.properties[k] && e.properties[k].getValue(), vis = document.getElementById('flex-inspector');
       return { leadId: g('leadId') || null, invId: g('invId') || null, text: vis && vis.classList.contains('open') ? vis.innerText.replace(/\s+/g, ' ').slice(0, 900) : '' }; })); };
   const press = async sel => { await p.evaluate(sel => { const [q, t] = sel; const e = [...document.querySelectorAll(q)].filter(x => x.offsetParent && x.textContent.includes(t)); e[e.length - 1].click(); }, sel); await p.waitForTimeout(500);
@@ -37,30 +72,43 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
   ok('… and a click there opens the lead', s.leadId === 'L1', s);
 
   await clear(); await look('P30_52', 20); await shot('three-leads-chest-rope');
-  const drawn = await p.evaluate(() => { const E = window.cesiumViewer.dataSources.getByName('station-marks')[0].entities.values, v = x => x && x.getValue(Cesium.JulianDate.now());
-    return E.map(e => ({ st: e.properties.stationName.getValue(), icon: !!e.billboard, text: e.label ? v(e.label.text) : null })); });
-  ok('several things: one numbered "?" and one list', drawn.filter(d => d.st === 'P30_52').length === 2 && drawn.some(d => d.st === 'P30_52' && ['High window', 'Wet dig', 'Side passage', 'Rope bag'].every(t => (d.text || '').includes(t))), drawn);
-  ok('a station with one thing keeps its own marker', !drawn.some(d => d.st === 'P30_50'), drawn);
-  s = await clickAt('P30_52', -35, -22);
-  ok('the numbered "?" selects the station', s.level === 'station' && s.station === 'P30_52', s);
-  ok('… whose card lists every lead, the rigging and the inventory', ['High window', 'Wet dig', 'Side passage', 'Short drop', 'Rope bag'].every(t => s.text.includes(t)), s.text);
-  s = await press(['#pj-card .pj-item', 'Wet dig']);
-  ok('… each lead opens from there', s.leadId === 'L3', s);
+  const here = (await marks()).filter(o => o.st === 'P30_52' || o.kind === 'chest'), names = here.map(o => o.text);
+  ok('several things: each has its own icon and its own name', ['High window', 'Wet dig', 'Side passage', 'Rope bag'].every(t => names.includes(t)) && names.some(t => /^Short drop/.test(t)) && here.filter(o => o.text).every(o => o.icon), here);
+  ok('… and none covers another', !over(await marks()).length, over(await marks()));
+  for (const [t, id] of [['High window', 'L2'], ['Wet dig', 'L3'], ['Side passage', 'L4']]) {
+    s = await clickOn(o => o.text === t); ok('a click on the "?" of ' + t + ' opens that lead', s.leadId === id, s); await clear();
+  }
+  s = await clickOn(o => o.text === 'Wet dig', 'name'); ok('… and so does a click on its name', s.leadId === 'L3', s);
+  ok('… and its card has the other things', ['P30_52', 'High window', 'Side passage', 'Short drop', 'Rope bag'].every(t => s.text.includes(t)), s.text);
   await clear();
-  s = await clickAt('P30_52', 35, -22);
-  ok('the chest at the other end opens the inventory', s.invId === 'I1', s);
-  ok('… and its card has the other things', ['P30_52', 'High window', 'Wet dig', 'Side passage', 'Short drop'].every(t => s.text.includes(t)), s.text);
+  s = await clickOn(o => o.text === 'Rope bag'); ok('the chest opens the inventory', s.invId === 'I1', s);
   await clear();
-  s = await clickAt('P30_52', 0, -22);
-  ok('the carabiner between them opens the rigging note', /Short drop/.test(s.text) && /Rigging/.test(s.text) && !s.invId && !s.leadId, s);
+  s = await clickOn(o => /^Short drop/.test(o.text || '')); ok('the carabiner opens the rigging note', /Short drop/.test(s.text) && /Rigging/.test(s.text) && !s.invId && !s.leadId, s);
   await clear();
   s = await clickAt('P30_52', 0, 0);
   ok('the station itself can be clicked', s.level === 'station' && s.station === 'P30_52', s);
+  ok('… whose card lists every lead, the rigging and the inventory', ['High window', 'Wet dig', 'Side passage', 'Short drop', 'Rope bag'].every(t => s.text.includes(t)), s.text);
 
-  await clear(); await look('P30_54', 20); await shot('lead-two-chests');
-  s = await clickAt('P30_54', -17, -22); ok('one lead beside two chests: the lead', s.leadId === 'L5', s);
+  // A crowd of close stations, with leads from the survey file and things added by hand.
   await clear();
-  s = await clickAt('P30_54', 17, -20); ok('the numbered chest: the station', s.level === 'station' && s.station === 'P30_54', s);
+  for (const d of [12, 25, 60, 150, 400, 1200, 2600]) {
+    await look('P40_51', d); await p.waitForTimeout(400); await shot('crowd-' + d);
+    const l = await marks(), c = over(l);
+    ok(`a crowd from ${d} m: nothing covers anything`, l.length > 0 && !c.length, [c.length, c.slice(0, 5)]);
+    if (d === 25) ok('… and every one of them has its name', ['Added by hand', 'Tight crawl, air', 'Climb to a window', 'Wet dig below', 'Pit, needs rope', 'Side crawl', 'Bolt kit', 'Dome lead', 'Food box', 'Low airspace', 'Breakdown', 'Canyon continues'].every(t => l.some(o => o.text === t && o.icon)), l.map(o => o.text));
+  }
+  await look('P40_51', 3600); await p.waitForTimeout(400);
+  ok('beyond 3 km: no leads, no inventories, no rigging', !(await marks()).length, (await marks()).slice(0, 3));
+
+  await look('P40_51', 1200); await p.waitForTimeout(400);
+  const height = () => p.evaluate(() => Cesium.Cartesian3.distance(window.cesiumViewer.camera.positionWC, window._pjApi.stationPos('c1', 'P40_51')));
+  { const m = (await marks()).filter(o => o.mark && o.icon).sort((a, b) => (b.icon[2] - b.icon[0]) - (a.icon[2] - a.icon[0]))[0]; await p.mouse.click(m.px + (m.icon[0] + m.icon[2]) / 2, m.py + (m.icon[1] + m.icon[3]) / 2); await p.waitForTimeout(2500); }
+  ok('the mark of several stations: a click flies closer', await height() < 900, await height());
+
+  await clear(); await look('P20_20', 20);
+  s = (await marks()).filter(o => o.st === 'P20_20'); ok('many leads at one station: a short list with the rest as a number', s.length === 6 && s.some(o => o.text === '+4 more') && !over(s).length, s);
+  s = await clickOn(o => o.text === '+4 more', 'name'); ok('… and that selects the station', s.level === 'station' && s.station === 'P20_20', s);
+  await clear();
 
   // Right-click on a marker: what the station offers.
   { const [x, y] = await onPage('P30_50', 'P30_60', 0); await look('P30_50', 20); const [x1, y1] = await onPage('P30_50', 'P30_60', 0);
@@ -77,19 +125,24 @@ const LOG = [lead('L1', 'P30_50', 'Tight crawl'), lead('L2', 'P30_52', 'High win
     }
     window._pjApi.leadInSheet = on ? (c, ld) => c === 'c1' && ld.d === 'Tight crawl!' : undefined;
     S.refresh();
-    return { file: v0(v.entities.getById('madeFileLead').billboard.show), marks: v.dataSources.getByName('station-marks')[0].entities.values.filter(e => e.properties.stationName.getValue() === 'P30_50').length };
+    return v0(v.entities.getById('madeFileLead').billboard.show) !== false;
   }, on);
-  s = await twice(false); ok('a file lead beside another lead: numbered', s.file === false && s.marks === 2, s);
-  s = await twice(true); ok('… the same lead in the spreadsheet: one plain marker, not counted twice', s.file === false && s.marks === 0, s);
+  s = await twice(false); ok('a file lead beside another lead: both are there', s === true, s);
+  s = await twice(true); ok('… the same lead in the spreadsheet: one marker for both', s === false, s);
   await p.evaluate(() => { const v = window.cesiumViewer, imp = window._caveImports[0]; v.entities.removeById('madeFileLead'); imp.cesiumIds.pop(); imp.parsed.leads.pop(); window._stationMarks.refresh(); });
 
-  // Switches: with the leads off, the rigging and the chest keep one list and no numbered marker; everything comes back with them.
-  const count = () => p.evaluate(() => window.cesiumViewer.dataSources.getByName('station-marks')[0].entities.values.filter(e => e.properties.stationName.getValue() === 'P30_52').length);
-  await p.evaluate(() => window._setCaveLeadsVisible(false)); await p.waitForTimeout(200);
-  ok('leads switched off: no numbered marker left', await count() === 1, await count());
-  await p.evaluate(() => window._setCaveLeadsVisible(true)); await p.waitForTimeout(200);
-  ok('… and back on', await count() === 2, await count());
+  // Switches: with the leads off, the rigging and the chest close up; everything comes back with them.
+  await look('P30_52', 20);
+  const count = async () => (await marks()).filter(o => o.st === 'P30_52' && o.kind === 'lead' && o.icon).length;
+  await p.evaluate(() => window._setCaveLeadsVisible(false)); await p.waitForTimeout(300);
+  ok('leads switched off: none left', await count() === 0 && (await marks()).some(o => /^Short drop/.test(o.text || '')), await count());
+  await p.evaluate(() => window._setCaveLeadsVisible(true)); await p.waitForTimeout(300);
+  ok('… and back on', await count() === 3, await count());
+  // A marker drawn again without a word to this module gets its place at the next move of the camera.
+  await p.evaluate(() => { const e = window.cesiumViewer.dataSources.getByName('pj-leads')[0].entities.values.find(e => e.properties.leadId.getValue() === 'L3'); Object.assign(e, window._flexLeads.look({ fields: { desc: 'Wet dig' }, station: 'P30_52' })); });
+  await look('P30_52', 22); ok('a marker drawn again later is put back in its place', !over(await marks()).length, over(await marks()));
   const ms = await p.evaluate(() => { const t = performance.now(); for (let i = 0; i < 20; i++) window._stationMarks.refresh(); return ((performance.now() - t) / 20).toFixed(1); });
-  console.log(`${pass} passed, ${fail} failed · placing the markers after a change: ${ms} ms here`);
+  const ml = await p.evaluate(() => { const t = performance.now(); for (let i = 0; i < 20; i++) window._stationMarks.layout(); return ((performance.now() - t) / 20).toFixed(1); });
+  console.log(`${pass} passed, ${fail} failed · placing the markers after a change: ${ms} ms, after a move: ${ml} ms here`);
   await b.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
