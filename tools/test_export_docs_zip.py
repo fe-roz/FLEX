@@ -13,6 +13,8 @@ Pins down:
   * docs.json carries the log entries (doc.add with its kind, doc.pagetag naming a page by
     its sha256), the document groups and the per-document summary (kind, group, tagged pages);
   * every page image is a file of the zip, byte for byte, and inline in viewer.html;
+  * a large scanned page goes as a smaller WebP of the same size in pixels under its own
+    sha256 (export_pages.py), an inventory's photo as it is, and the project's file is untouched;
   * a page that is not there or is a PDF is left out without stopping the export.
 """
 import base64, hashlib, io, json, math, os, sys, tempfile, zipfile
@@ -124,6 +126,28 @@ with tempfile.TemporaryDirectory() as tmp:
         inl = json.loads(html[at:end])
         check('viewer.html carries the same entries, groups and the page images inline',
               len(inl['entries']) == 3 and len(inl['groups']) == 4 and all(base64.b64decode(inl['inline'][p['h'] + '.jpg']) == files[p['h']] for p in pages), list(inl))
+
+    # a large scanned page: a smaller copy goes, under the page's own hash
+    import export_pages, viewer_inline as vi
+    a = np.full((1200, 925, 3), 235, np.uint8); a[::40] = 90
+    a = np.clip(a + np.random.default_rng(1).integers(-12, 12, a.shape), 0, 255).astype(np.uint8)
+    def store(im, **kw):
+        b = io.BytesIO(); im.save(b, 'JPEG', quality=92, **kw); d = b.getvalue(); h = hashlib.sha256(d).hexdigest()
+        f = os.path.join(tmp, h + '.jpg'); open(f, 'wb').write(d); return h, f, d
+    scan, photo = store(Image.fromarray(a)), store(Image.fromarray(a[::-1]))
+    ex = Image.Exif(); ex[0x0112] = 6
+    turned = store(Image.fromarray(a), exif=ex)
+    inp = os.path.join(tmp, 'in2.json')
+    json.dump({'entries': [{'op': 'doc.add', 'doc': 's', 'pages': [{'h': scan[0], 'ext': 'jpg'}, {'h': turned[0], 'ext': 'jpg'}, pg(pages[0])]}],
+               'pages': [{'h': x[0], 'ext': 'jpg', 'path': x[1]} for x in (scan, photo, turned)] + [pages[0]]}, open(inp, 'w'))
+    side, fl = vi.load_docs(inp, progress=lambda m: None, shrink=lambda ps: export_pages.shrink(ps, os.path.join(tmp, 'small')))
+    got = {p['h']: (p, f) for p, (n, f) in zip(side['pages'], fl)}
+    p, f = got[scan[0]]
+    im = Image.open(f)
+    check('a large scan goes as a smaller webp of the same size in pixels, named by its own hash', p['ext'] == 'webp' and fl[0][0] == f'docs_{scan[0]}.webp' and im.size == (925, 1200) and p['size'] < 0.8 * len(scan[2]) and p['size'] == f.stat().st_size, p)
+    check('... that looks the same', np.abs(np.asarray(im.convert('L'), int) - np.asarray(Image.open(scan[1]).convert('L'), int)).mean() < 8)
+    check("... the project's own page is untouched", open(scan[1], 'rb').read() == scan[2])
+    check("an inventory's photo, a page with a turn kept in the file and a small page go as they are", all(got[h][0]['ext'] == 'jpg' for h in (photo[0], turned[0], pages[0]['h'])), side['pages'])
 
 print(f'{passes} passed, {fails} failed')
 sys.exit(1 if fails else 0)

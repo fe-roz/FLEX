@@ -1109,5 +1109,12 @@ const pid = 'proj1', cid = 'cave1', cid2 = 'cave2';
   ok('scanStatus empty', JSON.stringify(L.scanStatus([])) === '{"scans":0,"digitized":0,"confirmed":0,"topodroid":0,"noshots":0}' && L.scanStatus(null).scans === 0);
 }
 
+{ // zooming a page: the point under the pointer stays, 1 to 10 times, and an edge goes to the middle at most
+  const v = L.pageZoom({ z: 2, x: 30, y: -10 }, { x: 100, y: 50 }, 5), on = (w, a) => (a - w.x) / w.z;
+  ok('pageZoom keeps the point', v.z === 5 && Math.abs(on(v, 100) - on({ z: 2, x: 30 }, 100)) < 1e-9 && Math.abs((50 - v.y) / 5 - (50 + 10) / 2) < 1e-9, v);
+  ok('pageZoom limits', L.pageZoom(v, { x: 0, y: 0 }, 99).z === 10 && JSON.stringify(L.pageZoom(v, { x: 9, y: 9 }, 0.2)) === '{"z":1,"x":0,"y":0}');
+  ok('pageKeepIn', JSON.stringify(L.pageKeepIn({ z: 2, x: 900, y: -9000 }, { w: 400, h: 600 })) === '{"z":2,"x":400,"y":-600}' && L.pageKeepIn({ z: 1, x: 50, y: 5 }, { w: 400, h: 600 }).x === 0);
+}
+
 console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

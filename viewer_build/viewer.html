@@ -6194,11 +6194,18 @@ async function ffDocOpen(docId, index) {
     if (window.FlexDocs) FlexDocs.galleryInit(g);      // 🏷 Tag this page… behind Edit (libs/viewer-docs.js)
   }
   ffGallery = { doc: docId, i: Math.max(0, Math.min(index || 0, d.pages.length - 1)), z: 1, x: 0, y: 0 };
+  if (!g.classList.contains('open')) { try { history.pushState({ ffScan: 1 }, ''); } catch (_) {} }     // the phone's Back closes the document, not the map
   g.classList.add('open');
   ffGalleryShow(ffGallery.i);
 }
-function ffGalleryClose() {
+let _ffScanBack = 0;                     // our own history.back() on its way (✕ was used, not Back)
+window.addEventListener('popstate', () => { if (_ffScanBack) { _ffScanBack--; return; } if (ffGallery) ffGalleryClose(true); });
+function ffGalleryClose(byBack) {
   const g = document.getElementById('ff-gallery');
+  if (g && g.classList.contains('open')) {
+    if (byBack !== true && history.state && history.state.ffScan) { _ffScanBack++; history.back(); }
+    g.querySelector('.ffg-img').removeAttribute('src');          // a page takes ~20 MB while it is decoded: let it go
+  }
   if (g) { g.classList.remove('open', 'editing'); const e = g.querySelector('.ffg-edit'); if (e) e.textContent = '✎ Edit'; }
   ffGallery = null;
 }
@@ -6239,7 +6246,9 @@ function ffGalleryXf() {
   const img = g.querySelector('.ffg-img');
   // A page turned sideways must fit the other way round.
   const st = g.querySelector('.ffg-stage');
-  const side = rot % 180 !== 0 && img.naturalWidth ? Math.min(1, Math.min(st.clientWidth / img.clientHeight, st.clientHeight / img.clientWidth)) : 1;
+  const turned = rot % 180 !== 0;
+  const side = turned && img.naturalWidth ? Math.min(1, Math.min(st.clientWidth / img.clientHeight, st.clientHeight / img.clientWidth)) : 1;
+  if (G.z > 1) Object.assign(G, FL.pageKeepIn(G, { w: (turned ? img.clientHeight : img.clientWidth) * side, h: (turned ? img.clientWidth : img.clientHeight) * side }));
   img.style.transform = `translate(${G.x}px, ${G.y}px) scale(${G.z * side}) rotate(${rot}deg)`;
 }
 function ffRotatePage(deg) {
@@ -6251,18 +6260,20 @@ function ffRotatePage(deg) {
 }
 function ffGalleryGestures(stage) {
   const pts = new Map();
-  let base = null;
+  let base = null, tap = null;                // tap: the last short touch, for a double tap
+  const fromMid = (x, y) => { const r = stage.getBoundingClientRect(); return { x: x - r.left - r.width / 2, y: y - r.top - r.height / 2 }; };
   const snap = () => { const a = [...pts.values()]; return a.length >= 2
     ? { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), cx: (a[0].x + a[1].x) / 2, cy: (a[0].y + a[1].y) / 2 }
     : { d: 0, cx: a[0].x, cy: a[0].y }; };
   stage.addEventListener('pointerdown', e => { stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const s = snap(); base = { ...s, z: ffGallery.z, x: ffGallery.x, y: ffGallery.y, n: pts.size, t: Date.now(), sx: e.clientX }; });
+    const s = snap(); base = { ...s, z: ffGallery.z, x: ffGallery.x, y: ffGallery.y, n: pts.size, t: e.timeStamp, sx: e.clientX }; });
   stage.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId) || !ffGallery) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const s = snap(), G = ffGallery;
-    if (pts.size >= 2 && base.d > 0) { G.z = Math.max(1, Math.min(10, base.z * s.d / base.d)); }
-    G.x = base.x + (s.cx - base.cx); G.y = base.y + (s.cy - base.cy);
+    G.z = base.z; G.x = base.x; G.y = base.y;
+    if (pts.size >= 2 && base.d > 0) Object.assign(G, FL.pageZoom(G, fromMid(base.cx, base.cy), base.z * s.d / base.d));      // what is between the fingers stays there
+    G.x += s.cx - base.cx; G.y += s.cy - base.cy;
     if (G.z === 1 && pts.size === 1) G.y = 0;
     ffGalleryXf();
   });
@@ -6270,16 +6281,23 @@ function ffGalleryGestures(stage) {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     const G = ffGallery;
+    if (G && base && base.n === 1 && !pts.size && e.type === 'pointerup' && e.timeStamp - base.t < 300 && Math.hypot(e.clientX - base.cx, e.clientY - base.cy) < 12) {
+      if (tap && e.timeStamp - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 40) {
+        tap = null;                          // double tap: closer there, and back to the whole page
+        Object.assign(G, FL.pageZoom(G, fromMid(e.clientX, e.clientY), G.z > 1 ? 1 : 3)); ffGalleryXf(); return;
+      }
+      tap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    } else tap = null;
     if (G && base && base.n === 1 && !pts.size && G.z === 1) {
       const dx = e.clientX - base.sx;
-      if (Math.abs(dx) > 60 && Date.now() - base.t < 600) { ffGalleryShow(G.i + (dx < 0 ? 1 : -1)); return; }
+      if (Math.abs(dx) > 60 && e.timeStamp - base.t < 600) { ffGalleryShow(G.i + (dx < 0 ? 1 : -1)); return; }
       G.x = 0; ffGalleryXf();
     }
-    if (pts.size) { const s = snap(); base = { ...s, z: G.z, x: G.x, y: G.y, n: pts.size, t: Date.now(), sx: s.cx }; }
+    if (pts.size) { const s = snap(); base = { ...s, z: G.z, x: G.x, y: G.y, n: pts.size, t: e.timeStamp, sx: s.cx }; }
   };
   stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
   stage.addEventListener('wheel', e => { e.preventDefault(); const G = ffGallery; if (!G) return;
-    G.z = Math.max(1, Math.min(10, G.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (G.z === 1) { G.x = 0; G.y = 0; } ffGalleryXf(); }, { passive: false });
+    Object.assign(G, FL.pageZoom(G, fromMid(e.clientX, e.clientY), G.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); ffGalleryXf(); }, { passive: false });
   stage.querySelector('.ffg-img').addEventListener('load', ffGalleryXf);
 }
 async function ffDocMenu(docId) {
