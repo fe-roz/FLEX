@@ -181,6 +181,7 @@
     want.forEach(({ x, p }, id) => {
       const inv = x.inv, look = lookOf(inv, p);
       let e = src.entities.getById(id);
+      if (e && p.surface && e._smAt) { src.entities.remove(e); e = null; }        // it left a station (station-marks.js placed it there)
       if (!e) {
         e = src.entities.add(Object.assign({ id, position: p.pos, name: 'Inventory: ' + (inv.name || ''), description: descHtml(inv),
           properties: { isInventory: true, invId: inv.id, invKept: x.store.mine ? 'mine' : 'project' } }, look));
@@ -193,12 +194,14 @@
       }
       if (p.surface && !p.own && window._groundH) window._groundH.track(e, p.ll[0], p.ll[1]);
     });
+    if (window._stationMarks) window._stationMarks.soon();
     v.scene.requestRender && v.scene.requestRender();
   }
   function setVisible(on) {
     showOn = !!on;
     lsSet('flex.inventories', showOn ? '1' : '0');
     if (src) src.show = showOn;
+    if (window._stationMarks) window._stationMarks.soon();
     const cb = document.getElementById('lp-cave-inv-toggle'); if (cb && cb.checked !== showOn) cb.checked = showOn;
     const v = V(); v && v.scene.requestRender && v.scene.requestRender();
   }
@@ -673,14 +676,14 @@
   }
 
   // ── Station cards (project.js): the inventories at a station and a button ──
-  const rowEl = x => {
+  const rowEl = (x, stay) => {                       // stay: its station is the one selected, so don't fly there
     const { inv, store } = x, r = el('div', 'pj-item inv-row' + (inv.stale ? ' inv-old' : ''));
     r.dataset.inv = inv.id;
     r.appendChild(el('div', 'pj-item-t', ['chest', inv.name || 'Inventory']));
     r.appendChild(el('div', 'pj-sub', [labelOf(inv.target), FL.invLine(inv, 3)].filter(Boolean).join(' · ')));
     const st = inv.noCounts ? inv.why : inv.mode === 'list' ? 'a simple list' : inv.checked ? 'checked ' + inv.checked : inv.contents.length ? 'never checked' : 'nothing recorded';
     r.appendChild(el('div', 'pj-sub', st + (inv.stale ? ' · possibly out of date' : '') + (store.mine && pj.pid ? ' · My data' : inv.gear ? ' · from the spreadsheet' : '')));
-    r.addEventListener('click', () => open(x, { fly: true }));
+    r.addEventListener('click', () => open(x, { fly: !stay }));
     return r;
   };
   function cardSection(box, c, before) {
@@ -689,7 +692,7 @@
     if (!list.length) return;
     const put = n => box.insertBefore(n, before || null);
     put(el('div', 'pj-h', 'Inventories'));
-    list.forEach(x => put(rowEl(x)));
+    list.forEach(x => put(rowEl(x, true)));
   }
   const cardButton = c => btn(['chest', 'Inventory'], () => addAtStation(c.imp, c.code || '', c.name));
   /** The card of a whole cave: every inventory in it, its own first, and the button. */

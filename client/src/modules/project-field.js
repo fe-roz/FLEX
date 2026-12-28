@@ -118,7 +118,7 @@
         name: (suggested ? 'Suggested lead at ' : closed ? 'Closed lead at ' : 'Lead at ') + t.name,
         description: (suggested ? `Suggested by ${esc(by || '?')} — not accepted yet (Project → Suggestions).<br>` : '') + esc(leadSummary(fields)) + (fields.desc ? '<br>' + esc(fields.desc) : ''),
         // The details panel shows a lead as its own card (info-panel.js leadSubject); a suggestion has no record yet, so it stays a station.
-        properties: leadId ? { isFeatureLead: true, leadId, isProjectLead: true, suggested: !!suggested, closed: !!closed }
+        properties: leadId ? { isFeatureLead: true, leadId, isProjectLead: true, suggested: !!suggested, closed: !!closed, stationName: t.kind === 'station' ? t.name : '', cave: t.cave || '' }
           : { isFieldStation: true, cave: t.cave, stationName: t.name, isProjectLead: true, suggested: !!suggested },
       }, look));
       if (onGround && !ownH && window._groundH) window._groundH.track(le, atLL[0], atLL[1]);
@@ -137,6 +137,7 @@
       if (!FL.leadActive({ fields: e.fields || {} })) return;
       add(e.target, e.fields || {}, true, p.by);
     });
+    if (window._stationMarks) window._stationMarks.soon();                 // side by side, above the station
     V.scene.requestRender && V.scene.requestRender();
   }
 

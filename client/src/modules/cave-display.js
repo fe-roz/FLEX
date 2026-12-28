@@ -281,6 +281,7 @@ export function setupCaveDisplay({
       if (imp._stationLayer.labels) imp._stationLayer.labels.show = vis;
     }
     _setCavePassageVisible(imp, vis);
+    if (window._stationMarks) window._stationMarks.soon();
   }
   function _stationDescHtml(imp, s) {
     return [

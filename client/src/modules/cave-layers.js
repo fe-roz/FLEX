@@ -218,6 +218,7 @@ export function installLazyPick(viewer) {
         else viewer.trackedEntity = undefined;
         return;
       }
+      if (id && window._stationMarks && window._stationMarks.click(id)) return;      // a station's numbered marker or its list (station-marks.js)
       orig(e);
     }, type);
   }

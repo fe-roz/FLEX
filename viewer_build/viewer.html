@@ -512,7 +512,7 @@
         <div class="help-row"><span class="help-icon">☝️</span><span class="help-desc">Drag to orbit · two-finger drag to pan · pinch to zoom</span></div>
         <div class="help-row"><span class="help-icon">✋</span><span class="help-desc">⋯ → Touch picks how the map moves. <b>Orbit</b>: as above, one finger orbits about the centre of the view. <b>Surface drag</b>: the same gestures, but that centre always sits on the ground, so two fingers slide the view over the terrain. <b>Drag the ground</b>: as in a map app, one finger moves the map, pinch zooms to the spot between your fingers, a twist turns the map, two fingers up or down tilt it.</span></div>
         <div class="help-row"><span class="help-icon">👆</span><span class="help-desc">Tap a station for its card · again: a caver for scale · again: reach (what is within range along the survey) · again: off</span></div>
-        <div class="help-row"><span class="help-icon">👆</span><span class="help-desc">A tap finds the nearest station, lead, name or pin within a finger’s width. A drag or a two-finger move is never a tap.</span></div>
+        <div class="help-row"><span class="help-icon">👆</span><span class="help-desc">A tap finds the nearest station, lead, name or pin within a finger’s width. A number on a lead’s <b>?</b> is how many open leads are there: the station’s card lists them, with its rigging and inventories. An inventory’s card has a <b>Here</b> row back to its station. A drag or a two-finger move is never a tap.</span></div>
       </details>
       <details class="help-sec" open>
         <summary class="help-section">TOOLBAR</summary>
@@ -2386,6 +2386,33 @@ function makeLeadSprite() {
   sizeLeadSprites();
   return sp;
 }
+// A station with several leads: the same "?" with their number beside it. The canvas is LEAD_NUM_K times the plain
+// one's side, so the "?" itself keeps its size and place. One texture a number, shared by every station that has it.
+const LEAD_NUM_K = 1.5;
+const _leadNumTex = new Map();
+function leadNumTexture(n) {
+  const t = n > 9 ? '9+' : String(n);
+  if (_leadNumTex.has(t)) return _leadNumTex.get(t);
+  const q = drawLeadIcon(LEAD_PX), Q = q.width, W = Math.round(Q * LEAD_NUM_K), c = document.createElement('canvas');
+  c.width = W; c.height = W;
+  const g = c.getContext('2d'), r = Q * 0.31, x = W - r - 3, y = r + 3;
+  g.drawImage(q, (W - Q) / 2, W - Q);
+  g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fillStyle = '#fff'; g.fill(); g.lineWidth = Q * 0.05; g.strokeStyle = 'rgba(0,0,0,.85)'; g.stroke();
+  g.fillStyle = '#12161a'; g.font = `800 ${Math.round(r * (t.length > 1 ? 1.2 : 1.6))}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + r * 0.06);
+  const tex = new THREE.CanvasTexture(c);
+  _leadNumTex.set(t, tex);
+  return tex;
+}
+function setLeadCount(sp, n) {
+  if (!sp || (sp.userData.n || 1) === Math.max(1, n)) return;
+  sp.userData.n = Math.max(1, n);
+  const k = n > 1 ? LEAD_NUM_K : 1;
+  sp.userData.k = k;
+  sp.material.map = n > 1 ? leadNumTexture(n) : _leadTex;
+  sp.center.set(0.5, -0.05 / k);
+  sizeLeadSprites();
+}
 const _leadWp = new THREE.Vector3();
 function sizeLeadSprites() {
   if (!leadSprites.length) return;
@@ -2397,7 +2424,7 @@ function sizeLeadSprites() {
     const dist = Math.max(0.01, camera.position.distanceTo(_leadWp));
     const truePx = LEAD_WORLD_M * h / (tanH * dist);
     const px = Math.min(LEAD_MAX_PX, Math.max(LEAD_MIN_PX, truePx));
-    const u = tanH * px / h;
+    const u = tanH * px / h * (sp.userData.k || 1);
     sp.scale.set(u, u, 1);
   }
 }
@@ -6033,7 +6060,7 @@ function ffDecorateLeads() {
     if (n && !st._leadSprite) {
       const sp = makeLeadSprite(); sp.position.copy(st.pos); leadGroup.add(sp); st._leadSprite = sp;
     }
-    if (st._leadSprite) st._leadSprite.visible = n > 0;
+    if (st._leadSprite) { st._leadSprite.visible = n > 0; setLeadCount(st._leadSprite, n); }
   });
   if (typeof requestRender === 'function') { requestRender(); wakeRender(); }
   if (window.ViewerInv) ViewerInv.refresh();      // the inventories' chests (libs/viewer-inventory.js)
@@ -7637,6 +7664,7 @@ function buildCaveLines() {
       lead.position.copy(st.pos);
       leadGroup.add(lead);
       st._leadSprite = lead;
+      setLeadCount(lead, st.leads.length);
     }
     st._mesh = null;
     st._sprite = null;
