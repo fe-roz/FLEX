@@ -3,7 +3,7 @@
 //   node tools/run_tests.js                      every test
 //   node tools/run_tests.js --changed            only tests that your changes can affect (compared with origin/main)
 //   node tools/run_tests.js --changed=HEAD^1     ... compared with another commit
-//   node tools/run_tests.js --suite=js,python    only these suites: js, python, browser, iphone
+//   node tools/run_tests.js --suite=js,python    only these suites: js, python, browser, desktop, iphone
 //   node tools/run_tests.js weather lidar        only tests with one of these words in their name
 //   node tools/run_tests.js --changed --list     show what would run, and run nothing
 //
@@ -16,15 +16,16 @@ const path = require('path');
 const { ROOT, AFFECTS_ALL, git, repoFiles, readLinks, filesNeededBy, isTest } = require('./ci/test_picker');
 
 const TEST_TIMEOUT = 5 * 60 * 1000;
-const PHONE_TESTS = 'tools/flexfield_tests/', IPHONE_TESTS = 'tools/iphone_tests/';
+const PHONE_TESTS = 'tools/flexfield_tests/', IPHONE_TESTS = 'tools/iphone_tests/', DESKTOP_CHECKS = 'tools/browser_menu/';
 const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const cpus = os.availableParallelism();
 // Browser tests draw 3D maps on the processor and wait for them, so fewer run at a time.
-const AT_ONCE = { js: Math.min(cpus, 6), python: Math.min(cpus, 6), browser: Math.max(1, Math.min(3, cpus >> 1)), iphone: Math.max(1, Math.min(3, cpus >> 1)) };
+const AT_ONCE = { js: Math.min(cpus, 6), python: Math.min(cpus, 6), browser: Math.max(1, Math.min(3, cpus >> 1)), desktop: Math.max(1, Math.min(2, cpus >> 1)), iphone: Math.max(1, Math.min(3, cpus >> 1)) };
 
 function suiteOf(test) {
   if (test.startsWith(IPHONE_TESTS)) return 'iphone';
   if (test.startsWith(PHONE_TESTS)) return 'browser';
+  if (test.startsWith(DESKTOP_CHECKS)) return 'desktop';
   if (test.endsWith('.py')) return 'python';
   return /require\('playwright'\)/.test(fs.readFileSync(path.join(ROOT, test), 'utf8')) ? 'browser' : 'js';
 }
@@ -73,12 +74,15 @@ function preparePhoneMap(folder) {
   return made;
 }
 
+let nextPort = 8900;                 // a port of its own for each desktop check: some share a default
+
 function runTest(test, folder, phoneMap) {
   const env = { ...process.env, NODE_PATH: path.join(ROOT, IPHONE_TESTS, 'node_modules'), PYTHONIOENCODING: 'utf-8' };
   if (test.startsWith(PHONE_TESTS)) {
     env.FF_WORK = path.join(folder, path.basename(test));
     fs.cpSync(phoneMap, env.FF_WORK, { recursive: true });
   }
+  if (test.startsWith(DESKTOP_CHECKS)) env.PORT = String(nextPort++);
   const isIphone = test.startsWith(IPHONE_TESTS);
   const command = test.endsWith('.py') ? [PYTHON, test] : [process.execPath, ...(isIphone ? ['--test'] : []), test];
   const started = Date.now();

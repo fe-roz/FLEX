@@ -1,12 +1,13 @@
 // Browser check of globe-watchdog.js on a real Cesium globe (no network): the world terrain for the
 // root tiles fails at startup, and the watchdog must ask for it again until the globe shows.
-// Not part of tools/test_*.js: it needs Playwright, Chromium and Cesium (the test kit's node_modules).
+// Needs Playwright, Chromium and Cesium (the test kit's node_modules, tools/ci/README.md).
 //
 //   node tools/browser_menu/check_globe_watchdog.js [--kit ~/flex-tests]
 const { chromium } = require('playwright'); const http = require('http'); const fs = require('fs'); const path = require('path'); const os = require('os');
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8737;
 const ai = process.argv.indexOf('--kit'), KIT = (ai > 0 ? process.argv[ai + 1] : path.join(os.homedir(), 'flex-tests')).replace(/^~/, os.homedir());
 const CES = path.join(KIT, 'node_modules/cesium/Build/Cesium');
+if (!fs.existsSync(CES)) { console.log('SKIPPED: no kit in ' + KIT + ' (tools/ci/README.md)'); process.exit(process.env.CI ? 1 : 0); }
 const PAGE = fails => `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/cesium/Widgets/widgets.css"></head>
 <body style="margin:0"><div id="c" style="width:800px;height:500px"></div>
 <script>window.CESIUM_BASE_URL = '/cesium/';</script><script src="/cesium/Cesium.js"></script>

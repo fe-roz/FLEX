@@ -11,6 +11,7 @@ GitHub runs the tests by itself (`.github/workflows/tests.yml`):
 | `js` | server, project library, map tools, phone viewer rules | a file one of its tests needs |
 | `python` | terrain, LiDAR, exports, trees, routes | a file one of its tests needs |
 | `browser` | the desktop app, the phone viewer and the Android map list, in Chromium | a file one of its tests needs |
+| `desktop` | the desktop app one feature at a time (`tools/browser_menu/check_*.js`): clicks on a cave, scans, leads, rigging, menus | a file one of its checks needs |
 | `iphone` | the iPhone app, in Safari's engine | the same, or anything in `iphone/` |
 | `android` | the Android app builds; its Kotlin rules | anything in `android/` |
 
@@ -29,17 +30,21 @@ npm ci
 pip install -r tools/ci/requirements.txt
 npm ci --prefix tools/iphone_tests
 npx --prefix tools/iphone_tests playwright install chromium webkit
+npm install --prefix ~/flex-tests cesium@1.122 bootstrap@4.0.0 http-proxy playwright@1.66.1
 python -m playwright install chromium
 (cd PotreeCopied && npm ci --ignore-scripts && npm run build)
 ```
 
-Without the last line everything still runs, except the test of the desktop app (`tools/test_app_page.js`).
+The `~/flex-tests` line is for the desktop checks that need a real globe: use the Cesium version of `index.html` and the
+Playwright version of `tools/iphone_tests/package.json`. Without it those are skipped, and without the last line the test
+of the desktop app (`tools/test_app_page.js`) is too.
 
 If Python has another name on your computer, set `PYTHON` to it.
 
 ## Add a test
 
-Name it `tools/test_<something>.js` or `.py`, and exit with an error code when it fails. That is all: it is found
+Name it `tools/test_<something>.js` or `.py`, or `tools/browser_menu/check_<something>.js` for a check of one desktop
+feature in the browser, and exit with an error code when it fails. That is all: it is found
 by its name. Use made-up places and caves only. This repo is public. A test that needs the server or the whole desktop
 app starts a copy of FLEX with `tools/flex_copy.js`, so your own files stay out of it.
 

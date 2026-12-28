@@ -7,6 +7,7 @@
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
 const KIT = String(arg('kit', path.join(os.homedir(), 'flex-tests'))).replace(/^~/, os.homedir());
+if (!fs.existsSync(path.join(KIT, 'node_modules/cesium'))) { console.log('SKIPPED: no kit in ' + KIT + ' (tools/ci/README.md)'); process.exit(process.env.CI ? 1 : 0); }
 const { chromium } = require(path.join(KIT, 'node_modules/playwright'));
 const REPO = path.resolve(String(arg('repo', path.join(__dirname, '..', '..')))), CES = path.join(KIT, 'node_modules/cesium/Build/Cesium');
 const PORT = +(process.env.PORT || 8397), SHOT = arg('shot', '');
