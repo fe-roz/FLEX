@@ -14,6 +14,7 @@
 //   setupLayerActivation({ Cesium, viewModel, layersReady, savedSession, addCatalogLayer,
 //     subscribeLayerToSession, renderLayerList, saveSession, potreeViewer, applyPcMatrix,
 //     getCaveImports, caveColourChanged })
+//   showTerrainTrouble(terrainTrouble(err, token))              (terrainTrouble is pure)
 // terrainProvider is made in flex.js (`await Cesium.createWorldTerrainAsync()` stays there:
 // the browser tests rewrite that exact text to a flat terrain).
 
@@ -49,6 +50,29 @@ export const DEFAULT_LAYERS = [
   { name: 'NGMDB Mosaic',     show: false, alpha: 1.0 },
   { name: 'Slope Angle',      show: false, alpha: 1.0 },
 ];
+
+// Why Cesium's terrain did not come, in words for a person. err: what createWorldTerrainAsync threw; token: the key in use.
+export function terrainTrouble(err, token) {
+  const code = err && err.statusCode, t = String(token || '').trim();
+  const fix = 'Put your own key from ion.cesium.com/tokens (a free account) in Tokens.js, in FLEX’s folder, then reload the page.';
+  if (!t || /^Paste/i.test(t)) return { title: 'No Cesium key yet: the ground is flat', text: fix };
+  if (code === 401) return { title: 'Cesium does not accept the key in Tokens.js: the ground is flat', text: 'It may be mistyped, cut short or deleted. ' + fix };
+  if (code === 403 || code === 404) return { title: 'The Cesium key in Tokens.js can’t open Cesium World Terrain: the ground is flat', text: 'Add Cesium World Terrain to My Assets at ion.cesium.com and let the key use it, then reload the page.' };
+  return { title: 'Cesium’s terrain can’t be reached: the ground is flat', text: 'Check the internet connection, then reload the page.' + (code ? ` (Cesium answered ${code}.)` : '') };
+}
+
+// The note on the map, until it is closed.
+export function showTerrainTrouble({ title, text }) {
+  const d = document.createElement('div'), h = document.createElement('b'), p = document.createElement('div'), x = document.createElement('button');
+  d.id = 'terrain-trouble'; d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:5000;max-width:min(520px,90vw);padding:10px 40px 10px 14px;background:rgba(24,28,34,.96);color:#e8ece9;border:1px solid #d9a441;border-radius:6px;font-size:13px;line-height:1.4;';
+  h.textContent = title; p.textContent = text;
+  x.type = 'button'; x.textContent = '×'; x.title = 'Close'; x.setAttribute('aria-label', 'Close');
+  x.style.cssText = 'position:absolute;top:4px;right:8px;background:none;border:0;color:inherit;font-size:18px;cursor:pointer;';
+  x.addEventListener('click', () => d.remove());
+  d.append(h, p, x);
+  document.body.appendChild(d);
+}
 
 export function setupCesiumViewer({ Cesium, terrainProvider }) {
   window.cesiumViewer = new Cesium.Viewer('cesiumContainer', cesiumViewerOptions(Cesium, terrainProvider));

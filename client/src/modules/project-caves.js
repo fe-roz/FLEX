@@ -285,14 +285,32 @@
     if (ld.t) f.found = String(ld.t);
     return f;
   }
+  // Leads of a survey file that the project's spreadsheet has too (flexlib sameLeads): the spreadsheet's line is shown, as the
+  // main copy, and neither is changed. One kept as a record in FLEX stays: it may say more. Asked for often: worked out anew only when something changed.
+  let twice = null;
+  function inSheet() {
+    const sheet = X.sheetLeads();
+    if (!sheet.length) return new Set();
+    const from = [sheet, pj.P].concat(imps().map(i => i.parsed));
+    if (twice && twice.from.length === from.length && twice.from.every((x, i) => x === from[i])) return twice.ids;
+    const file = new Map();
+    FL.liveCaves(pj.P).forEach(c => partsOf(c.id).forEach(({ imp }) => (imp.parsed.leads || []).forEach(ld => {
+      const id = exportLeadId(c.id, ld);
+      if (!ld.done && !pj.P.leads[id] && !file.has(id)) file.set(id, { id, target: FL.T.station(c.id, ld.station), fields: exportLeadFields(ld) });
+    })));
+    twice = { from, ids: FL.sameLeads([...file.values()], sheet.filter(x => !x.why)) };
+    return twice.ids;
+  }
+  /** Is this lead of a loaded survey file listed from the spreadsheet instead? */
+  const leadInSheet = (cid, ld) => !!cid && inSheet().has(exportLeadId(cid, ld));
   function leadsAt(cid, name) {
-    const out = [], seen = new Set(), target = FL.T.station(cid, name);
+    const out = [], seen = new Set(), target = FL.T.station(cid, name), dup = inSheet();
     partsOf(cid).forEach(({ imp }) => (imp.parsed.leads || []).forEach(ld => {
       if (ld.station !== name || ld.done) return;
       const id = exportLeadId(cid, ld), rec = pj.P.leads[id];
       if (seen.has(id)) return;
       seen.add(id);
-      if (rec && rec.deleted) return;
+      if ((rec && rec.deleted) || dup.has(id)) return;
       out.push({ id, rec, ld, fields: rec ? rec.fields : exportLeadFields(ld), active: rec ? FL.leadActive(rec) : true });
     }));
     Object.values(pj.P.leads).forEach(L => {
@@ -304,14 +322,14 @@
   }
   // Every lead of the project: project records, export leads not yet adopted, and its spreadsheet's (project-sheet.js).
   function allLeads() {
-    const out = [], seen = new Set();
+    const out = [], seen = new Set(), dup = inSheet();
     Object.values(pj.P.leads).forEach(L => { if (!L.deleted) { seen.add(L.id); out.push({ id: L.id, rec: L, fields: L.fields, active: FL.leadActive(L), target: L.target }); } });
     FL.liveCaves(pj.P).forEach(c => partsOf(c.id).forEach(({ imp, codes }) => (imp.parsed.leads || []).forEach(ld => {
       if (ld.done) return;
+      const id = exportLeadId(c.id, ld);
+      if (seen.has(id) || dup.has(id)) return;
       const s = stationsOf(imp, ld.station)[0];
       if (s && !codes.has(s.survey || '')) return;
-      const id = exportLeadId(c.id, ld);
-      if (seen.has(id)) return;
       seen.add(id);
       out.push({ id, rec: null, ld, fields: exportLeadFields(ld), active: true, target: FL.T.station(c.id, ld.station) });
     })));
@@ -524,6 +542,6 @@
 
   Object.assign(X, {
     multiCave, editSystem, caveSystems, systemsDialog,
-    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, tiedToStations, stationInput, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
+    imps, caveFor, caveName, partsOf, linkFile, editCave, stationsOf, stationPos, tiedToStations, stationInput, leadInSheet, leadsAt, allLeads, leadSummary, targetLabel, editNote, noteEl, editLead, editRecord, leadEl, exportLeadId, exportLeadFields,
   });
 })();

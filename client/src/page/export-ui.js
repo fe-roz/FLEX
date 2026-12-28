@@ -524,6 +524,7 @@
           if (ld.done) continue;
           const s = stnByName.get(ld.station);
           if (FX && FX.adopted(ld, s)) continue;
+          if (s && window._pjApi && window._pjApi.pj.pid && window._pjApi.leadInSheet(window._pjApi.caveFor(imp, s.survey || ''), ld)) continue;      // the spreadsheet's line goes along instead
           addLead(s, ld.station, { desc: ld.d, w: ld.w, h: ld.h, date: ld.t, status: 'open', source: 'file' });
         }
         if (FX) for (const fl of FX.leads) addLead(fl.s, fl.station, { desc: fl.fields.desc, w: fl.fields.w, h: fl.fields.h, date: fl.fields.found, status: fl.status, source: 'flex', id: fl.id, priority: fl.fields.priority, sheet: fl.sheet, fields: fl.fields });
