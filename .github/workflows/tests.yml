@@ -72,7 +72,7 @@ jobs:
         if: matrix.suite == 'js'
         run: npm ci --ignore-scripts
       - name: Install Chromium
-        if: matrix.suite == 'browser' || matrix.suite == 'desktop'
+        if: matrix.suite == 'browser' || startsWith(matrix.suite, 'desktop')
         run: |
           npm ci --prefix tools/iphone_tests
           npx --prefix tools/iphone_tests playwright install --with-deps --only-shell chromium
@@ -87,13 +87,13 @@ jobs:
           mv "$RUNNER_TEMP/cesium/node_modules/cesium" node_modules/
       # The kit of tools/browser_menu/cave_app.js, where it looks for it.
       - name: Get the kit of the desktop checks
-        if: matrix.suite == 'desktop'
+        if: startsWith(matrix.suite, 'desktop')
         run: |
           version=$(grep -oE 'releases/[0-9.]+/Build/Cesium/Cesium\.js' index.html | cut -d/ -f2)
           playwright=$(node -p "require('./tools/iphone_tests/package.json').devDependencies.playwright")
           npm install --no-save --no-package-lock --ignore-scripts --prefix ~/flex-tests "cesium@$version" bootstrap@4.0.0 http-proxy "playwright@$playwright"
       - name: Build Potree
-        if: matrix.suite == 'browser' || matrix.suite == 'desktop'
+        if: matrix.suite == 'browser' || startsWith(matrix.suite, 'desktop')
         working-directory: PotreeCopied
         run: |
           npm ci --ignore-scripts
@@ -103,7 +103,7 @@ jobs:
         run: |
           npm ci --prefix tools/iphone_tests
           npx --prefix tools/iphone_tests playwright install --with-deps webkit
-      - run: node tools/run_tests.js --suite=${{ matrix.suite }} $CHANGED
+      - run: node tools/run_tests.js "--suite=${{ matrix.suite }}" $CHANGED
 
   android:
     name: android
@@ -124,9 +124,9 @@ jobs:
           cache: pip
           cache-dependency-path: tools/ci/requirements.txt
       - run: pip install -r tools/ci/requirements.txt
-      - name: Build the app
+      - name: Build the app and run its own tests
         working-directory: android
-        run: sh ./gradlew --no-daemon assembleDebug
+        run: sh ./gradlew --no-daemon assembleDebug testDebugUnitTest
       # These two compile a piece of the app by themselves, with the Kotlin compiler the build has just downloaded.
       - name: Kotlin tests
         run: |

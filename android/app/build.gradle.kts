@@ -14,8 +14,8 @@ android {
         minSdk        = 26
         targetSdk     = 34
         // Raise both with every change to the viewer or this app; the iPhone app shows versionName too (iphone/README.md).
-        versionCode   = 11
-        versionName   = "2.9"
+        versionCode   = 12
+        versionName   = "2.10"
 
         // ML Kit's on-device text reader (scan import) is native code, ~11 MB
         // per ABI. Phones are ARM; drop this line to build for an x86 emulator.
@@ -47,6 +47,11 @@ android {
         }
     }
 
+    // src/test runs on a computer, without a phone (tools/ci/README.md): Robolectric stands in for Android.
+    testOptions {
+        unitTests.all { it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED") }      // its files opened from a content address
+    }
+
     // lintVital on release builds costs time and adds nothing to a sideloaded APK.
     lint {
         checkReleaseBuilds = false
@@ -72,4 +77,7 @@ dependencies {
     // with no Play Services download (the unbundled play-services-mlkit-text-
     // recognition would fetch the model over the network instead).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
 }

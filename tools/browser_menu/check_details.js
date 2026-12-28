@@ -28,8 +28,10 @@ const S = (a, c) => [`P30_${a}`, `P30_${c}`], POINT = [-100.5672, 45.1245];
 
   // Two made-up documents: a photo and a video, both of the station
   const webm = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 160; c.height = 90; const g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), parts = [];
-    r.ondataavailable = e => parts.push(e.data); const end = new Promise(z => { r.onstop = z; }); r.start(); for (let i = 0; i < 60; i++) { g.fillStyle = `hsl(${i * 6},80%,50%)`; g.fillRect(0, 0, 160, 90); await new Promise(z => setTimeout(z, 50)); } r.stop(); await end;
+    r.ondataavailable = e => parts.push(e.data); const end = new Promise(z => { r.onstop = z; }); r.start(200);
+    /* three seconds, and longer on a slow computer that has no picture in it by then */ const kb = () => parts.reduce((n, b) => n + b.size, 0) / 1000; for (let i = 0; i < 60 || (i < 600 && kb() < 5); i++) { g.fillStyle = `hsl(${i * 6},80%,50%)`; g.fillRect(0, 0, 160, 90); await new Promise(z => setTimeout(z, 50)); } r.stop(); await end;
     const u = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; u.forEach(x => { s += String.fromCharCode(x); }); return btoa(s); });
+  ok('a made-up video to play', webm.length > 5000, webm.length);
   await p.route(/\/api\/lib\/file\?.*clip\.webm/, r => r.fulfill({ contentType: 'video/webm', body: Buffer.from(webm, 'base64') }));
   const docs = [{ op: 'doc.add', doc: 'photo00000000001', who: 'T', title: 'Example photo', kind: 'photo', pages: [], tags: ['station:c1:P30_50'] },
     { op: 'doc.add', doc: 'video00000000001', who: 'T', title: 'Example clip', kind: 'video', pages: [], tags: ['station:c1:P30_50'] },
