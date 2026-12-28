@@ -4581,6 +4581,7 @@ function recStart() {
     latitude: fieldLastFix.lat, longitude: fieldLastFix.lon, altitude: fieldLastFix.alt, accuracy: fieldLastFix.acc },
     timestamp: Date.now() });
   recTimer = setInterval(recBadgeUpdate, 1000);
+  keepAwakeSync();
   recBadgeUpdate();
   fieldRenderList();
   showToast('Recording track — keep the viewer open');
@@ -4589,6 +4590,7 @@ function recStop() {
   if (!recTrack) return;
   const tr = recTrack;
   recTrack = null;
+  keepAwakeSync();
   if (!gpsActive) _gpsClearWatch();
   clearInterval(recTimer); recTimer = null;
   tr.ended = new Date().toISOString();
@@ -5158,7 +5160,16 @@ function onUnitsChanged() {
 
 // ── Mode bar: the active tool, with ✕ ──
 let _modeSig = '';
+// FLEX Field lets the screen go off 5 minutes after the last touch, but not while a track is recorded or the map follows you.
+let _keepAwake = false;
+function keepAwakeSync() {
+  const on = !!recTrack || followMode, host = window.AndroidHost;
+  if (on === _keepAwake) return;
+  _keepAwake = on;
+  if (host && host.setKeepAwake) host.setKeepAwake(on);
+}
 function updateModeBar(force) {
+  keepAwakeSync();
   let icon = '', text = '', off = null, open = null;
   if (fieldPickOn) { icon = '📍'; text = 'Pin · tap the ground'; off = () => { fieldPickOn = false; document.getElementById('fp-pt-map').classList.remove('active'); }; }
   else if (reachPick) { icon = '🫥'; text = 'Reach · tap a station'; off = () => { reachPick = false; }; }

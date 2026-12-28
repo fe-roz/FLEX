@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -61,6 +63,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ocr: ScanOcr
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
+    /** The screen may go off 5 minutes after the last touch, unless a recording, Follow or an import holds it on. */
+    private val sleepCheck = Runnable { checkSleep() }
+    private val sleep: ScreenSleep = ScreenSleep(
+        now = { SystemClock.elapsedRealtime() },
+        later = { ms -> main.postDelayed(sleepCheck, ms) },
+        phoneTimeout = { Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 0).toLong() },
+        keepOn = { on ->
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        })
+    private fun checkSleep() = sleep.check()
 
     private val home = "https://appassets.androidplatform.net/assets/flexfield/index.html"
 
@@ -183,8 +197,6 @@ class MainActivity : AppCompatActivity() {
 
         // Draw behind the cutout and system bars; the viewer is a full-bleed canvas.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Only while in the foreground: put the phone in a pack and the activity stops.
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -203,6 +215,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     homeReady = false
+                    sleep.page(false)              // the page that asked for the screen is gone
                 }
             }
 
@@ -320,6 +333,7 @@ class MainActivity : AppCompatActivity() {
     // ── Import ──────────────────────────────────────────────────────────────
     private fun startImport(uri: Uri, targetId: String?, author: String, fromInbox: String? = null) {
         js("window.ffImportProgress && ffImportProgress(${q("Opening the zip…")})")
+        sleep.hold("import")
         io.execute {
             try {
                 val s = contentResolver.openInputStream(uri)?.use { input ->
@@ -353,6 +367,8 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 js("window.ffImportFailed && ffImportFailed(${q(e.message ?: e.toString())})")
+            } finally {
+                main.post { sleep.release("import") }
             }
         }
     }
@@ -369,13 +385,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun isNativeHost(): Boolean = true
         @JavascriptInterface fun appVersion(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
 
+        /** true while a track is recorded or the map follows you: no 5-minute screen sleep. */
         @JavascriptInterface
-        fun setKeepAwake(on: Boolean) {
-            runOnUiThread {
-                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        fun setKeepAwake(on: Boolean) { runOnUiThread { sleep.page(on) } }
 
         /** Hands a text file the page made (GPX, KML, JSON) to the share sheet. */
         @JavascriptInterface
@@ -628,10 +640,12 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) enterImmersive()
     }
 
+    override fun onUserInteraction() { super.onUserInteraction(); sleep.touched() }
+
     // Stop the render loop, timers and GPS work while not visible.
-    override fun onPause() { super.onPause(); webView.onPause(); webView.pauseTimers() }
+    override fun onPause() { super.onPause(); main.removeCallbacks(sleepCheck); sleep.hidden(); webView.onPause(); webView.pauseTimers() }
     override fun onResume() {
-        super.onResume(); webView.onResume(); webView.resumeTimers()
+        super.onResume(); webView.onResume(); webView.resumeTimers(); sleep.shown()
         Inbox.onArrived = { js("window.ffInboxChanged && ffInboxChanged()") }
         js("window.ffInboxChanged && ffInboxChanged()")          // a map pushed into the inbox folder while the app was in the background
     }
