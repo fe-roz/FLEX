@@ -14,6 +14,13 @@
 //                                       kind 'update' = an update package (export_updates.js): only what changed, for FLEX Field; sent like a map
 //   POST /api/phone/send { export, serial? }   → { ok, jobId }; the job is in the Jobs list as phone.<jobId>
 //   GET  /api/phone/job/<jobId>         { status, pct, message, how, result, error }
+//   GET  /api/phone/app                 the FLEX Field app kept on this computer: { ok, app: { file, version, bytes, time } | null,
+//                                       expected, older }   expected = the version this FLEX's own source would build,
+//                                       older = the file is an earlier one
+//   GET  /api/phone/app/download        that file (404 when there is none)
+//
+// The app file is android/FLEX-Field-<version>.apk in this FLEX's folder, put there by hand after a build: it is signed
+// on one computer only and never goes into git. The highest version is the one offered; any other name is left alone.
 //
 // How a zip reaches the app, tried in this order; each step is confirmed by the other side or the next is taken:
 //   1 'direct'    FLEX Field is started and listens on a local socket of its own (no permission needed: it is not a
@@ -41,6 +48,7 @@ const STATUS_FILE = '/sdcard/Android/data/' + PKG + '/files/inbox_status.json';
 const DOWNLOAD = '/sdcard/Download';
 const EXPORT_ID = /^[A-Za-z0-9]{4,24}$/;
 const SERIAL = /^[A-Za-z0-9._:-]{1,64}$/;
+const APP_FILE = /^FLEX-Field-(\d+(?:\.\d+)*)\.apk$/;
 
 /** Where adb is: FLEX_ADB, the SDK the environment names, the SDK's usual place on this system, then PATH.
  *  → { adb: path|null, looked: [places] }. `exists` and `platform` are parameters for the tests. */
@@ -77,7 +85,27 @@ function phoneName(name) {
   return (base || 'FLEX-map') + '.zip';
 }
 
-module.exports = function phoneApi({ exportsDir, exportJobs = {}, env = process.env, waits = {}, onSent = null }) {
+/** "2.10" against "2.9", number by number: < 0, 0 or > 0. */
+function compareVersions(a, b) {
+  const A = String(a).split('.').map(Number), B = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(A.length, B.length); i++) if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) - (B[i] || 0);
+  return 0;
+}
+/** The newest app file in `dir` → { file, path, version, bytes, time } or null. */
+function findApp(dir) {
+  let names = []; try { names = fs.readdirSync(dir); } catch (_) {}
+  return names.map(file => {
+    const m = APP_FILE.exec(file); if (!m) return null;
+    let st; try { st = fs.statSync(path.join(dir, file)); } catch (_) { return null; }
+    return st.isFile() && st.size ? { file, path: path.join(dir, file), version: m[1], bytes: st.size, time: Math.round(st.mtimeMs) } : null;
+  }).filter(Boolean).sort((a, b) => compareVersions(b.version, a.version))[0] || null;
+}
+/** The version this FLEX's own source would build (android/app/build.gradle.kts), or ''. */
+function expectedAppVersion(dir) {
+  try { return (/^\s*versionName\s*=\s*"(\d+(?:\.\d+)*)"/m.exec(fs.readFileSync(path.join(dir, 'app', 'build.gradle.kts'), 'utf8')) || [])[1] || ''; } catch (_) { return ''; }
+}
+
+module.exports = function phoneApi({ exportsDir, exportJobs = {}, env = process.env, waits = {}, onSent = null, appDir = path.join(__dirname, 'android') }) {
   const W = Object.assign({ cmd: 15000, appSeen: 12000, appPoll: 1000, start: 1200, direct: 4000 }, waits);
   const jobs = {};
   const json = (res, d, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(d)); };
@@ -275,6 +303,18 @@ module.exports = function phoneApi({ exportsDir, exportJobs = {}, env = process.
       return void status(want).then(s => json(res, s), fail);
     }
     if (rest === 'exports' && req.method === 'GET') return json(res, { ok: true, exports: listExports() });
+    if (rest === 'app' && req.method === 'GET') {
+      const a = findApp(appDir), expected = expectedAppVersion(appDir);
+      return json(res, { ok: true, app: a && { file: a.file, version: a.version, bytes: a.bytes, time: a.time }, expected, older: !!(a && expected && compareVersions(a.version, expected) < 0) });
+    }
+    if (rest === 'app/download' && req.method === 'GET') {
+      const a = findApp(appDir);
+      if (!a) return json(res, { ok: false, error: 'There is no FLEX Field app file on this computer.' }, 404);
+      const rs = fs.createReadStream(a.path);
+      rs.on('error', e => { if (res.headersSent) res.destroy(); else fail(e); });
+      rs.on('open', () => { res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': `attachment; filename="${a.file}"`, 'Content-Length': a.bytes, 'Cache-Control': 'no-store' }); rs.pipe(res); });
+      return;
+    }
     if (rest === 'send' && req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });

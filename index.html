@@ -1628,6 +1628,16 @@
                   Copies the zip to the phone plugged into this computer; the map then waits in FLEX Field under "from your PC". The phone needs USB debugging on.
                 </div>
               </div>
+              <!-- The FLEX Field app itself, from the file on this computer (phone-app.js, phone_api.js). Stands on its own: move it as one block. -->
+              <div id="phone_app_box" style="margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.08);">
+                <div style="font-size:11px; font-weight:600; color:rgba(255,255,255,0.85);">FLEX Field app (Android)</div>
+                <div id="phone_app_info" style="font-size:11px; color:rgba(255,255,255,0.7); margin:4px 0;">Looking for the app…</div>
+                <div id="phone_app_warn" style="display:none; font-size:11px; color:#ffc46b; margin-bottom:4px;"></div>
+                <a id="phone_app_link" class="btn btn-secondary" style="display:none; width:100%; text-align:center; font-size:12px;" href="/api/phone/app/download"><svg class="ico ico-l" width="1.15em" height="1.15em"><use href="#i-download"/></svg>Download the app</a>
+                <div id="phone_app_help" style="display:none; font-size:10px; color:rgba(255,255,255,0.4); margin-top:4px;">
+                  Copy the file to the phone (USB or Google Drive), open it there and allow the install. It goes over an older FLEX Field and keeps its maps and notes.
+                </div>
+              </div>
             </div>
 
           </div>
@@ -1934,6 +1944,7 @@
 <div id="jobs-panel" class="jobs-panel" hidden></div>  <!-- filled by jobs-panel.js -->
 <script src="client/src/modules/process-panel.js"></script>  <!-- Process: Analyze and Export as one flow (the pane's two parts, the area handed to the map, "?" explanations, presets) -->
 <script src="client/src/modules/map-update.js"></script>  <!-- Make an update: a phone map again as only what changed (window._mapUpdate) -->
+<script src="client/src/modules/phone-app.js"></script>  <!-- Download the FLEX Field app: the box under Send to phone (window._phoneApp) -->
 <script src="client/src/modules/phone-send.js"></script>  <!-- Send to phone over USB: the box under the export's download button (window._phone) -->
 <script src="client/src/modules/jobs-panel.js"></script>  <!-- the Jobs panel along the bottom of the map: running, waiting and failed jobs (window._jobs) -->
 <script src="client/src/modules/on-screen.js"></script>  <!-- the "On screen: N" pill at the top of the map: what is showing, each with × (window._onScreen) -->

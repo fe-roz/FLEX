@@ -214,6 +214,13 @@ cd android                            # from the FLEX checkout
 `release` is signed with the debug key so it sideloads with no keystore. Do not
 publish it.
 
+To offer the build for download in FLEX (Process → 4 · Send to phone → FLEX
+Field app), copy it to `android/FLEX-Field-<versionName>.apk` in the FLEX folder
+that runs, for example `android/FLEX-Field-2.3.apk`. FLEX shows the highest
+version there, and warns when it is below `versionName` in
+`app/build.gradle.kts`, so raise that number with every build handed out.
+`*.apk` is git-ignored; keep it that way.
+
 The package is `com.feroz.flexfield`, so it installs next to the old per-cave
 apps (`com.feroz.flexviewer.*`) instead of replacing them; uninstall those by
 hand. Tracks and pins recorded in an old app stay in that app (export them
