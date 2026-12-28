@@ -110,9 +110,18 @@ async function runSuite(suite, tests, folder) {
   return results;
 }
 
+/** Shows why a test failed on the page of the run and in the pull request, without opening the log. */
+function showOnGitHub({ test, output }) {
+  const lines = output.trimEnd().split('\n'), failures = lines.filter(line => /\bFAIL\b|✖|Error: |Error \[/.test(line));
+  const text = (failures.length ? failures : lines).slice(-15).join('\n');
+  const escaped = text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.log(`::error file=${test},title=${path.basename(test)} failed::${escaped}`);
+}
+
 function report(results, untested, seconds) {
   const failed = results.filter(result => !result.passed);
   for (const { test, output } of failed) console.log(`\n──── ${test} ────\n${output.split('\n').filter(line => !/^\s*ok\b/.test(line)).slice(-60).join('\n')}`);
+  if (process.env.GITHUB_ACTIONS) failed.forEach(showOnGitHub);
   const skipped = results.filter(result => /^(SKIPPED\b|\(.*: skipped\)|ℹ skipped [1-9])/m.test(result.output));
   const lines = [`${results.length - failed.length} of ${results.length} test files passed in ${seconds.toFixed(0)} s.`];
   if (failed.length) lines.push('', 'Failed:', ...failed.map(({ test }) => '- ' + test));

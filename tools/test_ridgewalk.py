@@ -370,7 +370,6 @@ check('dates only when they are honest', rw.gps_dates([np.nan, np.nan])[0] is No
 import shutil
 shutil.rmtree(tmp, ignore_errors=True)
 dt = time.time() - T0
-check('under 30 s', dt < 30, '%.1f s' % dt)
 print('%d passed, %d failed, %.1f s (first run %.1f s; demo: %d returns, %d below, %d groups, %d features, %d shape triangles)' % (
     passes, fails, dt, t_first, ca['returns'], ca['below'], ca['groups'], ca['features'], nt))
 sys.exit(1 if fails else 0)

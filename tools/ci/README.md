@@ -10,7 +10,7 @@ GitHub runs the tests by itself (`.github/workflows/tests.yml`):
 |---|---|---|
 | `js` | server, project library, map tools, phone viewer rules | a file one of its tests needs |
 | `python` | terrain, LiDAR, exports, trees, routes | a file one of its tests needs |
-| `browser` | the phone viewer and the Android map list, in Chromium | a file one of its tests needs |
+| `browser` | the desktop app, the phone viewer and the Android map list, in Chromium | a file one of its tests needs |
 | `iphone` | the iPhone app, in Safari's engine | the same, or anything in `iphone/` |
 | `android` | the Android app builds; its Kotlin rules | anything in `android/` |
 
@@ -30,14 +30,18 @@ pip install -r tools/ci/requirements.txt
 npm ci --prefix tools/iphone_tests
 npx --prefix tools/iphone_tests playwright install chromium webkit
 python -m playwright install chromium
+(cd PotreeCopied && npm ci --ignore-scripts && npm run build)
 ```
+
+Without the last line everything still runs, except the test of the desktop app (`tools/test_app_page.js`).
 
 If Python has another name on your computer, set `PYTHON` to it.
 
 ## Add a test
 
 Name it `tools/test_<something>.js` or `.py`, and exit with an error code when it fails. That is all: it is found
-by its name. Use made-up places and caves only. This repo is public.
+by its name. Use made-up places and caves only. This repo is public. A test that needs the server or the whole desktop
+app starts a copy of FLEX with `tools/flex_copy.js`, so your own files stay out of it.
 
 ## How tests are picked
 
@@ -45,7 +49,8 @@ by its name. Use made-up places and caves only. This repo is public.
 everything those files load in turn. If a changed file is among them, the test runs. A change to this folder, the
 workflow or `package.json` runs everything.
 
-The summary of a run lists changed files that no test looks at.
+The summary of a run lists changed files that no test looks at. Why a test failed is shown on the page of the run and in
+the pull request.
 
 ## The rule that blocks merging
 

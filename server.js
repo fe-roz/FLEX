@@ -56,6 +56,7 @@ function jsonResponse(res, data, status = 200) {
 const server = http.createServer((req, res) => {
     const parsedUrl = url.parse(req.url, true);
     const sanitizedPath = sanitizePath(parsedUrl.pathname);
+    if (sanitizedPath === null) { res.writeHead(400); res.end('Bad address'); return; }
 
     console.log(`Request: ${req.method} ${parsedUrl.pathname} -> ${sanitizedPath}`);
 
@@ -179,14 +180,15 @@ server.listen(settings.server.port, settings.server.address, () => {
 });
 
 
+/** The decoded path, "/" for one outside the FLEX folder, null for one that can't be decoded (such as "/%"). */
 function sanitizePath(urlPath) {
-    // Decode the URL path
-    const decodedPath = decodeURIComponent(urlPath);
+    let decodedPath;
+    try { decodedPath = decodeURIComponent(urlPath); } catch (_) { return null; }
     // Join it with the base directory
     const fullPath = path.join(__dirname, decodedPath);
 
-    // Check if the resolved path begins with the base directory
-    if (fullPath.startsWith(__dirname)) {
+    // Inside the base directory? With the separator, so that a folder next to it such as FLEX-old doesn't count
+    if (fullPath.startsWith(__dirname + path.sep)) {
         return decodedPath; // Return the safe path
     }
 
