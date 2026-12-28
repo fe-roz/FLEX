@@ -21,9 +21,9 @@ const map1 = { timestamp: 1, state: { type: 'FeatureCollection', features: [
   F('s2', 'Field', { type: 'Polygon', coordinates: [[[-98, 38], [-98.01, 38], [-98.01, 38.01], [-98, 38]]] }),
 ] } };
 const T0 = Date.parse('2026-05-01T10:00:00Z');
-const D = path.join(proj, 'FLEX', 'CalTopo backup', 'AB12C');
+const into = path.join(proj, '.flex', 'made', 'CalTopo backup'), D = path.join(into, 'AB12C');
 
-let r = B.backupMap(proj, 'AB12C', map1, { name: 'Test map', now: T0 });
+let r = B.backupMap(into, 'AB12C', map1, { name: 'Test map', now: T0 });
 ok('first backup: written', r.changed && fs.existsSync(path.join(D, 'latest.json')) && fs.existsSync(path.join(D, 'latest.kml')) && fs.existsSync(path.join(D, 'snapshots', '2026-05-01.json')));
 let ch = fs.readFileSync(path.join(D, 'changes.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
 ok('first backup: every feature listed as added', ch.length === 4 && ch.every(c => c.what === 'added' && c.first === true), ch);
@@ -34,25 +34,25 @@ ok('kml: the marker sits in its folder', kml.indexOf('Dig &lt;A&gt;') > kml.inde
 const latest = JSON.parse(fs.readFileSync(path.join(D, 'latest.json'), 'utf8'));
 ok('latest: the map as CalTopo returned it, plus a note of the backup', latest.state.features.length === 4 && latest.flexBackup.map === 'AB12C' && latest.flexBackup.name === 'Test map');
 
-r = B.backupMap(proj, 'AB12C', Object.assign({}, map1, { timestamp: 999 }), { now: T0 + 3600e3 });
+r = B.backupMap(into, 'AB12C', Object.assign({}, map1, { timestamp: 999 }), { now: T0 + 3600e3 });
 ok('same map again (only CalTopo\'s timestamp differs): nothing written', !r.changed && fs.readFileSync(path.join(D, 'changes.jsonl'), 'utf8').trim().split('\n').length === 4);
 
 const map2 = JSON.parse(JSON.stringify(map1));
 map2.state.features[1].properties.description = 'cold';
 map2.state.features.splice(2, 1);
 map2.state.features.push(F('m2', 'New pit', { type: 'Point', coordinates: [-98.002, 38.003] }));
-r = B.backupMap(proj, 'AB12C', map2, { now: T0 + 2 * 3600e3 });
+r = B.backupMap(into, 'AB12C', map2, { now: T0 + 2 * 3600e3 });
 ch = fs.readFileSync(path.join(D, 'changes.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).slice(4);
 ok('changed map: added, changed, removed, with the time', r.changed && ch.length === 3 && ch.some(c => c.what === 'changed' && c.fid === 'm1') && ch.some(c => c.what === 'removed' && c.title === 'Path') && ch.some(c => c.what === 'added' && c.title === 'New pit') && ch.every(c => c.at === '2026-05-01T12:00:00.000Z'), ch);
 ok('same day: one snapshot, the latest', fs.readdirSync(path.join(D, 'snapshots')).join() === '2026-05-01.json' && JSON.parse(fs.readFileSync(path.join(D, 'snapshots', '2026-05-01.json'), 'utf8')).state.features.some(f => f.id === 'm2'));
-B.backupMap(proj, 'AB12C', map1, { now: T0 + 86400e3 });
+B.backupMap(into, 'AB12C', map1, { now: T0 + 86400e3 });
 ok('next day: a second snapshot, the first kept', fs.readdirSync(path.join(D, 'snapshots')).sort().join() === '2026-05-01.json,2026-05-02.json');
-let err = ''; try { B.backupMap(proj, '../x', map1); } catch (e) { err = e.message; }
+let err = ''; try { B.backupMap(into, '../x', map1); } catch (e) { err = e.message; }
 ok('bad map id refused', /bad map id/.test(err));
 
 (async () => {
   // ── backupProject: one map offline does not stop the others ──
-  const res = await B.backupProject(proj, [{ id: 'AB12C', name: 'Test map' }, { id: 'ZZ9' }], async id => { if (id === 'ZZ9') throw Object.assign(new Error('CalTopo could not be reached'), { offline: true }); return map2; });
+  const res = await B.backupProject(into, [{ id: 'AB12C', name: 'Test map' }, { id: 'ZZ9' }], async id => { if (id === 'ZZ9') throw Object.assign(new Error('CalTopo could not be reached'), { offline: true }); return map2; });
   ok('project: a result per map', res.length === 2 && res[0].ok && res[0].changed && !res[1].ok && res[1].offline, res);
 
   // ── the worker's regular task: off until switched on, hourly, a failure tried again after 15 min ──

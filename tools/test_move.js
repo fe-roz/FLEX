@@ -22,7 +22,7 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
   lib.setProject('mv1', 'Test Hills', path.join(dir, 'Test Hills'));
   const pd = lib.projDir('mv1');
   const P = (...a) => path.join(pd, ...a);
-  ok('new folder: the locked layout', lib.LAYOUT.every(d => fs.existsSync(P(d))) && !fs.existsSync(P('To sort')) && fs.existsSync(P('Read me.txt')));
+  ok('new folder: the locked layout', lib.LAYOUT.every(d => fs.existsSync(P(d))) && !fs.existsSync(P('To sort')) && fs.existsSync(P('.flex', 'Read me.txt')) && !fs.existsSync(P('Read me.txt')));
 
   // A scan in Inbox that FLEX knows as a document (tagged to a cave)
   const scan = Buffer.from('%PDF-1.4 a made-up scan');

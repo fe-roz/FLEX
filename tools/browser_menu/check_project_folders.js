@@ -30,7 +30,7 @@ fs.mkdirSync(logs, { recursive: true });
 fs.writeFileSync(path.join(shared, '.flex', 'project.json'), JSON.stringify({ id: 'shr1', name: 'Sample Ridge' }));
 const friend = (seq, x) => JSON.stringify(Object.assign({ id: 'pcFRIEND.' + seq, dev: 'pcFRIEND', seq, t: '2026-02-0' + seq + 'T10:00:00Z', who: 'Tester B' }, x)) + '\n';
 fs.writeFileSync(path.join(logs, 'log-pcFRIEND.jsonl'), friend(1, { op: 'project.set', name: 'Sample Ridge' }));
-fs.mkdirSync(path.join(drive, 'Plain'));
+fs.mkdirSync(path.join(drive, 'Plain')); fs.writeFileSync(path.join(drive, 'Plain', 'notes.txt'), 'made up');
 const snap = d => { const out = []; const w = r => fs.readdirSync(path.join(d, r)).forEach(n => { const x = r ? r + '/' + n : n; out.push(x); if (fs.statSync(path.join(d, x)).isDirectory()) w(x); }); w(''); return out.sort().join('|'); };
 
 (async () => {
@@ -64,7 +64,7 @@ const snap = d => { const out = []; const w = r => fs.readdirSync(path.join(d, r
   await p.click('.pj-modal button:has-text("Open this folder")');
   await p.waitForSelector('text=Make this folder a project?');
   const txt = await p.textContent('.pj-modal');
-  ok('"Make this folder a project?" lists what it adds', /\.flex/.test(txt) && /Read me\.txt/.test(txt) && /Project index\.html/.test(txt) && /Survey Data, Sketches/.test(txt), txt);
+  ok('"Make this folder a project?" says it only adds .flex to a folder with files in it', /\.flex/.test(txt) && /makes no other folders/.test(txt) && !/Read me|Project index|Sketches/.test(txt), txt);
   await p.click('.pj-modal button:has-text("Cancel")');
 
   ok('no page errors', !errs.length, errs.slice(0, 5));

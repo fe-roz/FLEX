@@ -99,7 +99,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
   const d1 = await L('phone-file-done?project=' + pid, { path: 'Inbox/' + f1 });
   fs.writeFileSync(path.join(box, f1), 'two');
   const d2 = await L('phone-file-done?project=' + pid, { path: 'Inbox/' + f1 });
-  ok('put away, never over another', d1.path === 'FLEX/Phone files/' + f1 && / \(2\)\.zip$/.test(d2.path) && fs.readFileSync(path.join(pd, d1.path), 'utf8') === 'one' && fs.readFileSync(path.join(pd, d2.path), 'utf8') === 'two', [d1, d2]);
+  ok('put away, never over another', d1.path === '.flex/made/Phone files/' + f1 && / \(2\)\.zip$/.test(d2.path) && fs.readFileSync(path.join(pd, d1.path), 'utf8') === 'one' && fs.readFileSync(path.join(pd, d2.path), 'utf8') === 'two', [d1, d2]);
   ok('already gone (a friend\'s FLEX was first): fine', (await L('phone-file-done?project=' + pid, { path: 'Inbox/' + f1 })).gone === true);
   for (const p of ['Inbox/map.pdf', 'Survey Data/' + f1, 'Inbox/../' + f1, '../' + f1]) ok('refused: ' + p, (await L('phone-file-done?project=' + pid, { path: p })).status >= 400);
   ok('the other files are untouched', fs.readdirSync(box).sort().join() === 'map.pdf,photos.zip');

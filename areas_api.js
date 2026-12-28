@@ -764,7 +764,7 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
   // ── As a worker job (worker.js): "Run on: server" ────────────────────────
   // params: what Process area sends to POST /api/areas/run (id, ring, feature, name, project, lidar, tools, options).
   // The area is made here under the asker's id when this computer does not have it; the run is the same as a local
-  // one; the finished area goes into the project as one area package (tools/area_pack.js), FLEX/Areas/<id>.zip,
+  // one; the finished area goes into the project as one area package (tools/area_pack.js), .flex/made/Areas/<id>.zip (library.madeDir),
   // which the asker's FLEX imports (collectPack). The point cache and logs stay on the worker.
   async function workerJob(params, ctx) {
     const o = Object.assign({}, params || {});
@@ -796,7 +796,7 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
     if (job.status !== 'done') throw new Error(job.error || 'The run failed.');
     ctx.progress(97, 'Putting the results into the project');
     const P = await require('./tools/area_pack.js').pack(areaDir(started.areaId), FILES, { from: ctx.from || '' });
-    const rel = 'FLEX/Areas/' + started.areaId + '.zip', out = path.join(ctx.projectDir, ...rel.split('/'));
+    const out = path.join(require('./library').madeDir(ctx.projectDir, 'Areas'), started.areaId + '.zip'), rel = path.relative(ctx.projectDir, out).split(path.sep).join('/');
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out + '.part', P.buffer); fs.renameSync(out + '.part', out);
     const made = (o.tools || []).map(t => LABEL[t] || t).join(', ');

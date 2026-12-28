@@ -33,7 +33,7 @@ const notDb = path.join(tmp, 'text.mbtiles'); fs.writeFileSync(notDb, 'hello '.r
 
 const projDir = path.join(tmp, 'Project A'), mineDir = path.join(tmp, 'mine');
 fs.mkdirSync(projDir); fs.mkdirSync(mineDir);
-const library = { projDir: id => (id === 'pA' ? projDir : null), safeName: require('../library').safeName };
+const library = { projDir: id => (id === 'pA' ? projDir : null), safeName: require('../library').safeName, madeDir: require('../library').madeDir, findMade: require('../library').findMade };
 
 async function run(via) {
   if (via === 'python') process.env.FLEX_MBTILES_VIA = 'python'; else delete process.env.FLEX_MBTILES_VIA;
@@ -49,7 +49,7 @@ async function run(via) {
 
   let r = await put(full, 'project=pA&name=' + encodeURIComponent('Quad 50% (north).mbtiles'));
   ok(via + ': put into the project', r.status === 200 && r.j.ok && r.j.scope === 'pA' && r.j.file === 'Quad 50% (north)', r);
-  ok(via + ': the file is in FLEX/Maps, no .part left', fs.existsSync(path.join(projDir, 'FLEX', 'Maps', 'Quad 50% (north).mbtiles')) && !fs.readdirSync(path.join(projDir, 'FLEX', 'Maps')).some(n => /\.part$/.test(n)));
+  ok(via + ': the file is in .flex/made/Maps, no .part left', fs.existsSync(path.join(projDir, '.flex', 'made', 'Maps', 'Quad 50% (north).mbtiles')) && !fs.readdirSync(path.join(projDir, '.flex', 'made', 'Maps')).some(n => /\.part$/.test(n)));
   ok(via + ': its own description is used', r.j.name === 'Made-up quad' && r.j.format === 'png' && r.j.minZoom === 9 && r.j.maxZoom === 10 && JSON.stringify(r.j.bounds) === '[-100.5,45.25,-100,45.75]', r.j);
   const enc = encodeURIComponent('Quad 50% (north)');
   let t = await get('t/pA/' + enc + '/10/226/365');
@@ -89,7 +89,7 @@ async function run(via) {
   r = await put(notDb, 'name=text');
   ok(via + ': a file that is not SQLite is refused', r.status === 400 && /not an MBTiles/.test(r.j.error) && !fs.existsSync(path.join(mineDir, 'maps', 'text.mbtiles')), r);
   api.stop(); await new Promise(r => srv.close(r));
-  fs.rmSync(path.join(projDir, 'FLEX'), { recursive: true, force: true }); fs.rmSync(path.join(mineDir, 'maps'), { recursive: true, force: true });
+  fs.rmSync(path.join(projDir, '.flex', 'made'), { recursive: true, force: true }); fs.rmSync(path.join(mineDir, 'maps'), { recursive: true, force: true });
 }
 (async () => {
   await run('node'); await run('python');

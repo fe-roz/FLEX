@@ -1,6 +1,6 @@
 // mbtiles_api.js — MBTiles map files as layers (/api/mbtiles/*): the server half of Add layer › Map file… for a .mbtiles file
 // (client/src/modules/custom-layers.js addMbtiles). An MBTiles file is one SQLite file of map tiles, often hundreds of MB, so it is
-// not read into the browser and not kept as a library blob: it is copied once into the open project's folder (FLEX/Maps/<name>.mbtiles;
+// not read into the browser and not kept as a library blob: it is copied once into the open project's folder (.flex/made/Maps/<name>.mbtiles, or FLEX/Maps/: library.madeDir;
 // My data's maps/ folder with no project open) and its tiles are read from there one at a time.
 //
 //   POST /api/mbtiles/put?project=<pid>&name=<file name>   body: the file   → { ok, scope, file, name, format, bounds, minZoom, maxZoom }
@@ -113,12 +113,12 @@ module.exports = function ({ library, mineDir, python }) {
     if (scope === 'mine') return path.join(mineDir, 'maps');
     if (!ID_RE.test(scope || '')) return null;
     const pd = library.projDir(scope);
-    return pd ? path.join(pd, 'FLEX', 'Maps') : null;
+    return pd ? library.madeDir(pd, 'Maps') : null;
   }
   function fileOf(scope, name) {
     const dir = mapsDir(scope); if (!dir || !name) return null;
     const n = library.safeName(name); if (n !== name) return null;      // only names put() made
-    return path.join(dir, n + '.mbtiles');
+    return (scope !== 'mine' && library.findMade(library.projDir(scope), 'Maps', n + '.mbtiles')) || path.join(dir, n + '.mbtiles');
   }
   const typeOf = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg'
     : b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : null);
