@@ -333,7 +333,7 @@ def fetch_ept_points(ept_path, utm_bbox, bbox_latlon=None, progress=print,
 # ──────────────────────────────────────────────────────────────────────────────
 
 def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
-              extent=None, return_valid=False):
+              extent=None, return_valid=False, poly_utm=None, reach_m=20.0):
     """
     Build a ground DEM using cloth-simulation-from-below (CSF).
 
@@ -351,6 +351,12 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
     of wherever the points happen to reach; points outside it are ignored. With
     `return_valid` the result gains a mask of cells that held at least one
     return, before any filling -- the only honest record of where data was.
+
+    `poly_utm` is the export polygon, when only the ground inside it is kept.
+    The heights inside it, and up to `reach_m` outside its line (what the spike
+    filter and the mesh look at), are then exactly those without it; the empty
+    cells further out than anything can carry in from get a rougher, much
+    faster fill (see fill_empty_cells).
     """
     progress(f"  Building CSF cloth DEM at {resolution}m resolution...")
     if extent is not None:
@@ -370,16 +376,16 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
 
     # Fill empty cells (no returns) with nearest-neighbour interpolation
     rows, cols = min_z.shape
-    xi, yi = np.meshgrid(np.arange(rows), np.arange(cols), indexing='ij')
     valid = np.isfinite(min_z)
-    valid_raw = valid.copy()
     if not valid.any():
         sys.exit("ERROR: no points fall inside the export rectangle")
-    if not valid.all():
-        interp = NearestNDInterpolator(
-            list(zip(xi[valid], yi[valid])), min_z[valid]
-        )
-        min_z[~valid] = interp(xi[~valid], yi[~valid])
+    near = None
+    if poly_utm is not None:
+        # One smoothing pass moves a height by one cell, so a filled cell
+        # further from the polygon than csf_iterations cells never matters.
+        near = cells_near_polygon(poly_utm, x_bins, y_bins, csf_iterations * resolution + reach_m)
+    fill_empty_cells(min_z, valid, near)
+    del near
 
     # ── Cloth simulation ──────────────────────────────────────────────────────
     # Initialise cloth at min_z everywhere (already at ground for ground cells,
@@ -399,8 +405,33 @@ def build_dem(x, y, z, resolution, csf_iterations=500, progress=print,
     progress(f"  CSF done — {n_corrected:,} tree/canopy cells corrected")
     progress(f"  DEM grid: {rows}×{cols} ({rows*cols:,} cells)")
     if return_valid:
-        return cloth, x_bins, y_bins, x_min, y_min, valid_raw
+        return cloth, x_bins, y_bins, x_min, y_min, valid
     return cloth, x_bins, y_bins, x_min, y_min
+
+
+def fill_empty_cells(z, valid, near=None):
+    """Give every empty cell of the grid `z` (in place) the height of the
+    nearest cell with a return.
+
+    The search tree gets slow far from the data, where a great many cells are
+    almost equally near: a shaped export area in a big box spent hours on
+    ground that is cut away later. So only the cells in `near` (all, without
+    it) use it. The others get a nearest cell from a distance transform, which
+    takes the same time however far it looks; the two differ only in which of
+    several equally near cells they take."""
+    from scipy.ndimage import distance_transform_edt
+    from scipy.spatial import KDTree      # not cKDTree: its leaf size differs, and with it the choice among equals
+    todo = ~valid if near is None else ~valid & near
+    if todo.any():
+        tree = KDTree(np.argwhere(valid))
+        _, k = tree.query(np.argwhere(todo))
+        z[todo] = z[valid][k]
+        del tree, k
+    if near is not None:
+        todo = ~valid & ~near
+        if todo.any():
+            i, j = distance_transform_edt(~valid, return_distances=False, return_indices=True)
+            z[todo] = z[i[todo], j[todo]]
 
 
 def border_nodata_mask(valid, resolution, block_m=4.0, min_blocks=8, progress=print):
@@ -530,6 +561,25 @@ def points_near_polygon(x, y, poly_utm, rect, reach, resolution):
     ix = np.clip(((x - gx[0]) // cc).astype(np.int64), 0, len(gx) - 1)
     iy = np.clip(((y - gy[0]) // cc).astype(np.int64), 0, len(gy) - 1)
     return near[ix, iy]
+
+
+def cells_near_polygon(poly_utm, x_bins, y_bins, reach):
+    """Mask [len(x_bins)-1, len(y_bins)-1] of the grid cells inside the polygon
+    or within `reach` metres of it, and some more: it is worked out on blocks
+    of cells, always rounded outward."""
+    from scipy.ndimage import distance_transform_edt
+    b = 16
+    nx, ny = len(x_bins) - 1, len(y_bins) - 1
+    size = b * float(x_bins[1] - x_bins[0])
+    bx, by = -(-nx // b), -(-ny // b)
+    inside = polygon_inside_grid(poly_utm, x_bins[0] + (np.arange(bx) + 0.5) * size,
+                                 y_bins[0] + (np.arange(by) + 0.5) * size)
+    ring = densify_ring(poly_utm, size / 2)            # parts too thin to hold a block's centre
+    i = np.clip((ring[:, 0] - x_bins[0]) // size, 0, bx - 1).astype(np.int64)
+    j = np.clip((ring[:, 1] - y_bins[0]) // size, 0, by - 1).astype(np.int64)
+    inside[i, j] = True
+    near = distance_transform_edt(~inside) * size <= reach + 2 * size
+    return np.repeat(np.repeat(near, b, axis=0), b, axis=1)[:nx, :ny]
 
 
 def polygon_edge_distance(px, py, poly):
@@ -2361,7 +2411,7 @@ def project_terrain(x, y, z, ground_mode, out_dir, bbox, poly_ll=None, resolutio
     else:
         # DEM, exactly as the export builds it
         dem, x_bins, y_bins, x0, y0, valid = build_dem(x, y, z, resolution, progress=say(2),
-                                                       extent=rect, return_valid=True)
+                                                       extent=rect, return_valid=True, poly_utm=poly_utm)
     drop = border_nodata_mask(valid, resolution, progress=say(2))
     del valid
     if spike_threshold > 0:
@@ -2782,7 +2832,7 @@ def main():
             dem, x_bins, y_bins, x0, y0, valid = build_dem(
                 x, y, z, args.resolution,
                 progress=lambda m: print(f"[2/7] {m}"),
-                extent=rect, return_valid=True,
+                extent=rect, return_valid=True, poly_utm=poly_utm,
             )
             drop = border_nodata_mask(valid, args.resolution,
                                       progress=lambda m: print(f"[2/7] {m}"))
