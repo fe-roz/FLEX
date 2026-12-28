@@ -1346,6 +1346,18 @@ def auto_hillshade_cell(n_ground, covered_m2, width_m, height_m,
     return cell, reason, want
 
 
+def covered_area(drop, x_bins, y_bins, poly_utm, part):
+    """Square metres of kept ground inside `part` (e0, n0, e1, n1): cells with
+    data (`drop` marks the others) whose centre is in the polygon, if any."""
+    dx, dy = float(x_bins[1] - x_bins[0]), float(y_bins[1] - y_bins[0])
+    i0, i1 = (int(np.clip(round((e - x_bins[0]) / dx), 0, drop.shape[0])) for e in (part[0], part[2]))
+    j0, j1 = (int(np.clip(round((n - y_bins[0]) / dy), 0, drop.shape[1])) for n in (part[1], part[3]))
+    kept = ~drop[i0:i1, j0:j1]
+    if poly_utm is not None and kept.size:
+        kept &= polygon_inside_grid(poly_utm, x_bins[i0:i1] + dx / 2, y_bins[j0:j1] + dy / 2)
+    return float(kept.sum()) * dx * dy
+
+
 def push_pull_fill(zsum, wsum, relax=8):
     """Fill a sparsely sampled raster smoothly.
 
@@ -3075,12 +3087,23 @@ def main():
                 k, n = parts_done[0], tcols * trows * (2 if hs_bytes and hs_mode == 'url' else 1)
                 parts_done[0] += 1
                 return part_progress(lambda m: print(f"[4c/7] {m}"), k, n, f"Part {k + 1} of {n}")
+            def tile_hillshade(g, frac):
+                # The cell follows how close the returns lie, so it needs the
+                # ground this tile really holds: a shaped area fills one tile
+                # and hardly touches the next, which an even share made far too coarse.
+                held = covered_area(drop, x_bins, y_bins, poly_utm, (g.e0, g.n0, g.e1, g.n1))
+                if held < 0.005 * g.width * g.height:
+                    # A sliver: the returns just outside the line would count too much. As dense as the rest.
+                    n = int(((x >= g.e0) & (x < g.e1) & (y >= g.n0) & (y < g.n1)).sum())
+                    held = n * covered_m2 / max(1, len(x))
+                # The even share stays the upper limit, so no tile gets coarser than it was.
+                return build_lidar_hillshade(x, y, z, g, min(held, covered_m2 * frac), mode=ground_mode,
+                                             max_px=args.hillshade_max_px, progress=lambda m: print(f"[4c/7] {m}"))[0]
             tile_files, tile_hs = make_tiles(
                 grid, tcols, trows, lambda e0, n0, e1, n1: UtmGrid(e0, n0, e1, n1, zone, south),
                 lambda g: fetch_satellite_texture(g, tex_size=args.tex_size, source=args.satellite_source,
                                                   progress=next_part()),
-                (lambda g, frac: build_lidar_hillshade(x, y, z, g, covered_m2 * frac, mode=ground_mode,
-                                                       max_px=args.hillshade_max_px)[0]) if hs_bytes and hs_mode == 'lidar'
+                tile_hillshade if hs_bytes and hs_mode == 'lidar'
                 else (lambda g, frac: fetch_imagery(g, args.tex_size, source='xyz', url_template=args.hillshade_url, progress=next_part()))
                 if hs_bytes and hs_mode == 'url' else None,
                 (lambda im, g: blank_outside(im, g, poly_utm)) if poly_utm is not None else None,
