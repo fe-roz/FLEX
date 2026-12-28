@@ -795,6 +795,7 @@
     }
     const src = sourceNode(s); if (src) b.appendChild(src);
     const res = resultNode(s); if (res) b.appendChild(res);
+    const here = window._stationMarks && window._stationMarks.hereRow(s); if (here) b.appendChild(here);
     if (s.brief !== 'strip') {
       if (s.desc) b.appendChild(el('div', 'inf-desc clamp', s.desc));
       const c = counts(s);
@@ -895,6 +896,7 @@
     if (s.line) body.appendChild(el('div', 'inf-line', s.line));
     const src = sourceNode(s); if (src) body.appendChild(src);
     const res = resultNode(s); if (res) body.appendChild(res);
+    const here = window._stationMarks && window._stationMarks.hereRow(s); if (here) body.appendChild(here);
     const fn = folderNode(s);
     const facts = s.facts.slice();
     if (fn) facts.splice(1, 0, [s.ref && s.ref.source === 'mydata' ? 'Group' : 'Folder', () => fn]);
