@@ -3,7 +3,7 @@ still map, one GPS receiver however often 📍 is tapped and none once it is off
 only, no drawing under a full-screen scan; and it wakes for a drag, a slider, a change from code, the map turning
 with you and a stick held in fly mode. Synthetic export only (run_all.py makes it)."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _work import WORK
+from _work import WORK, NO_DIALOGS
 import asyncio, io, subprocess, time
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright
@@ -31,7 +31,7 @@ async def main():
         await ev('(() => { const r = renderer.render.bind(renderer); renderer.render = (s, c) => { if (s === scene) __n.draw++; r(s, c); }; })()')
         await ctx.set_geolocation(await ev('({ latitude: META.center_lat, longitude: META.center_lon, accuracy: 5 })'))
         await wait(4000)
-        await ev('document.querySelectorAll(".ff-modal").forEach(m => m.remove()); typeof dismissHelp === "function" && dismissHelp()')
+        await ev(NO_DIALOGS)
         n = lambda: ev('({ raf: __n.raf, draw: __n.draw, tick: __n.tick })')
         async def rest():
             await page.wait_for_function('!_loopRaf && !_loopTimer && !_modeTimer', timeout=60000)
