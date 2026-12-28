@@ -2,7 +2,7 @@
 // project, for the checks of what a click on a cave does (check_pick_station.js, check_station_marks.js). Needs a kit with
 // node_modules (cesium 1.122, bootstrap, http-proxy, playwright) and a built PotreeCopied.
 //   options of both: [--kit ~/flex-tests] [--shot folder] [--repo <checkout>] [--potree <built PotreeCopied>] [--gpu]
-// require('./cave_app.js')({ log: [entries of the project's log], extra: more survey lines }) -> { b, p, look, at, state, click, clear, shot }
+// require('./cave_app.js')({ log: [entries of the project's log], extra: more survey lines }) -> { b, p, look, at, state, click, clear, shot, PORT, LIB (the made-up project's folder) }
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true); };
@@ -82,5 +82,5 @@ process.on('exit', () => { try { server.kill(); } catch (_) {} try { fs.rmSync(W
   const clear = async () => { await p.keyboard.press('Escape'); await p.waitForTimeout(150); };
   const shot = async n => { if (SHOT) { fs.mkdirSync(SHOT, { recursive: true }); await p.screenshot({ path: path.join(SHOT, n + '.png') }); } };
   await p.addStyleTag({ content: '#flex-inspector, #flex-inspector * { pointer-events: none !important; }' });       // the card may stand over the next place to click
-  return { b, p, look, at, state, click, clear, shot };
+  return { b, p, look, at, state, click, clear, shot, PORT, LIB };
 };

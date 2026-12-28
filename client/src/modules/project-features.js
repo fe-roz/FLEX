@@ -480,6 +480,9 @@
     return new Promise(res => { const i = el('input'); i.type = 'file'; i.accept = accept; i.style.display = 'none'; i.addEventListener('change', () => { res(i.files[0] || null); i.remove(); }); document.body.appendChild(i); i.click(); });
   }
   const lonlat = c => { const k = Cesium.Cartographic.fromCartesian(c); return [+Cesium.Math.toDegrees(k.longitude).toFixed(7), +Cesium.Math.toDegrees(k.latitude).toFixed(7), +k.height.toFixed(1)]; };
+  const CHARS = { nbsp: ' ', lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' };
+  /** Cesium hands a file's description over as HTML: its words, with "&" and "<" as they were written. */
+  const plain = h => String(h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&(nbsp|lt|gt|quot|#39|amp);/g, (_, c) => CHARS[c]).trim();
   // Features of a loaded data source (KML / GPX / GeoJSON), with their folder path.
   function walk(ds, ext) {
     const now = Cesium.JulianDate.now(), out = [];
@@ -492,7 +495,7 @@
       else if (e.position && (e.billboard || e.point || e.label || !e.entityCollection || true)) { const ps = val(e.position); if (ps) { kind = 'point'; coords = [lonlat(ps)]; cls = HM() ? HM().classify(e, ext) : null; } }
       if (!kind) return;
       if (kind === 'area' && coords.length > 3) { const a = coords[0], b = coords[coords.length - 1]; if (a[0] === b[0] && a[1] === b[1]) coords.pop(); }
-      out.push({ kind, coords, name: e.name || '', desc: String(val(e.description) || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim(), path, cls });
+      out.push({ kind, coords, name: e.name || '', desc: plain(val(e.description)), path, cls });
     });
     return out;
   }
