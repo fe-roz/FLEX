@@ -40,7 +40,7 @@
   /** A server progress line → the step shown on the row: "[2/4] CSF cloth DEM" → "2/4 CSF cloth DEM". */
   function stepOfMessage(msg) {
     let t = String(msg || '').replace(/^[⚠!]\s*/, '').trim();
-    const m = /^\[(\d+b?)\/(\d+)\]\s*(.*)$/.exec(t);
+    const m = /^\[(\d+[a-z]?)\/(\d+)\]\s*(.*)$/.exec(t);
     if (m) t = `${m[1]}/${m[2]} ${m[3]}`.trim();
     return t.length > 140 ? t.slice(0, 139) + '…' : t;
   }

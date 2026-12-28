@@ -682,6 +682,7 @@ const CONDA_PYTHON = process.env.FLEX_PYTHON || (process.platform === 'win32'
   ? path.join(os.homedir(), 'miniconda3', 'envs', 'entwine', 'python.exe')
   : path.join(os.homedir(), 'miniconda3', 'envs', 'entwine', 'bin', 'python'));
 const EXPORT_SCRIPT = path.join(__dirname, 'export_terrain.py');
+const pyJobs = require('./py_jobs');       // the jobs' environment, their lines, the export's percent
 const exportUpdates = require('./export_updates')({ exportsDir: path.join(__dirname, 'user_files', 'exports'), python: process.env.FLEX_UPDATE_PYTHON || CONDA_PYTHON, script: path.join(__dirname, 'export_update.py') });
 const EXPORT_OUT_DIR = path.join(__dirname, 'user_files', 'exports');
 // The same pipeline run for a project: its DEM as a terrain patch, its hillshade as map tiles.
@@ -908,24 +909,20 @@ function handleExportTerrain(req, res) {
         const mapId = exportUpdates.mapIdOf({ area: typeof area === 'string' ? area : null, name: mapName });
         args.push('--map-id', mapId, '--manifest-out', exportUpdates.manifestOut(jobId));
         const updateBase = update_base === 'auto' || (typeof update_base === 'string' && /^[A-Za-z0-9]{4,24}$/.test(update_base)) ? update_base : null;
-        const proc = spawn(CONDA_PYTHON, args);
+        const proc = spawn(CONDA_PYTHON, args, { env: pyJobs.env() });
         _exportJobs[jobId].proc = proc;
         proc.on('error', e => { _exportJobs[jobId].progress.push(`⚠ Could not start Python (${e.code || e.message})`); });
-        proc.stdout.on('data', d => {
-            d.toString().split('\n').forEach(line => {
-                line = line.trim();
-                if (!line) return;
-                console.log('[export]', line);
-                _exportJobs[jobId].progress.push(line);
-            });
+        pyJobs.lines(proc.stdout, line => {
+            line = line.trim();
+            if (!line) return;
+            console.log('[export]', line);
+            _exportJobs[jobId].progress.push(line);
         });
-        proc.stderr.on('data', d => {
-            d.toString().split('\n').forEach(line => {
-                line = line.trim();
-                if (!line) return;
-                console.warn('[export-err]', line);
-                _exportJobs[jobId].progress.push('⚠ ' + line);
-            });
+        pyJobs.lines(proc.stderr, line => {
+            line = line.trim();
+            if (!line) return;
+            console.warn('[export-err]', line);
+            _exportJobs[jobId].progress.push('⚠ ' + line);
         });
         proc.on('close', code => {
             // Clean up temp caves and map-terrain files
@@ -957,31 +954,11 @@ function handleExportTerrain(req, res) {
     });
 }
 
-function exportPct(job) {
-    // A rough progress % from the last line's step marker
-    const lines = job.progress;
-    const last = lines[lines.length - 1] || '';
-    // Step markers first: "[4/7] Fetching satellite..." also says "Fetching",
-    // which the keyword fallbacks would read as step 1.
-    const PCT = { '0': 5, '1': 15, '2': 40, '3': 55, '4': 65, '4b': 78, '5': 85, '6': 95, '7': 98 };
-    let pct = 5;
-    const step = /\[(\d)(b?)\/\d\]/.exec(last);
-    const ridge = /^\[1\/7\] Ridgewalking (\d+)%/.exec(last);       // the ridge step's own share: 5 to 40
-    const trees = /^\[1\/7\] Trees (\d+)%/.exec(last);              // the vegetation step (trees and brush), before it: 2 to 5
-    if (ridge) pct = 5 + Math.round(Math.min(100, +ridge[1]) * 0.35);
-    else if (trees) pct = 2 + Math.round(Math.min(100, +trees[1]) * 0.03);
-    else if (step && PCT[step[1] + step[2]] !== undefined) pct = PCT[step[1] + step[2]];
-    else if (last.includes('Building CSF')) pct = 40;
-    else if (last.includes('Triangul')) pct = 55;
-    else if (last.includes('Packaging GLB')) pct = 85;
-    if (job.status === 'done') pct = 100;
-    return pct;
-}
 function handleExportStatus(req, res, jobId) {
     const job = _exportJobs[jobId];
     if (!job) return jsonResponse(res, { ok: false, error: 'Unknown job' }, 404);
     const last = job.progress[job.progress.length - 1] || '';
-    jsonResponse(res, { status: job.status, progress: exportPct(job), message: last, error: job.error,
+    jsonResponse(res, { status: job.status, progress: pyJobs.exportPct(job), message: last, error: job.error,
                         filename: job.filename, update: job.update || null });
 }
 
@@ -1019,7 +996,7 @@ const lidarLocal = require('./lidar_local_api')({ python: process.env.FLEX_LIDAR
 const phoneApi = require('./phone_api')({ exportsDir: EXPORT_OUT_DIR, exportJobs: _exportJobs, onSent: id => { try { exportUpdates.markSent(id); } catch (_) {} } });
 const jobsApi = require('./jobs_api')({ sources: {
     phone:   { jobs: phoneApi.jobs, pct: phoneApi.pctOf },
-    export:  { jobs: _exportJobs, pct: exportPct, download: id => '/api/export/download/' + id },
+    export:  { jobs: _exportJobs, pct: pyJobs.exportPct, download: id => '/api/export/download/' + id },
     terrain: { jobs: terrainGen.jobs, pct: terrainGen.pctOf },
     route:   { jobs: routeGen.jobs, pct: routeGen.pctOf },
     area:    { jobs: areaGen.jobs, pct: areaGen.pctOf },

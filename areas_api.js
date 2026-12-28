@@ -27,6 +27,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const { spawn } = require('child_process');
+const pyJobs = require('./py_jobs');
 const { Readable } = require('stream');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -393,19 +394,19 @@ module.exports = function areasApi({ python, groundScript, vegScript, lidarScrip
     return new Promise(resolve => {
       const errLines = [];
       let proc;
-      try { proc = spawn(PY(), args, { cwd: path.dirname(args[0]), env: Object.assign({}, process.env, { FLEX_APP_DIR: __dirname }) }); }
+      try { proc = spawn(PY(), args, { cwd: path.dirname(args[0]), env: pyJobs.env({ FLEX_APP_DIR: __dirname }) }); }
       catch (e) { return resolve({ code: -1, errLines: ['could not start Python: ' + e.message] }); }
       job.proc = proc;
-      const take = err => d => d.toString().split('\n').forEach(l => {
+      const take = err => l => {
         l = l.replace(/\r$/, '').trimEnd(); if (!l.trim()) return;
         const m = /^NOTE:\s*(.*)$/.exec(l.trim());
         if (m) { notes.push(m[1]); job.notes.push(m[1]); }
         if (err) { job.progress.push('! ' + l.trim()); errLines.push(l); } else { job.progress.push(l.trim()); if (/^!\s/.test(l)) errLines.push(l.replace(/^!\s*/, '')); }
         const p = /\[(\d+)\/(\d+)\]/.exec(l); if (p && +p[2] > 0) step.frac = Math.min(0.95, +p[1] / +p[2]);
         const rp = /^\[ridge\]\s+(\d+)%/.exec(l.trim()); if (rp) step.frac = Math.min(0.97, +rp[1] / 100);        // ridgewalk.py's own percent
-      });
-      proc.stdout.on('data', take(false));
-      proc.stderr.on('data', take(true));
+      };
+      pyJobs.lines(proc.stdout, take(false));
+      pyJobs.lines(proc.stderr, take(true));
       proc.on('error', e => { errLines.push(`could not run ${python} (${e.code || e.message}): set FLEX_PYTHON to the Python that has PDAL`); });
       proc.on('close', code => { job.proc = null; resolve({ code, errLines }); });
     });
