@@ -21,6 +21,7 @@
 (function () {
   'use strict';
   const FAR = 3000, NAMES = 60, NAMES_SEL = 300;                     // metres: nothing beyond FAR (as the survey files' leads: cave-leads-labels.js), names within NAMES (the selected station's: NAMES_SEL)
+  const STILL = 200;                                 // ms without a move of the camera: the marks get their new places
   const UP = 10, ROW = 27, ICON = 36, ICON_H = 32, STEP = 38;     // px: marks above the station, a line of the list, an icon with its number, from one icon to the next
   const MAX_ROWS = 6, DOT = 7;                       // lines of a list (the last one: "+3 more"); half the space kept free round a station
   const PILL = 38, PILL_H = 24;                      // px a kind takes in the mark of several stations, and its height
@@ -216,10 +217,22 @@
     });
     E.resumeEvents();
   }
+  // Where the camera was: at the last layout, and when the places of the stations (s.on) were last worked out.
+  const eye = c => ({ p: Cesium.Cartesian3.clone(c.positionWC), d: Cesium.Cartesian3.clone(c.directionWC), u: Cesium.Cartesian3.clone(c.upWC) });
+  /** Is the camera still there? To a centimetre and a hundredth of a pixel: rounding alone makes it drift by less in every frame. */
+  const stays = (e, c) => { const D = Cesium.Cartesian3.distance; return !!e && D(e.p, c.positionWC) < 0.01 && D(e.d, c.directionWC) < 1e-5 && D(e.u, c.upWC) < 1e-5; };
+  let laid = null, stood = null;
+  /** The camera moved since the layout: the marks went along with their stations, and so do the places a click is held against. */
+  function stand() {
+    const v = V(), C = Cesium; if (stays(stood, v.camera)) return;
+    for (const s of stations) if (s.on && s.spots && s.spots.length) { const p = C.SceneTransforms.worldToWindowCoordinates(v.scene, s.pos, s.xy || (s.xy = new C.Cartesian2())); s.on.x = p ? p.x : NaN; s.on.y = p ? p.y : NaN; }
+    stood = eye(v.camera);
+  }
   /** The places on the screen, for the camera as it is. all: also what is not on it (a new marker must not wait for the camera). */
   function layout(all) {
     const v = V(); if (!v || !src || !stations.length && !mine.size) return;
     const C = Cesium, cam = v.camera.positionWC, W = v.canvas.clientWidth, H = v.canvas.clientHeight, sel = v.selectedEntity, chosen = window._sel && window._sel.state && window._sel.state(), on = [], M = 200;
+    laid = stood = eye(v.camera);
     for (const s of stations) {
       s.on = null;
       if (!s.items.length) { s.now = null; continue; }
@@ -313,8 +326,9 @@
       if (p) put(n.d, p.x + n.x - (n.side > 0 ? 0 : n.w), p.y + n.y - 10);
     });
   }
-  /** What is under a place on the map (from where things stood when the camera stopped). */
+  /** What is under a place on the map. */
   function spotAt(x, y) {
+    stand();
     for (const s of stations) if (s.on && s.spots) for (const o of s.spots) { const X = x - s.on.x, Y = y - s.on.y; if (X >= o.box[0] && X < o.box[2] && Y >= o.box[1] && Y < o.box[3]) return o; }
     return null;
   }
@@ -354,6 +368,12 @@
     clearInterval(hook);
     v.camera.moveEnd.addEventListener(() => { clearTimeout(later); later = null; moved(); });
     v.camera.changed.addEventListener(() => { if (!later) later = setTimeout(() => { later = null; moved(); }, Math.max(0, 250 - (performance.now() - lineSeen))); });
+    // Cesium's moveEnd can come seconds late: the rounding in its own camera counts as moving. So also once the picture has stood still.
+    let seen = null, still = null;
+    v.scene.postRender.addEventListener(() => {
+      if (stays(seen, v.camera)) return;
+      seen = eye(v.camera); clearTimeout(still); still = setTimeout(() => { if (!stays(laid, v.camera)) moved(); }, STILL);
+    });
     v.selectedEntityChanged.addEventListener(e => { if (e && e._smStation) layout(); });
     window.addEventListener('resize', () => layout());
     soon();
