@@ -52,6 +52,10 @@ const srv = http.createServer((q, r) => {
   }, N);
   const inv = await p.evaluate(n => ViewerInv.at(stationMap.get('Cave Ridge|' + n)).map(i => i.id), N);
   ok('two inventories there', inv.length === 2, inv);
+  // Far away: chests as small as the lead marks, without their names.
+  const chests = d => p.evaluate(async ([n, d]) => { flyToPoint(stationMap.get('Cave Ridge|' + n).pos, d); await new Promise(r => setTimeout(r, 2500)); return ViewerInv.sprites().filter(s => /^made/.test(s.id)).map(s => ({ named: s.named, px: s.px })); }, [N, d]);
+  let far = await chests(25); ok('close by: two chests, each with its name', far.length === 2 && far.every(s => s.named), far);
+  far = await chests(1200); ok('far away: small, without names', far.length === 2 && far.every(s => !s.named && s.px <= 13), far);
   // Touch
   await p.evaluate(n => { flyToPoint(stationMap.get('Cave Ridge|' + n).pos, 25); }, N); await p.waitForTimeout(2500);
   const spot = (dx, dy) => p.evaluate(([n, x, y]) => { const r = renderer.domElement.getBoundingClientRect(), v = stationMap.get('Cave Ridge|' + n).pos.clone().project(camera); return [r.left + (v.x + 1) / 2 * r.width + x, r.top + (1 - v.y) / 2 * r.height + y]; }, [N, dx, dy]);
