@@ -47,6 +47,33 @@ ok('densified ring keeps vertices, step ≤ 0.8',
 ok('self-intersection found', et.self_intersecting(np.array([[0, 0], [10, 10], [10, 0], [0, 10]], float)))
 ok('…and not for the L', not et.self_intersecting(L))
 
+# 1b) The ground of a shaped area: exactly what it is without the shape, inside
+# and along the line, while the far cells of the box take the quick fill.
+def shaped_ground(res=1.0, its=12, reach=12.0):
+    poly = L * 0.6 + [250, 200]                        # in one part of a 700 x 600 m box
+    n = 180_000                                        # enough to leave many cells empty
+    x = rng.uniform(0, 700, n); y = rng.uniform(0, 600, n)
+    near_pt = et.points_near_polygon(x, y, poly, (0, 0, 700, 600), 6, res)
+    k = near_pt & (np.hypot(x - 230, y - 200) > 15)    # and a hole in the data, inside
+    x, y = x[k], y[k]
+    z = 100 + 9 * np.sin(x / 31) * np.cos(y / 23) + (rng.random(len(x)) < 0.1) * rng.uniform(2, 15, len(x))
+    kw = dict(csf_iterations=its, progress=lambda m: None, extent=(0, 0, 700, 600), return_valid=True)
+    a, xb, yb, _, _, va = et.build_dem(x, y, z, res, **kw)
+    b, _, _, _, _, vb = et.build_dem(x, y, z, res, poly_utm=poly, reach_m=reach, **kw)
+    X, Y = np.meshgrid(xb[:-1] + res / 2, yb[:-1] + res / 2, indexing='ij')
+    ins = et.polygon_inside_grid(poly, xb[:-1] + res / 2, yb[:-1] + res / 2)
+    d = np.where(ins, 0, et.polygon_edge_distance(X, Y, poly))
+    near = et.cells_near_polygon(poly, xb, yb, its * res + reach)
+    ok('shaped ground: empty cells inside to fill', (ins & ~va).sum() > 1000, (ins & ~va).sum())
+    ok('shaped ground: every cell in reach is searched the exact way', near[d <= its * res + reach].all())
+    ok('shaped ground: the far cells are not', (~near).mean() > 0.3, (~near).mean())
+    ok('shaped ground: same cells with data', np.array_equal(va, vb))
+    ok('shaped ground: same heights inside and up to the reach', np.array_equal(a[d <= reach], b[d <= reach]))
+    ok('shaped ground: every far cell has a height of the data around', np.isfinite(b).all() and b.min() >= z.min() and b.max() <= z.max())
+    sa, sb = (et.filter_spikes(q, res, radius_m=10.0, progress=lambda m: None) for q in (a, b))
+    ok('shaped ground: same after the spike filter', np.array_equal(sa[ins], sb[ins]))
+shaped_ground()
+
 # 2) The mesh, cut at the line.
 res = 1.0
 nx, ny = 420, 320

@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check('tex_tiles: slope tile names are tiles', tex_tiles.TILE_RE.match('tex_slope_1_0.jpg').group(1) == 'slope' and tex_tiles.TILE_RE.match('tex_hsb_1_0.jpg').group(1) == 'hsb')
 
     # ── 4. a normal LiDAR export (its own DEM), map terrain, and an export without the map ──
-    def fake_dem(x, y, z, resolution, csf_iterations=500, progress=print, extent=None, return_valid=False):
+    def fake_dem(x, y, z, resolution, csf_iterations=500, progress=print, extent=None, return_valid=False, poly_utm=None):
         e0, n0, e1, n1 = extent
         nxc, nyc = int(round((e1 - e0) / resolution)), int(round((n1 - n0) / resolution))
         deg = np.array(DEGS, float)[np.minimum(np.arange(nxc) * len(DEGS) // nxc, len(DEGS) - 1)]              # the same seven strips across this grid
