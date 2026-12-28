@@ -980,12 +980,12 @@
     if (!I.moved && top > most) x.style.top = most + 'px';
   }
   function expand() {
-    clearTimeout(I.tOpen);
+    clearTimeout(I.tOpen); clearTimeout(I.tClose);        // asked for again just after the pointer left: it stays
     if (!I.subject) I.subject = cardSubject();
     if (!I.subject) return;
     if (!I.x) { I.x = make(); I.pinned = false; I.moved = false; document.body.appendChild(I.x); place(I.x); const x = I.x; new ResizeObserver(() => fit(x)).observe(x); }
     paintPin();
-    render();
+    render(); fit(I.x);
   }
   /** Close the expanded panel (its video stopped and gone). */
   function collapse() {

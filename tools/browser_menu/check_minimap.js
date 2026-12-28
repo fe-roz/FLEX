@@ -13,11 +13,13 @@ const LON = -100.5678, LAT = 45.1234, M = 1 / 111320;
   const errs = []; p.on('pageerror', e => errs.push(String(e.stack || e).slice(0, 400)));
   const until = async (f, a, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms; await p.waitForTimeout(150)) if (await p.evaluate(f, a)) return true; return false; };
   const seen = () => p.evaluate(() => { const e = document.getElementById('mini_map_container'); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 100; });
+  /** One more picture of the globe drawn: the minimap follows it, and a slow computer can take seconds for one. */
+  const drawn = () => p.evaluate(() => new Promise(r => { const s = window.cesiumViewer.scene, off = s.postRender.addEventListener(() => { off(); setTimeout(r, 50); }); s.requestRender(); }));
   /** The camera somewhere, looking somewhere (degrees), and the minimap caught up with it. */
   const stand = async (h, heading, pitch, lon = LON, lat = LAT) => {
     await p.evaluate(([lon, lat, h, hd, pt]) => { const v = window.cesiumViewer, r = Cesium.Math.toRadians; v.camera.cancelFlight(); v.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, h), orientation: { heading: r(hd), pitch: r(pt), roll: 0 } }); v.scene.requestRender(); }, [lon, lat, h, heading, pitch]);
     await until(() => { window.cesiumViewer.scene.requestRender(); return window.cesiumViewer.scene.globe.tilesLoaded; });
-    let was = ''; for (let i = 0; i < 40; i++) { await p.evaluate(() => window.cesiumViewer.scene.requestRender()); await p.waitForTimeout(500); const s = JSON.stringify(await map()); if (s === was && i > 2) break; was = s; }
+    let was = ''; for (let i = 0; i < 40; i++) { await p.waitForTimeout(500); await drawn(); const s = JSON.stringify(await map()); if (s === was && i > 2) break; was = s; }
   };
   /** What the minimap shows: centre, turn, compass, and the seen shape's corners, all in degrees. */
   const map = () => p.evaluate(() => { const v = window._miniMapOl.getView(), s = window._minimapView.state(), d = q => ol.proj.toLonLat(q); return { at: d(v.getCenter()), turn: Cesium.Math.toDegrees(Cesium.Math.negativePiToPi(v.getRotation())), scale: v.getResolution(), compass: s.compassTransform, mode: s.fovMode, ring: s.fovCoords[0].map(d), legend: s.legend, patches: s.patches, clouds: s.clouds }; });
@@ -49,7 +51,7 @@ const LON = -100.5678, LAT = 45.1234, M = 1 / 111320;
   await p.keyboard.press('m'); await until(() => document.getElementById('mini_map_container').style.display !== 'none');
   await p.keyboard.press('g'); await p.waitForFunction(() => document.activeElement && document.activeElement.tagName === 'INPUT'); await p.keyboard.type('mm'); await p.waitForTimeout(400);
   ok('an m typed in a box is only a letter', await seen()); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
-  await stand(40000, 0, -90); ok('far up it goes by itself', !await seen()); await stand(1000, 0, -90); ok('and comes back below', await seen());
+  await stand(40000, 0, -90); ok('far up it goes by itself', await until(() => { window.cesiumViewer.scene.requestRender(); return document.getElementById('mini_map_container').style.display === 'none'; })); await stand(1000, 0, -90); ok('and comes back below', await until(() => { window.cesiumViewer.scene.requestRender(); return document.getElementById('mini_map_container').style.display !== 'none'; }) && await seen());
 
   // Outlines
   const box = [LON - 0.004, LAT - 0.003, LON + 0.004, LAT + 0.003];

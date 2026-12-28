@@ -19,8 +19,10 @@ const S = (a, c) => [`P30_${a}`, `P30_${c}`], POINT = [-100.5672, 45.1245];
   /** The panel takes the mouse only while it is tested itself (cave_app.js: else it can stand over the next place to click). */
   await p.addStyleTag({ content: 'body.hands #flex-inspector, body.hands #flex-inspector * { pointer-events: auto !important; }' });
   const hands = on => p.evaluate(on => document.body.classList.toggle('hands', on), on);
+  /** Off the panel again; on a slow computer the mouse rested on it long enough to open the larger one, which would take the next Esc. */
+  const off = async () => { await hands(false); await p.mouse.move(5, 690); await p.evaluate(() => window._info.collapse()); };
   const crumbs = () => p.$$eval('#flex-inspector .ins-crumb', a => a.map(e => e.textContent.trim() + (e.classList.contains('cur') ? '*' : '')));
-  const crumb = async t => { await hands(true); await p.click(`#flex-inspector .ins-crumb:has-text("${t}")`); await hands(false); await p.waitForTimeout(200); return state(); };
+  const crumb = async t => { await hands(true); await p.click(`#flex-inspector .ins-crumb:has-text("${t}")`); await off(); await p.waitForTimeout(200); return state(); };
   const big = () => p.evaluate(() => { const x = document.getElementById('info-x'); return x && { title: x.querySelector('.inf-x-title').textContent, text: x.querySelector('.inf-x-body').textContent, pinned: x.querySelector('.inf-x-pin').classList.contains('on') }; });
   const shown = () => p.evaluate(() => document.getElementById('flex-inspector').classList.contains('open'));
 
@@ -56,7 +58,7 @@ const S = (a, c) => [`P30_${a}`, `P30_${c}`], POINT = [-100.5672, 45.1245];
   // The card's tabs
   await look('P30_50', 20); s = await click(...S(50, 51), 0.04);
   ok('the station by its own click', s.level === 'station' && s.station === 'P30_50', s);
-  const tab = async t => { await hands(true); await p.click(`#pj-card .pj-card-tabs button:has-text("${t}")`); await hands(false); return p.textContent('#pj-card'); };
+  const tab = async t => { await hands(true); await p.click(`#pj-card .pj-card-tabs button:has-text("${t}")`); await off(); return p.textContent('#pj-card'); };
   ok('its note is on the card', /drips here/.test(await p.textContent('#pj-card')));
   let t = await tab('Files'); ok('Files: its photo and its video', /Files \(2\)/.test(t) && /Example photo/.test(t) && /Example clip/.test(t), t.slice(0, 400));
   t = await tab('History'); ok('History: who wrote the note', /History \([1-9]/.test(t) && /note/i.test(t) && /\bT\b/.test(t), t.slice(0, 400));
@@ -67,6 +69,8 @@ const S = (a, c) => [`P30_${a}`, `P30_${c}`], POINT = [-100.5672, 45.1245];
   let x = await big(); ok('the larger panel: position, survey, note and media', !!x && /P30_50/.test(x.title) && /Position/.test(x.text) && /drips here/.test(x.text) && /Videos \(1\)/.test(x.text) && /Photos \(1\)/.test(x.text), x);
   const lie = await p.evaluate(() => { const r = q => document.querySelector(q).getBoundingClientRect(), x = r('#info-x'), c = r('#flex-inspector'); return { foot: x.bottom, over: x.right > c.left && x.left < c.right, x: [x.left, x.right], c: [c.left, c.right] }; });
   ok('it stands beside the details panel, its foot in the window', lie.foot <= 700 && !lie.over, lie);
+  await p.evaluate(() => { const c = document.getElementById('flex-inspector'); window._info.collapse(); c.dispatchEvent(new MouseEvent('mouseenter')); window._info.expand(); c.dispatchEvent(new MouseEvent('mouseleave')); window._info.expand(); });
+  await p.waitForTimeout(800); ok('asked for again just after the mouse left, it stays', !!await big());
   const play = async () => { await p.click('#info-x .inf-tile.vid'); return until(() => { const v = window.__v = document.querySelector('#info-x video'); return v && !v.paused && v.currentTime > 0; }); };
   const dead = () => p.evaluate(() => { const v = window.__v; return { paused: v.paused, src: v.getAttribute('src'), inPage: document.contains(v), all: document.querySelectorAll('video').length }; });
   const stopped = d => d.paused && !d.src && !d.inPage && d.all === 0;
@@ -92,7 +96,9 @@ const S = (a, c) => [`P30_${a}`, `P30_${c}`], POINT = [-100.5672, 45.1245];
   ok('with the place, its height and what is near', !!x && /45\.1245/.test(x.text) && /Nearby/.test(x.text) && !x.pinned, x); await shot('larger');
   await p.mouse.move(5, 690); ok('moving away closes it', await until(() => !document.getElementById('info-x')));
   await p.mouse.move(box.x + 60, box.y + 14); await until(() => document.getElementById('info-x'));
-  const h = await p.locator('#info-x .inf-x-title').boundingBox(); await p.mouse.move(h.x + 20, h.y + 8); await p.mouse.down(); await p.mouse.move(h.x - 80, h.y + 108, { steps: 5 }); await p.mouse.up();
+  /** Where its header is, once it stands still: its heights and distances arrive a little later and can make it taller. */
+  const still = async () => { for (let a = null, i = 0; i < 40; i++) { const h = await p.locator('#info-x .inf-x-title').boundingBox(); if (a && a.x === h.x && a.y === h.y) return h; a = h; await p.waitForTimeout(150); } };
+  const h = await still(); await p.mouse.move(h.x + 20, h.y + 8); await p.mouse.down(); await p.mouse.move(h.x - 80, h.y + 108, { steps: 5 }); await p.mouse.up();
   const h2 = await p.locator('#info-x .inf-x-title').boundingBox(); ok('dragged by its header it moves and is pinned', Math.abs(h2.x - h.x + 100) < 3 && Math.abs(h2.y - h.y - 100) < 3 && (await big()).pinned, [h, h2]);
   await p.mouse.move(5, 690); await p.waitForTimeout(1000); ok('and stays when the mouse leaves', !!await big());
   await p.keyboard.press('Escape'); ok('Esc: the larger panel first', !await big() && await shown());
