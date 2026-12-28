@@ -68,7 +68,7 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
             if (DEV_RE.matches(cur)) cur
             else {
                 val id = "a" + MapStore.newId()
-                f.writeText(JSONObject().put("id", id).put("created", System.currentTimeMillis()).toString())
+                MapStore.replaceText(f, JSONObject().put("id", id).put("created", System.currentTimeMillis()).toString())
                 id
             }
         }
@@ -94,7 +94,7 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
         val clean = line.replace("\n", " ").replace("\r", " ")
         val e = try { JSONObject(clean) } catch (_: Exception) { return false }
         if (e.optString("dev") != device || e.optString("id") != "$device.${e.optLong("seq")}" || e.optLong("seq") <= 0) return false
-        FileOutputStream(File(d, "log-$device.jsonl"), true).use { it.write((clean + "\n").toByteArray(Charsets.UTF_8)) }
+        MapStore.addLines(File(d, "log-$device.jsonl"), clean + "\n")
         true
     }
 
@@ -280,7 +280,7 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
             if (p.optString("id") == id) { if (name.isNotBlank()) p.put("name", name.trim().take(60)); found = true }
         }
         if (!found) list.put(JSONObject().put("id", id).put("name", name.trim().take(60)))
-        File(root, "projects.json").writeText(list.toString())
+        MapStore.replaceText(File(root, "projects.json"), list.toString())
         true
     }
     fun projectName(id: String): String {
@@ -293,7 +293,7 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
     fun kvSet(k: String, v: String): Boolean = synchronized(lock) {
         if (k.length > 200 || v.length > 200_000) return false
         val o = kv().put(k, v)
-        File(root, "kv.json").writeText(o.toString())
+        MapStore.replaceText(File(root, "kv.json"), o.toString())
         true
     }
     fun mapProject(mapId: String): String = maps.readInfo(mapId)?.optString("project", "") ?: ""
@@ -381,11 +381,11 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
             logs.forEach { (scope, list) ->
                 val d = scopeDir(scope) ?: return@forEach
                 val known = knownIds(d)
-                list.filter { it.optString("id") == "${it.optString("dev")}.${it.optLong("seq")}" && it.optLong("seq") > 0 && known.add(it.optString("id")) }
+                list.filter { DEV_RE.matches(it.optString("dev")) && it.optString("id") == "${it.optString("dev")}.${it.optLong("seq")}" && it.optLong("seq") > 0 && known.add(it.optString("id")) }
                     .sortedWith(compareBy({ it.optString("dev") }, { it.optLong("seq") }))
                     .groupBy { it.optString("dev") }
                     .forEach { (dev, es) ->
-                        FileOutputStream(File(d, "log-$dev.jsonl"), true).use { o -> es.forEach { o.write((it.toString() + "\n").toByteArray(Charsets.UTF_8)) } }
+                        MapStore.addLines(File(d, "log-$dev.jsonl"), es.joinToString("") { it.toString() + "\n" })
                         added += es.size
                     }
             }

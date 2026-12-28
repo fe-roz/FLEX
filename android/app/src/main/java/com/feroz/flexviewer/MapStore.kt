@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.io.Reader
 import java.security.SecureRandom
 import java.util.Base64
@@ -68,6 +69,17 @@ class MapStore(private val ctx: Context) {
         private val SAFE_RE = Regex("^[A-Za-z0-9._ -]{1,120}$")
         fun validId(id: String?): Boolean = id != null && ID_RE.matches(id)
         fun safeName(s: String?): Boolean = s != null && SAFE_RE.matches(s) && !s.startsWith(".") && !s.contains("..")
+        /** Add lines to a log. A line cut short when the phone went off in the middle of writing stays by itself: the next one is not glued to it (both would be lost). */
+        fun addLines(f: File, lines: String) {
+            val cut = f.length() > 0 && RandomAccessFile(f, "r").use { it.seek(f.length() - 1); it.read() != '\n'.code }
+            FileOutputStream(f, true).use { it.write(((if (cut) "\n" else "") + lines).toByteArray(Charsets.UTF_8)) }
+        }
+        /** Replace a small file whole: written beside it first, so the phone going off half way leaves the old one. */
+        fun replaceText(f: File, text: String) {
+            val t = File(f.parentFile, f.name + ".tmp")
+            FileOutputStream(t).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+            if (!t.renameTo(f)) throw IOException("could not write ${f.name}")
+        }
         private val rng = SecureRandom()
         fun newId(): String {
             val b = ByteArray(6); rng.nextBytes(b)
@@ -95,9 +107,7 @@ class MapStore(private val ctx: Context) {
 
     private fun writeInfo(id: String, info: JSONObject) {
         val d = mapDir(id) ?: return
-        val tmp = File(d, "map.json.tmp")
-        tmp.writeText(info.toString())
-        tmp.renameTo(File(d, "map.json"))
+        replaceText(File(d, "map.json"), info.toString())
     }
 
     fun listMaps(): JSONArray {
@@ -326,7 +336,7 @@ class MapStore(private val ctx: Context) {
         // One entry per line: refuse anything that would break that.
         val clean = line.replace("\n", " ").replace("\r", " ")
         try { JSONObject(clean) } catch (_: Exception) { return false }
-        FileOutputStream(File(u, "log.jsonl"), true).use { it.write((clean + "\n").toByteArray(Charsets.UTF_8)) }
+        addLines(File(u, "log.jsonl"), clean + "\n")
         true
     }
 

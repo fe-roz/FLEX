@@ -124,9 +124,9 @@ jobs:
           cache: pip
           cache-dependency-path: tools/ci/requirements.txt
       - run: pip install -r tools/ci/requirements.txt
-      - name: Build the app
+      - name: Build the app and run its own tests
         working-directory: android
-        run: sh ./gradlew --no-daemon assembleDebug
+        run: sh ./gradlew --no-daemon assembleDebug testDebugUnitTest
       # These two compile a piece of the app by themselves, with the Kotlin compiler the build has just downloaded.
       - name: Kotlin tests
         run: |
