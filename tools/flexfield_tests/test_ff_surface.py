@@ -3,7 +3,7 @@ and a map opened that way never reads them; heights, taps on the ground and the 
 the map looks as before, with the imagery that was picked. At 0 % opacity the ground is not drawn either. On an ordinary
 map and on one with picture tiles (as on Android). Synthetic exports only."""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _work import WORK
+from _work import WORK, NO_DIALOGS
 import asyncio, io, subprocess, time
 from pathlib import Path
 from PIL import Image, ImageChops
@@ -47,12 +47,13 @@ async def main():
                 page.on('request', lambda r: asked.append(r.url.rsplit('/', 1)[-1]) if '/tex_' in r.url else None)
                 await page.goto(f'http://localhost:{PORT}/{name}/export/viewer.html')
                 await page.wait_for_function('typeof stationMap !== "undefined" && stationMap.size > 5 && _dispRestored', timeout=60000)
-                await page.evaluate('document.querySelectorAll(".ff-modal").forEach(m => m.remove()); typeof dismissHelp === "function" && dismissHelp()')
+                await page.evaluate(NO_DIALOGS)
                 return page
             async def rest(page):
                 await page.wait_for_timeout(300)
                 await page.wait_for_function('!_loopRaf && !_loopTimer && !_modeTimer && !SHARP.busy', timeout=60000)
             async def shot(page):
+                assert not await page.query_selector('.ff-modal'), 'a dialog covers the map'
                 await page.evaluate('clearInterval(_dotTimer); renderer.render(scene, camera)')
                 return Image.open(io.BytesIO(await page.screenshot())).convert('RGB').crop((60, 200, 340, 560))
             async def press(page, text):          # the switch as a finger finds it

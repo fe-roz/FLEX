@@ -7,7 +7,7 @@ moving a little, a list scrolled over the map, fly mode untouched, a drag). Synt
 Numbers from a PC with software drawing: good for comparing two viewers, not for minutes of battery.
 """
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _work import WORK
+from _work import WORK, NO_DIALOGS
 import asyncio, json, shutil, subprocess, time
 from playwright.async_api import async_playwright
 
@@ -62,7 +62,7 @@ async def run(p, html):
     here = await page.evaluate('({ latitude: META.center_lat, longitude: META.center_lon, accuracy: 5 })')
     await ctx.set_geolocation(here)
     await page.wait_for_timeout(5000)
-    await page.evaluate('document.querySelectorAll(".ff-modal").forEach(m => m.remove()); typeof dismissHelp === "function" && dismissHelp()')
+    await page.evaluate(NO_DIALOGS)
     await page.wait_for_timeout(1500)
     cdp = await ctx.new_cdp_session(page); await cdp.send('Performance.enable')
     out = {}
