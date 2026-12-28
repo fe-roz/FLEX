@@ -51,6 +51,8 @@ const eq = (l, a, b) => ok(l, JSON.stringify(a) === JSON.stringify(b), a);
   eq('a scan, in the folder there is', G0('Lantern Cave OG 2026-08-22 scans.pdf'), ['notes', 'Sketches/lantern cave']);
   eq('a cave with no folder yet', G0('Paper Moon sketch.jpg'), ['sketch-plan', 'Sketches/Paper Moon Cave']);
   eq('a map, a drawing of it, a surface map', [G0('Lantern Cave map 2026.pdf'), G0('Lantern Cave.ai'), G0('Geology map.pdf')], [['map', 'Carto/Finished Maps'], ['Working carto', 'Carto/Working Carto/Lantern Cave'], ['GIS', 'GIS']]);
+  const newDirs = dirs.filter(d => !/^(Trip Reports|Leads, )/.test(d)).concat('Trips', 'Trips/Trip Reports'), goes = n => FL.suggestFile(n, { names: N, dirs: newDirs }).to;
+  eq('the folder list of now: trips in Trips, lists are in the workbook (you are asked)', [goes('Trip report 2026-08-22.docx'), goes('Trip packet August.pdf'), goes('gear list.csv')], ['Trips/Trip Reports', 'Trips/Trip Packets', '']);
   eq('others', [G0('Trip report 2026-08-22.docx'), G0('IMG_2045.jpg'), G0('entrances.kml'), G0('Research permit.pdf'), G0('newsletter 1987.pdf'), G0('gear list.csv')].map(x => x[1]), ['Trip Reports', 'Media', 'GIS', 'Misc', 'Library', 'Leads, Inventory and Rigging']);
   eq('not known: says so', G0('stuff.docx'), ['other', '']);
   eq('no such folder in this project: not made up', G0('entrances.kml', { dirs: ['Sketches'] }), ['GIS', '']);

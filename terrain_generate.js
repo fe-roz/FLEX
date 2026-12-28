@@ -6,7 +6,7 @@
 // point clouds' vertical shift) and "From LiDAR" hillshade, written as a
 // terrain patch (.bin, terrain-patch.js) and XYZ map tiles. When it is done the
 // .bin goes into the project's library (a blob, like a browser-baked patch)
-// and the tiles into the project folder, FLEX/Maps/<name>/{z}/{x}/{y}.png (older ones in FLEX maps/<name>/ keep working). The
+// and the tiles into the project folder, .flex/made/Maps/<name>/{z}/{x}/{y}.png (library.madeDir; FLEX/Maps/<name>/ in FLEX's own folder and older projects, FLEX maps/<name>/ before that). The
 // page then records the two layers (custom-layers.js), as for any other layer.
 //
 //   POST /api/terrain/generate   { project | dest: 'mine', bbox, polygon?, ept: [url…], resolution?, z_offset?, name? } → { jobId }
@@ -29,7 +29,6 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const MAPS = 'FLEX/Maps';              // new tiles folders (the project layout's FLEX/ folder)
 const OLD_MAPS = 'FLEX maps';          // where they went before: still read, never written
 // 1 x 1 transparent PNG: the answer for a tile the area doesn't reach (inside a known folder).
 const BLANK = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -109,15 +108,16 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   const num = v => typeof v === 'number' && Number.isFinite(v);
   const clean = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 
-  /** A folder name under FLEX/Maps/ not taken yet (there, nor in the older FLEX maps/: tile links name only the folder). */
+  const madeAt = (pd, f) => { const o = path.join(pd, OLD_MAPS, f); return library.findMade(pd, 'Maps', f) || (fs.existsSync(o) ? o : null); };
+  /** A folder name for tiles not taken yet (nor in the older places: tile links name only the folder). */
   function freeFolder(pd, name) {
     const base = library.safeName(name || 'LiDAR terrain');
     let f = base, n = 2;
-    while (fs.existsSync(path.join(pd, ...MAPS.split('/'), f)) || fs.existsSync(path.join(pd, OLD_MAPS, f))) f = `${base} (${n++})`;
+    while (madeAt(pd, f)) f = `${base} (${n++})`;
     return f;
   }
-  /** Where a tiles folder of a project is: FLEX/Maps/<folder>, or FLEX maps/<folder> from before. */
-  const mapsDir = (pd, folder) => { const o = path.join(pd, OLD_MAPS, folder); return !fs.existsSync(path.join(pd, ...MAPS.split('/'), folder)) && fs.existsSync(o) ? o : path.join(pd, ...MAPS.split('/'), folder); };
+  /** Where a tiles folder of a project is, or would go. */
+  const mapsDir = (pd, folder) => madeAt(pd, folder) || path.join(library.madeDir(pd, 'Maps'), folder);
   function moveDir(src, dest) {
     if (library.guardWrite) library.guardWrite(dest);                          // never into a look-only folder (a link could lead there)
     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -144,7 +144,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
     const name = job.name || R.name || 'LiDAR terrain';
     const first = patches[0], dem = patches.map(p => p.blob).join(',');
     return {
-      name, folder: MAPS + '/' + folder, z_offset: R.z_offset, ground: R.ground,
+      name, folder: path.relative(pd, mapsDir(pd, folder)).split(path.sep).join('/'), z_offset: R.z_offset, ground: R.ground,
       terrain: { blob: first.blob, bounds: first.bounds, nx: first.nx, ny: first.ny, cell_m: first.cell_m },
       terrains: patches.map(p => ({ blob: p.blob, bounds: p.bounds, nx: p.nx, ny: p.ny, cell_m: p.cell_m, name: p.name })),
       // ?dem= : the patches the tiles can be drawn from when the folder is not on this computer (see the header)
@@ -160,7 +160,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
   /**
    * Copy a terrain's files into another project (or My data) and write its layers there. `layers` are the page's
    * layer entries: { id, kind: 'terrain', blob, bounds, name } and { id, kind: 'tiles', url, bounds, minZoom, maxZoom, name }.
-   * The patch files are copied by fingerprint; the tiles folder (FLEX/Maps/<name>, or FLEX maps/<name> from before) is copied into a free folder name at
+   * The patch files are copied by fingerprint; the tiles folder is copied into a free folder name at
    * the destination, and the tiles link rewritten to it. Nothing is removed here.
    */
   function moveTerrain(o) {
@@ -193,7 +193,7 @@ module.exports = function terrainGenerate({ python, script, library, ensureMine,
           // The same tiles already there (an earlier move of this terrain): reuse that folder, else a free name.
           const same = (() => { try { return fs.readFileSync(path.join(src, 'tiles.json')).equals(fs.readFileSync(path.join(mapsDir(td, folder), 'tiles.json'))); } catch (_) { return false; } })();
           nf = same ? folder : freeFolder(td, folder);
-          tiles += library.copyTree(src, same ? mapsDir(td, nf) : path.join(td, ...MAPS.split('/'), nf));
+          tiles += library.copyTree(src, mapsDir(td, nf));
         }
         e.url = `/api/terrain/tiles/${to}/${encodeURIComponent(nf)}/${m[3]}${m[4] || ''}`;
         if (Number.isFinite(l.minZoom)) e.minZoom = l.minZoom;

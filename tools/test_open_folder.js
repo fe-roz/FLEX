@@ -62,8 +62,10 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
   // A plain folder
   const r3 = lib.openFolder(plain);
   ok('open: a plain folder is not made a project without asking', r3.notProject === true && r3.name === 'Plain folder' && !fs.existsSync(path.join(plain, '.flex')));
-  const r4 = lib.openFolder(plain, { create: true, name: 'Test Valley' });
-  ok('create: the layout, Read me.txt, its files stay', lib.LAYOUT.every(d => fs.existsSync(path.join(plain, d))) && fs.existsSync(path.join(plain, 'Read me.txt')));
+  const had = fs.readdirSync(plain), r4 = lib.openFolder(plain, { create: true, name: 'Test Valley' });
+  ok('create: a folder with files in it gets .flex and nothing else', r3.empty === false && fs.readdirSync(plain).filter(n => !had.includes(n)).join() === '.flex' && fs.existsSync(path.join(plain, '.flex', 'Read me.txt')) && lib.projectsOut().find(p => p.id === r4.id).folders === 'shared', fs.readdirSync(plain));
+  const bare = path.join(dir, 'New area'); fs.mkdirSync(bare); fs.writeFileSync(path.join(bare, 'desktop.ini'), '');
+  ok('create: an empty folder gets the layout, and nothing of FLEX\'s in sight', lib.openFolder(bare).empty === true && lib.openFolder(bare, { create: true }).created && fs.readdirSync(bare).sort().join() === lib.LAYOUT.concat('.flex', 'desktop.ini').sort().join() && !lib.LAYOUT.includes('FLEX'), fs.readdirSync(bare));
   ok('create: a new project in that folder, its files stay', r4.created && r4.name === 'Test Valley' && lib.projDir(r4.id) === plain && fs.readFileSync(path.join(plain, 'notes.txt'), 'utf8') === 'keep me' &&
     JSON.parse(fs.readFileSync(path.join(plain, '.flex', 'project.json'), 'utf8')).id === r4.id, r4);
   ok('create: no name → the folder\'s name', (() => { const d = path.join(dir, 'Unnamed spot'); fs.mkdirSync(d); return lib.openFolder(d, { create: true }).name === 'Unnamed spot'; })());

@@ -66,7 +66,7 @@
     return { path: st.path, info: st.info };
   }
   const pickShared = name => pickFolder({ title: 'Choose the shared folder', text: 'Open the folder it goes in, such as your Google Drive, and make a new folder there. Or open a folder that is already there.', newName: name || '',
-    what: r => (r.project ? `This is already the FLEX project “${r.project.name}”. Open it with Open a project folder….` : 'FLEX adds its folders here. Files already in it stay where they are.') });
+    what: r => (r.project ? `This is already the FLEX project “${r.project.name}”. Open it with Open a project folder….` : 'In an empty folder FLEX makes the folders for survey data, maps, photos and more. In one with files in it FLEX only adds its own .flex folder, and the files stay where they are.') });
   const pickLook = () => pickFolder({ title: 'Choose the folder FLEX may only look at', text: 'FLEX lists and opens its files. It never saves, moves, renames or deletes anything in it.',
     what: () => 'FLEX will change nothing in this folder.' });
 
@@ -156,8 +156,8 @@
     try { out = await post('open-folder', { path: p.path }); } catch (e) { toast('Could not open it: ' + e.message); return; }
     if (out.notProject) {
       const lay = await api('layout').then(o => o.layout || []).catch(() => []);
-      const n = await dialog({ title: 'Make this folder a project?', text: `“${out.name}” is not a FLEX project yet. FLEX will add: its own hidden .flex folder (the project's records), Read me.txt, Project index.html` +
-        (lay.length ? ` and the folders ${lay.join(', ')} (those missing)` : '') + '. The files already in it stay where they are; nothing is moved or deleted. If the folder isn’t yours to change, press Cancel and use New project › In a folder I can’t change.',
+      const n = await dialog({ title: 'Make this folder a project?', text: `“${out.name}” is not a FLEX project yet. FLEX keeps its own things in one folder there, .flex` +
+        (out.empty && lay.length ? `, and makes the folders ${lay.join(', ')}` : '. It makes no other folders, as this one has files in it already') + '. The files already in it stay where they are; nothing is moved or deleted. If the folder isn’t yours to change, press Cancel and use New project › In a folder I can’t change.',
         input: { value: out.name, placeholder: 'Project name' }, buttons: [{ label: 'Cancel', value: null }, { label: 'Make it a project', value: 'ok', primary: true }] });
       if (!n) return;
       try { out = await post('open-folder', { path: p.path, create: true, name: String(n.value || '').trim() || out.name }); } catch (e) { toast('Could not make it a project: ' + e.message); return; }

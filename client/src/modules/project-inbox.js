@@ -4,7 +4,7 @@
 //
 // On the phone: ⇄ Project & sync → Make sync file, shared to the project's Inbox folder (Google Drive). While the project
 // is open FLEX looks there, brings in what is new (the same as importing the file by hand: only ever adds to the log, each
-// change once) and puts the file in FLEX/Phone files/. New leads then go on to the spreadsheet (project-sheet.js).
+// change once) and puts the file away in .flex/made/Phone files/. New leads then go on to the spreadsheet (project-sheet.js).
 // A file of another project, or one that can't be read, stays where it is; 📁 Project › Files and index says so.
 (function () {
   'use strict';

@@ -5,11 +5,11 @@
 // so it happens while nobody has FLEX open; it only reads CalTopo (a READ key is enough) and needs the key on the
 // worker. The key never goes into the project.
 //
-//   <project>/FLEX/CalTopo backup/<map id>/latest.json        the whole map as CalTopo returns it (markers, lines, areas,
+//   <backup folder>/<map id>/latest.json        the whole map as CalTopo returns it (markers, lines, areas,
 //                                                             folders, with descriptions, colours, symbols, who and when)
-//   <project>/FLEX/CalTopo backup/<map id>/latest.kml         the same as KML, for CalTopo and Google Earth
-//   <project>/FLEX/CalTopo backup/<map id>/changes.jsonl      one line per change: { at, what: added|changed|removed, fid, title }
-//   <project>/FLEX/CalTopo backup/<map id>/snapshots/<YYYY-MM-DD>.json   the last copy of each day the map changed
+//   <backup folder>/<map id>/latest.kml         the same as KML, for CalTopo and Google Earth
+//   <backup folder>/<map id>/changes.jsonl      one line per change: { at, what: added|changed|removed, fid, title }
+//   <backup folder>/<map id>/snapshots/<YYYY-MM-DD>.json   the last copy of each day the map changed
 //
 // Nothing is written when the map has not changed. Only the worker writes these files (one writer per file, as
 // everywhere in a shared project). Restoring (compare a snapshot with the map now, pick items, send them through
@@ -76,9 +76,9 @@ const day = ms => new Date(ms).toISOString().slice(0, 10);
  * One map into the project's backup folder. result: the map as CalTopo returned it. → { changed, changes, dir, snapshot }
  * (changed: false = the map is as last backed up, nothing written).
  */
-function backupMap(projectDir, mapId, result, { name = '', now = Date.now() } = {}) {
+function backupMap(into, mapId, result, { name = '', now = Date.now() } = {}) {
   if (!ID_RE.test(String(mapId || ''))) throw new Error('bad map id');
-  const dir = path.join(projectDir, 'FLEX', 'CalTopo backup', String(mapId));
+  const dir = path.join(into, String(mapId));
   const latestF = path.join(dir, 'latest.json'), old = readJson(latestF);
   const key = contentKey(result);
   if (old && old.flexBackup && old.flexBackup.key === key) return { changed: false, changes: [], dir };
@@ -96,12 +96,12 @@ function backupMap(projectDir, mapId, result, { name = '', now = Date.now() } = 
   return { changed: true, changes, dir, snapshot: path.join(dir, 'snapshots', day(now) + '.json') };
 }
 
-/** Every CalTopo map of a project: maps = [{ id, name }], pull(id) → CalTopo's answer. → [{ id, ok, changed, changes, error }] */
-async function backupProject(projectDir, maps, pull, opts = {}) {
+/** Every CalTopo map of a project, into its backup folder (library.madeDir 'CalTopo backup'): maps = [{ id, name }], pull(id) → CalTopo's answer. → [{ id, ok, changed, changes, error }] */
+async function backupProject(into, maps, pull, opts = {}) {
   const out = [];
   for (const m of maps) {
     try {
-      const r = backupMap(projectDir, m.id, await pull(m.id), { name: m.name, now: opts.now ? opts.now() : Date.now() });
+      const r = backupMap(into, m.id, await pull(m.id), { name: m.name, now: opts.now ? opts.now() : Date.now() });
       out.push({ id: m.id, ok: true, changed: r.changed, changes: r.changes.length });
     } catch (e) { out.push({ id: m.id, ok: false, error: String(e && e.message || e).slice(0, 200), offline: !!(e && e.offline) }); }
   }

@@ -70,7 +70,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await p.waitForFunction(() => !!window._pj.P.leads.found1);
   ok('its lead and its note are in', await p.evaluate(() => Object.keys(window._pj.P.notes).join()) === 'n1');
   for (let i = 0; i < 40 && fs.readdirSync(inbox).length; i++) await wait(100);
-  ok('the file is put away, not deleted', !fs.readdirSync(inbox).length && fs.readdirSync(path.join(pd, 'FLEX', 'Phone files')).join() === 'FLEX-sync-one.zip');
+  ok('the file is put away, not deleted', !fs.readdirSync(inbox).length && fs.readdirSync(path.join(lib.madeDir(pd, 'Phone files'))).join() === 'FLEX-sync-one.zip');
   await wait(2500);
   ok('nothing is written before the three columns are agreed to', wrote() === wrote0 && /1 lead from the project is not in it yet/.test(await row()), await row());
   if (process.env.SHOT) await p.evaluate(() => { const s = document.querySelector('[data-f=sheet]').cloneNode(true), w = document.createElement('div'); w.id = 'shotbox'; w.style.cssText = 'position:fixed;left:20px;top:20px;width:330px;z-index:99999;padding:12px;background:#181c22;color:#e6e6e6;font:13px sans-serif'; w.appendChild(s); document.body.appendChild(w); });

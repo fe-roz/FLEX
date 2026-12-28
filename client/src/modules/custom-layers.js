@@ -318,9 +318,9 @@
     if (!r.ok || !j.h) throw new Error(j.error || 'could not store it');
     return j.h + '.' + ext;
   }
-  /** A visible copy in the project folder (FLEX/Maps/…), so the project's file list shows what FLEX made. Best effort. */
+  /** For a project in FLEX's own folder: a visible copy (FLEX/Maps/…), so the project's file list shows what FLEX made. Best effort. */
   async function keepCopy(file, bytes) {
-    const pid = PJ().pid; if (!pid) return;
+    const pid = PJ().pid; if (!pid || !((PJ().projects || []).find(p => p.id === pid) || {}).inFlex) return;
     try { await fetch('/api/lib/putfile?project=' + encodeURIComponent(pid) + '&path=' + encodeURIComponent('FLEX/Maps/' + file), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes }); }
     catch (e) { console.warn('[layers] keepCopy', file, e); }
   }
@@ -477,7 +477,7 @@
     inp.addEventListener('change', async () => { const f = inp.files && inp.files[0]; inp.remove(); if (!f) return; try { await (inp.dataset.terrain ? addTerrain(f) : addFile(f)); } catch (e) { toast('Could not add “' + f.name + '”: ' + e.message); console.warn('[layers]', e); } });
     inp.click();
   }
-  /** An MBTiles file (one SQLite file of map tiles) → a layer. The file is copied into the project folder (FLEX/Maps/), or My data's,
+  /** An MBTiles file (one SQLite file of map tiles) → a layer. The file is copied into the project folder (.flex/made/Maps/), or My data's,
    *  and its tiles are read from there by this computer's FLEX (mbtiles_api.js): it is too large to keep as a picture. Returns the layer id. */
   async function addMbtiles(file, name) {
     const pid = PJ().pid;

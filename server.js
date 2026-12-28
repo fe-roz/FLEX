@@ -1029,18 +1029,18 @@ const jobsApi = require('./jobs_api')({ sources: {
 // The job kinds it can run; more come as each kind of job learns to run from a request.
 const flexWorker = require('./worker')({ library, userFiles: path.dirname(library.ROOT), log: m => console.log(m), handlers: {
     check: { label: 'Worker check', run: async ctx => { ctx.progress(50, 'Checking'); await new Promise(r => setTimeout(r, 1000)); return { summary: 'The worker is running and can write to this project.' }; } },
-    area:  { label: 'Process area', run: ctx => areaGen.workerJob(ctx.params, ctx) },          // results: FLEX/Areas/<id>.zip
+    area:  { label: 'Process area', run: ctx => areaGen.workerJob(ctx.params, ctx) },          // results: .flex/made/Areas/<id>.zip
     lidar: { label: 'Local LiDAR', run: ctx => lidarLocal.workerJob(ctx.params, ctx) },        // the copy stays on the worker
 }, shares: { lidar: pid => lidarLocal.listFor(pid) }, periodic: {
-    // The project's CalTopo maps into FLEX/CalTopo backup/<map>/ every hour (caltopo_backup.js); reads CalTopo with this computer's key
+    // The project's CalTopo maps into .flex/made/CalTopo backup/<map>/ every hour (caltopo_backup.js); reads CalTopo with this computer's key
     'caltopo-backup': { label: 'CalTopo backup', everyMs: 3600e3, run: async (pid, dir) => {
         const maps = library.caltopoMaps(pid);
         if (!maps.length) return { note: 'The project has no CalTopo map.' };
-        const r = await require('./caltopo_backup').backupProject(dir, maps, caltopoApi.pullForBackup);
+        const r = await require('./caltopo_backup').backupProject(library.madeDir(dir, 'CalTopo backup'), maps, caltopoApi.pullForBackup);
         const bad = r.filter(x => !x.ok);
         return { ok: !bad.length, note: bad.length ? bad.map(x => x.error).join('; ') : r.map(x => x.changed ? `${x.changes} change${x.changes === 1 ? '' : 's'}` : 'no change').join(', ') };
     } },
-    // Project index.html and the Inventory lists every 15 minutes, from the records as the shared folder has them now:
+    // For a project in FLEX's own folder: Project index.html and the Inventory lists every 15 minutes, from the records as the shared folder has them now:
     // changes that only synced in reach the page with no FLEX open on the project. Local files only, nothing online;
     // nothing is written when nothing changed.
     'project-index': { label: 'Project index', everyMs: 15 * 60e3, run: async pid => library.indexTask(pid) },

@@ -127,6 +127,27 @@ const H = '0'.repeat(63);
   lib.makeFolder(path.join(dir, 'md'), 'md1', 'My data'); lib.registerPrivate('md1', 'My data', path.join(dir, 'md'));
   ok('My data gets no index', lib.writeIndex('md1') === null && !fs.existsSync(path.join(dir, 'md', 'Project index.html')));
 
+  // In a shared folder: neither, and what an older FLEX put there is put away; anything of somebody's stays.
+  const photo = Buffer.from('a made-up photo'), ph = lib.putBlob(photo, 'jpg', null, 'px1');
+  add('inv.set', { inv: 'gs', target: FL.T.place('Shed'), fields: { name: 'Shed box', mode: 'log' }, prev: null }); add('inv.log', { inv: 'gs', log: 'gl', date: '2026-04-01', action: 'left', items: [{ name: 'Rope', qty: 1 }], photos: [ph] });
+  lib.writeIndex('px1');
+  const sh = path.join(dir, 'Drive', 'Test Basin'), S = (...p) => path.join(sh, ...p); fs.cpSync(pd, sh, { recursive: true }); fs.rmSync(pd, { recursive: true });
+  const boxPhoto = fs.readdirSync(S('Inventory', 'Shed box photos'))[0];
+  fs.writeFileSync(S('Inventory', 'Shed box photos', 'mine.jpg'), 'by hand'); fs.mkdirSync(S('FLEX')); fs.writeFileSync(S('budget.txt'), 'by hand');
+  lib.openFolder(sh);
+  ok('shared: opening it changes nothing', fs.existsSync(S('Project index.html')) && fs.existsSync(S('Inventory', 'Shed box.csv')));
+  const pa = lib.writeIndex('px1');
+  ok('shared: FLEX\'s page, Read me, lists and photo copies are in .flex/attic, no page is written', ['Read me.txt', 'Project index.html', 'Inventory/Shed box.csv', 'Inventory/Shed box photos/' + boxPhoto].every(r => pa.putAway.includes(r) && !fs.existsSync(S(r)) && fs.existsSync(S('.flex', 'attic', r))) && !fs.existsSync(S('FLEX')), pa);
+  ok('shared: people\'s own files stay', fs.readFileSync(S('Inventory', 'Garage shelf.csv'), 'utf8') === 'my own list' && fs.existsSync(S('Inventory', 'Shed box photos', 'mine.jpg')) && fs.existsSync(S('budget.txt')));
+  fs.writeFileSync(S('Read me.txt'), 'Welcome to our project'); fs.writeFileSync(S('Project index.html'), '<h1>ours</h1>'); fs.mkdirSync(S('FLEX')); fs.writeFileSync(S('FLEX', 'x.txt'), 'x');
+  ok('shared: files of those names that aren\'t FLEX\'s stay, a FLEX folder with something in it too', lib.writeIndex('px1').putAway.length === 0 && fs.existsSync(S('Read me.txt')) && fs.existsSync(S('Project index.html')) && fs.existsSync(S('FLEX', 'x.txt')));
+  // Where things FLEX makes go
+  ok('shared: into .flex/made', lib.madeDir(sh, 'Maps') === S('.flex', 'made', 'Maps') && lib.projectsOut().find(p => p.id === 'px1').exportsIn === 'Survey Data/Survey exports');
+  fs.mkdirSync(S('FLEX', 'Maps', 'Hill'), { recursive: true });
+  ok('shared, from before: goes on in FLEX/, and is found', lib.madeDir(sh, 'Maps') === S('FLEX', 'Maps') && lib.findMade(sh, 'Maps', 'Hill') === S('FLEX', 'Maps', 'Hill'));
+  fs.mkdirSync(S('.flex', 'made', 'Maps', 'Dale'), { recursive: true });
+  ok('shared: in both places, both are found', lib.madeDir(sh, 'Maps') === S('.flex', 'made', 'Maps') && lib.findMade(sh, 'Maps', 'Hill') === S('FLEX', 'Maps', 'Hill') && lib.findMade(sh, 'Maps', 'Dale') === S('.flex', 'made', 'Maps', 'Dale') && lib.findMade(sh, 'Maps', 'No') === null);
+
   fs.rmSync(dir, { recursive: true, force: true });
   console.log((fail ? 'FAILED ' : 'ok ') + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

@@ -1,5 +1,5 @@
 // "Run on: server" for Process area: a friend's FLEX asks, the worker runs the area with stub scripts, puts the area
-// package into the shared project (FLEX/Areas/<id>.zip), and the friend's FLEX takes it into its own areas.
+// package into the shared project (.flex/made/Areas/<id>.zip), and the friend's FLEX takes it into its own areas.
 // Two areas stores (worker, friend), one throw-away project folder, a local fake EPT. Made-up place near -100.58, 45.12.
 //
 //   node tools/test_worker_area.js
@@ -56,7 +56,7 @@ srv.listen(0, '127.0.0.1', async () => {
     const s = friend.submit('p1', { kind: 'area', params, label: 'Process: Test Area', who: 'Friend' });
     let j = await waitDone('p1', s.job.id);
     ok('worker: done', j.status === 'done', j);
-    ok('worker: the area package is in the project', j.results.join() === 'FLEX/Areas/' + aid + '.zip' && fs.existsSync(path.join(proj, 'FLEX', 'Areas', aid + '.zip')), j.results);
+    ok('worker: the area package is in the project', j.results.join() === '.flex/made/Areas/' + aid + '.zip' && fs.existsSync(path.join(proj, '.flex', 'made', 'Areas', aid + '.zip')), j.results);
     ok('worker: summary names what was made', /Vegetation shapes made for Test Area/.test(j.summary), j.summary);
     ok('worker: the area was made under the friend\'s id', fs.existsSync(path.join(tmp, 'worker-areas', aid, 'area.json')));
     ok('friend: no results before collecting', !fs.existsSync(path.join(tmp, 'friend-areas', aid, 'veg', 'shapes.bin')));
