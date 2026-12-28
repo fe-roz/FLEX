@@ -37,6 +37,7 @@ function namesIn(file, code) {
     add(/\brequire\(\s*['"][./][^'"]*?([\w-]+)['"]/g, '.js');
     add(/['"/]([\w-]+\.py)['"]/g);                       // the scripts it runs
   }
+  if (file.endsWith('.html')) add(/<script\b[^>]*\bsrc="(?!https?:)[^"]*?([\w.-]+\.m?js)"/g);     // index.html loads most of the desktop app
   if (file.endsWith('.py')) {
     add(/^\s*(?:from|import)\s+(\w+)/gm, '.py');
     add(/['"/]([\w-]+\.(?:py|html))['"]/g);          // the scripts it runs, the viewer it fills in
@@ -78,6 +79,6 @@ function filesNeededBy(test, links) {
   return needed;
 }
 
-const isTest = file => /^(tools\/|tools\/flexfield_tests\/)?test_[^/]+\.(js|mjs|py)$/.test(file) || /^tools\/iphone_tests\/.*\.test\.js$/.test(file);
+const isTest = file => /^(tools\/|tools\/flexfield_tests\/)?test_[^/]+\.(js|mjs|py)$/.test(file) || /^tools\/browser_menu\/check_[^/]+\.js$/.test(file) || /^tools\/iphone_tests\/.*\.test\.js$/.test(file);
 
 module.exports = { ROOT, AFFECTS_ALL, git, repoFiles, readLinks, filesNeededBy, isTest };

@@ -14,7 +14,7 @@ permissions:
 
 # A new push to a pull request stops the run of the push before. Every push to main or dev is tested.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: tests-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.sha || '' }}      # (main and dev can stand at the same commit)
   cancel-in-progress: true
 
 env:
@@ -72,7 +72,7 @@ jobs:
         if: matrix.suite == 'js'
         run: npm ci --ignore-scripts
       - name: Install Chromium
-        if: matrix.suite == 'browser'
+        if: matrix.suite == 'browser' || matrix.suite == 'desktop'
         run: |
           npm ci --prefix tools/iphone_tests
           npx --prefix tools/iphone_tests playwright install --with-deps --only-shell chromium
@@ -85,8 +85,15 @@ jobs:
           npm install --no-save --no-package-lock --ignore-scripts --prefix "$RUNNER_TEMP/cesium" "cesium@$version"
           mkdir -p node_modules
           mv "$RUNNER_TEMP/cesium/node_modules/cesium" node_modules/
+      # The kit of tools/browser_menu/cave_app.js, where it looks for it.
+      - name: Get the kit of the desktop checks
+        if: matrix.suite == 'desktop'
+        run: |
+          version=$(grep -oE 'releases/[0-9.]+/Build/Cesium/Cesium\.js' index.html | cut -d/ -f2)
+          playwright=$(node -p "require('./tools/iphone_tests/package.json').devDependencies.playwright")
+          npm install --no-save --no-package-lock --ignore-scripts --prefix ~/flex-tests "cesium@$version" bootstrap@4.0.0 http-proxy "playwright@$playwright"
       - name: Build Potree
-        if: matrix.suite == 'browser'
+        if: matrix.suite == 'browser' || matrix.suite == 'desktop'
         working-directory: PotreeCopied
         run: |
           npm ci --ignore-scripts

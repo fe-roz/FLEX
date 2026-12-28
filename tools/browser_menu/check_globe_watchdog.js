@@ -1,12 +1,13 @@
 // Browser check of globe-watchdog.js on a real Cesium globe (no network): the world terrain for the
 // root tiles fails at startup, and the watchdog must ask for it again until the globe shows.
-// Not part of tools/test_*.js: it needs Playwright, Chromium and Cesium (the test kit's node_modules).
+// Needs Playwright, Chromium and Cesium (the test kit's node_modules, tools/ci/README.md).
 //
 //   node tools/browser_menu/check_globe_watchdog.js [--kit ~/flex-tests]
 const { chromium } = require('playwright'); const http = require('http'); const fs = require('fs'); const path = require('path'); const os = require('os');
 const ROOT = path.join(__dirname, '..', '..'), PORT = +process.env.PORT || 8737;
 const ai = process.argv.indexOf('--kit'), KIT = (ai > 0 ? process.argv[ai + 1] : path.join(os.homedir(), 'flex-tests')).replace(/^~/, os.homedir());
 const CES = path.join(KIT, 'node_modules/cesium/Build/Cesium');
+if (!fs.existsSync(CES)) { console.log('SKIPPED: no kit in ' + KIT + ' (tools/ci/README.md)'); process.exit(process.env.CI ? 1 : 0); }
 const PAGE = fails => `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/cesium/Widgets/widgets.css"></head>
 <body style="margin:0"><div id="c" style="width:800px;height:500px"></div>
 <script>window.CESIUM_BASE_URL = '/cesium/';</script><script src="/cesium/Cesium.js"></script>
@@ -99,6 +100,8 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   const line = await pg.evaluate(() => flexGlobeReport());
   ok('flexGlobeReport(): one [globe] line with tiles, camera, layers', /^\[globe\] root tiles: drawn/.test(line) && /camera \d+ m/.test(line) && /layers: none/.test(line) && /online yes/.test(line), line);
 
+  // The watchdog takes such a layer off for a quarter of a second: is it back?
+  const shownAgain = async () => { await pg.waitForTimeout(400); return pg.waitForFunction(() => hung.show, null, { timeout: 10000 }).then(() => true, () => false); };
   // A map layer that never answers, with the fast layer's picture in before the terrain mesh.
   await pg.goto('http://localhost:' + PORT + '/layer-shown-nowd.html'); await pg.waitForFunction(() => window.cesiumViewer);
   await pg.waitForTimeout(3000);
@@ -108,7 +111,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
     await pg.waitForFunction(() => drawn(), null, { timeout: 15000 }).catch(() => {});
     s = await pg.evaluate(() => ({ drawn: drawn(), logs, show: hung.show }));
     ok('a ' + kind + ' layer that never answers: the globe shows', s.drawn, s);
-    if (kind === 'shown') ok('…it is said, and the layer stays shown', s.logs.some(l => /waiting on "Silent map" - showing the globe without it/.test(l)) && (await pg.waitForTimeout(400), await pg.evaluate(() => hung.show)), s);
+    if (kind === 'shown') ok('…it is said, and the layer stays shown', s.logs.some(l => /waiting on "Silent map" - showing the globe without it/.test(l)) && (await shownAgain()), s);
     else {
       ok('…it is said, and the layer stays hidden', s.logs.some(l => /the hidden layer "Silent map" never answered/.test(l)) && !s.show, s);
       const a0 = await pg.evaluate(() => hungAsked); await pg.evaluate(() => { hung.show = true; }); await pg.waitForTimeout(600);
@@ -119,7 +122,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   // The only shown layer never answers; and a layer out of the list whose pictures stayed on the tiles.
   await pg.goto('http://localhost:' + PORT + '/layer-only.html'); await pg.waitForFunction(() => window.cesiumViewer);
   await pg.waitForFunction(() => drawn(), null, { timeout: 15000 }).catch(() => {});
-  await pg.waitForTimeout(400);
+  await shownAgain();
   s = await pg.evaluate(() => ({ drawn: drawn(), logs, show: hung.show }));
   ok('the only shown layer never answers: the globe shows (plain), the layer stays shown', s.drawn && s.show && s.logs.some(l => /waiting on "Silent map"/.test(l)), s);
   await pg.goto('http://localhost:' + PORT + '/layer-gone.html'); await pg.waitForFunction(() => window.cesiumViewer);

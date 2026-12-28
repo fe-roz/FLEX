@@ -47,6 +47,8 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   const section = () => p.evaluate(() => { const s = [...document.querySelectorAll('.lp-section')].find(x => x.querySelector('[data-f=rigsheet], [data-f=rigsheet-add]') && !x.querySelector('.lp-section')); return { all: s.textContent, items: [...s.querySelectorAll('.pj-item')].map(x => x.textContent) }; });
   const put = (k, v) => p.locator(`.pj-modal-box [data-k="${k}"]`).fill(v), chip = v => p.locator(`.pj-modal-box button[data-v="${v}"]`).last().click();
   const edit = (st, i) => p.evaluate(([n, k]) => window._pjRig.edit('c1', n, k == null ? null : window._pjRig.at('station:c1:' + n)[k]) && 0, [st, i]);
+  // The window puts the cursor in its first field a moment after it opens: typing before that lands there.
+  const invOpen = () => p.waitForFunction(() => { const w = document.querySelector('.inv-modal'); return w && w.contains(document.activeElement); });
   const idle = () => p.waitForFunction(() => !document.querySelector('.pj-modal'));
 
   // 1. A simple project: kept in FLEX
@@ -87,7 +89,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('from the cave\'s card: for the cave, a station if known', /New rigging note at Lantern Cave/.test(await p.textContent('.pj-modal-box')) && await p.inputValue('.pj-modal-box [data-k=station]') === '', await p.textContent('.pj-modal-box'));
   await put('where', 'Deep pitch'); await put('rope', '40'); await shot('rigging for a cave', '.pj-modal-box'); await press('.pj-modal button', 'Save'); await idle();
   await p.waitForFunction(() => window._pjRig.at('cave:c1').length === 1);
-  await p.evaluate(() => document.querySelector('#pj-card [data-act=inv]').click()); await p.waitForSelector('.inv-modal');
+  await p.evaluate(() => document.querySelector('#pj-card [data-act=inv]').click()); await invOpen();
   await p.fill('.inv-modal [data-f=name]', 'Dig kit'); await press('.inv-modal button', 'Save'); await idle();
   await p.waitForFunction(() => window._inventory.all().some(x => x.inv.target === 'cave:c1'));
   let cc = await caveCard();
@@ -106,7 +108,7 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   await p.waitForFunction(() => window._pjRig.at('station:c1:BW2').length === 1 && !window._pjRig.at('cave:c1').length);
   const mvd = await last('rig.set');
   ok('moved onto its station, spelled as the cave has it, and said', mvd.target === 'station:c1:BW2' && mvd.prevTarget === 'cave:c1' && await p.evaluate(e => window._pjApi.describe(e), mvd) === 'Moved rigging from Lantern Cave to BW2 · Lantern Cave', mvd);
-  await p.evaluate(() => { window._inventory.editInventory(window._inventory.all().find(x => x.inv.target === 'cave:c1')); }); await p.waitForSelector('.inv-modal');
+  await p.evaluate(() => { window._inventory.editInventory(window._inventory.all().find(x => x.inv.target === 'cave:c1')); }); await invOpen();
   await p.fill('.inv-modal [data-k=station]', 'BW14'); await press('.inv-modal button', 'Save'); await idle();
   await p.waitForFunction(() => window._inventory.all().some(x => x.inv.target === 'station:c1:BW14' && x.inv.name === 'Dig kit'));
   ok('the inventory too; both still on the cave\'s card', /Deep pitch · BW2/.test(cc = await caveCard()) && /Dig kitBW14/.test(cc), cc);
