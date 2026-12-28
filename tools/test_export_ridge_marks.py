@@ -54,12 +54,24 @@ check('…a number sent as text is read; no height and no feature are simply lef
 check('nothing usable: None (no file is written)', vi.clean_ridge_marks({'marks': []}) is None and vi.clean_ridge_marks(None) is None and vi.clean_ridge_marks({'marks': [{'kind': 'cave'}]}) is None and vi.clean_ridge_marks('x') is None)
 check('a plain list is read too; at most `limit` are kept', len(vi.clean_ridge_marks(raw['marks'])['marks']) == 2 and len(vi.clean_ridge_marks([dict(raw['marks'][0], id='k%d' % i) for i in range(30)], limit=7)['marks']) == 7)
 
+# Runs ridgewalk.py with the results of its workers coming in the other way round
+LAST_ONE_FIRST = """
+import concurrent.futures as cf, runpy, sys
+def as_completed(futures):
+    futures = list(futures)
+    for future in futures: future.exception()          # waits for it
+    return reversed(futures)
+cf.as_completed = as_completed
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     # ── 2. The step's own list, from its made-up scene ────────────────────────
-    def demo(name):
+    def demo(name, how=()):
         d = tmp / name
-        r = subprocess.run([sys.executable, os.path.join(ROOT, 'ridgewalk.py'), '--demo', str(d), '--workers', '2'], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, *how, os.path.join(ROOT, 'ridgewalk.py'), '--demo', str(d), '--workers', '2'], capture_output=True, text=True)
         return d, r
     rdir, r1 = demo('rw')
     check('ridgewalk.py --demo ran and wrote features.json', r1.returncode == 0 and (rdir / 'features.json').exists(), r1.stdout[-300:] + r1.stderr[-300:])
@@ -75,9 +87,9 @@ with tempfile.TemporaryDirectory() as tmp:
     inb = (kind == 0) & (xyz[:, 0] >= big['box'][0] - .01) & (xyz[:, 0] <= big['box'][3] + .01) & (xyz[:, 1] >= big['box'][1] - .01) & (xyz[:, 1] <= big['box'][4] + .01) & (xyz[:, 2] >= big['box'][2] - .01) & (xyz[:, 2] <= big['box'][5] + .01)
     check('the biggest feature: its returns are the grouped returns in its box, its deepest is theirs', abs(int(inb.sum()) - big['n']) <= max(3, big['n'] // 20) and abs(float(depth[inb].max()) - big['deepest']) < 0.5, (int(inb.sum()), big))
     check('ids are made from the anchor\'s place and differ', len({f['id'] for f in F}) == len(F) and all(re.fullmatch(r'r[0-9a-f]+-[0-9a-f]+(\.\d+)?', f['id']) for f in F), [f['id'] for f in F])
-    rdir2, _ = demo('rw2')
+    rdir2, _ = demo('rw2', ('-c', LAST_ONE_FIRST))
     F2 = json.loads((rdir2 / 'features.json').read_text())['features']
-    check('a second run gives the same ids at the same places (a hint that survives a re-run)', [(f['id'], f['x'], f['y']) for f in F2] == [(f['id'], f['x'], f['y']) for f in F])
+    check('a second run gives the same ids at the same places, whichever worker is done first (a hint that survives a re-run)', [(f['id'], f['x'], f['y']) for f in F2] == [(f['id'], f['x'], f['y']) for f in F])
 
     # the demo has no place on earth: give it the example one (as a real run has)
     E0, N0, _z = et.latlon_to_utm(LAT, LON, 14)

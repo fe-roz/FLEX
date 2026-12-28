@@ -147,7 +147,10 @@ async def main():
         # Fly: rests untouched, flies on with a stick held still
         await ev('document.getElementById("btn-fly").click()'); await rest()
         await page.mouse.move(100, 500); await page.mouse.down(); await page.mouse.move(100, 440)
-        await wait(2500); x = await ev('camera.position.toArray()'); a = await n(); await wait(500)
+        await wait(2500); x = await ev('camera.position.toArray()'); a = await n()
+        for _ in range(60):             # a slow computer needs longer for three frames
+            await wait(250)
+            if (await n())['draw'] - a['draw'] >= 3: break
         ok('a stick held still keeps flying', x != await ev('camera.position.toArray()') and (await n())['draw'] - a['draw'] >= 3)
         # The phone hangs for a moment just as you let go: the stick still goes away
         await ev('window.addEventListener("click", () => { const t0 = performance.now(); while (performance.now() - t0 < 1500); }, { once: true })')

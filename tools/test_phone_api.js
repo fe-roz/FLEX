@@ -131,6 +131,7 @@ const DL = '/sdcard/Download/FLEX-Cave-Ridge.zip', IN = phoneApi.INBOX + '/FLEX-
   ok('direct: done, and it says the map is in FLEX Field', j.status === 'done' && j.how === 'direct' && /is in FLEX Field on the Pixel 8: tap Import/.test(j.result.message) && j.result.file === 'FLEX-Cave-Ridge.zip', j);
   const got = path.join(w.st.root, 'app_private/inbox/FLEX-Cave-Ridge.zip');
   ok('the app has the whole file, byte for byte', fs.existsSync(got) && fs.readFileSync(got).equals(w.zip));
+  for (let k = 0; k < 200 && !w.calls().some(x => x.args && x.args.includes('--remove')); k++) await sleep(25);      // it tidies up just after "done"
   let c = w.calls().filter(x => x.args).map(x => x.args.join(' '));
   ok('adb: the app is started, a forward to its socket is made and removed, nothing is pushed', c.some(x => /shell am start -n com\.feroz\.flexfield\/com\.feroz\.flexviewer\.MainActivity$/.test(x)) && c.some(x => /^-s ABC123 forward tcp:0 localabstract:flexfield_inbox$/.test(x))
      && c.some(x => /forward --remove tcp:\d+/.test(x)) && !c.some(x => / push /.test(x)), c);
