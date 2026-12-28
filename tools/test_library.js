@@ -157,6 +157,15 @@ const lines = t => t.split('\n').filter(Boolean).map(JSON.parse);
   ok('blobs-missing for a project: pages of another project still count as missing there', JSON.stringify(bm.body.missing) === JSON.stringify([r1.h + '.jpg']), bm.body);
   await get('blob?ext=jpg&project=pf2', { method: 'POST', body: jp });
   ok('…and POST blob with ?project= puts a copy in that project', fs.existsSync(path.join(pf + ' (2)', '.flex', 'renders', r1.h + '.jpg')));
+  // The two projects on two Windows drives: path.relative between those gives the whole path, with no ".." in it.
+  const rel0 = path.relative, inG = p => p === pf + ' (2)' || p.startsWith(pf + ' (2)' + path.sep), copy2 = path.join(pf + ' (2)', '.flex', 'blobs', r2.h + '.plt');
+  path.relative = (a, b) => (inG(a) !== inG(b) ? path.resolve(b) : rel0(a, b));
+  try {
+    const m2 = async () => (await get('blobs-missing?project=pf2', { method: 'POST', body: JSON.stringify({ names: [r2.h + '.plt'] }) })).body.missing.length;
+    ok('another drive: a survey file that is only in a project there is missing here', await m2() === 1);
+    await get('blob?ext=plt&project=pf2', { method: 'POST', body: pl });
+    ok('…and is copied into this project, the other copy stays', fs.existsSync(copy2) && fs.readFileSync(copy2).equals(pl) && fs.existsSync(path.join(pf, '.flex', 'blobs', r2.h + '.plt')) && await m2() === 0);
+  } finally { path.relative = rel0; }
   const gp = await get('projects');
   ok('GET projects: folder shown', gp.body.find(p => p.id === 'pf').folder === pf && gp.body.find(p => p.id === 'proj1').folder === null, gp.body);
   const mr = await get('merge?scope=docs&project=pf', { method: 'POST', body: JSON.stringify([ph(5, 'doc.tag', { doc: 'dF', target: 'cave:x' })]) });
