@@ -172,8 +172,8 @@
     const v = V();
     if (!v || !window._caveMaterialize) return [];
     const picked = window._cavePick ? window._cavePick(canvasPos) : v.scene.pick(canvasPos), id = picked && picked.id;
-    if (!id || !id._caveLazy) return [];
-    const ent = window._caveMaterialize(id, canvasPos), h = hitOf(ent);
+    // A lead's or an inventory's marker at a station: what the station offers (station-marks.js).
+    const ent = !id ? null : id._caveLazy ? window._caveMaterialize(id, canvasPos) : window._stationMarks ? window._stationMarks.stationEnt(id) : null, h = ent && hitOf(ent);
     if (!h) return [];
     const items = [];
     const name = (h.cid = cidOf(h)) && A ? A.caveName(h.cid) : h.imp.name.replace(/\.(plt|json)$/i, '');

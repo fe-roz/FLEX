@@ -124,6 +124,9 @@
     return out;
   }
 
+  /** My data's own leads at a station of a cave the open project has (its card lists the project's). */
+  const mineAt = (imp, station) => { const t = FL.T.station(mineCid(imp), station); return mineRows().filter(x => x.target === t && (x.active || showClosed)); };
+
   // ── What a lead looks like on the map ──────────────────────────────────────
   const shortText = (fields, station) => { const t = String((fields && fields.desc) || '').replace(/\s+/g, ' ').trim() || String(station || ''); return t.length > 26 ? t.slice(0, 25) + '…' : t; };
   function look({ fields, station, faded, ground }) {
@@ -164,7 +167,7 @@
       src.entities.add(Object.assign({
         position: pos, name: 'Lead at ' + t.name,
         description: descHtml(x.fields, 'Cave: ' + mineStore.caveName(t.cave)),
-        properties: { isFeatureLead: true, leadId: x.id, isMineLead: true },
+        properties: { isFeatureLead: true, leadId: x.id, isMineLead: true, stationName: t.name, cave: t.cave },
       }, look({ fields: x.fields, station: t.name, faded: !act })));
     });
     syncFile();
@@ -194,6 +197,7 @@
         e.show = imp.visible !== false && on && !gone;
       });
     });
+    if (window._stationMarks) window._stationMarks.soon();
   }
   function visibility() {
     if (src) src.show = visibleNow();
@@ -300,7 +304,7 @@
     const items = at(c.imp, c.code || '', c.name);
     if (items.length) {
       box.appendChild(el('div', 'pj-h', 'Leads'));
-      items.forEach(x => box.appendChild(A.leadEl(mineCid(c.imp), c.name, x)));
+      items.forEach(x => box.appendChild(A.stationLeadEl(mineCid(c.imp), c.name, x)));
     }
     const row = el('div', 'pj-row pj-card-btns');
     row.appendChild(btn(['help', 'Lead'], () => add(c.imp, c.code || '', c.name)));
@@ -346,5 +350,5 @@
     mineLoad(true).then(() => { redraw(); if (A.render) A.render(); });
   }, 400);
 
-  window._flexLeads = { mineCid, mineStore, add, at, look, redraw, syncFile, setClosed, closed, visibility, exportFor, panel, card, fileLeadFor, fileLeadIdOf, lookup, labelOf, stationPos, all, load: mineLoad, descHtml };
+  window._flexLeads = { mineCid, mineStore, add, at, mineAt, look, redraw, syncFile, setClosed, closed, visibility, exportFor, panel, card, fileLeadFor, fileLeadIdOf, lookup, labelOf, stationPos, all, load: mineLoad, descHtml };
 })();

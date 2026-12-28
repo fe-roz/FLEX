@@ -68,8 +68,9 @@
     if (window._pjSeg) window._pjSeg.card(box, c);
     sec('Notes', FL.notesOn(pj.P, target).map(noteEl));
     if (!c.survey) {
-      const ls = leadsAt(c.cid, c.name);
-      sec('Leads', ls.map(x => leadEl(c.cid, c.name, x)));
+      const mine = c.imp && window._flexLeads ? window._flexLeads.mineAt(c.imp, c.name) : [];                  // My data's at this station too
+      sec('Leads', leadsAt(c.cid, c.name).map(x => stationLeadEl(c.cid, c.name, x)).concat(mine.map(x => stationLeadEl(FL.parseTarget(x.target).cave, c.name, x))));
+      if (c.imp && window._stationMarks) sec('Suggested leads', window._stationMarks.suggestedAt(c.imp, c.name).map(t => { const d = el('div', 'pj-item'); d.append(el('div', 'pj-item-t', t), el('div', 'pj-sub', 'Not accepted yet (Project → Suggestions)')); return d; }));
       X.rigCardSection(box, c);
       docGroupsInto(box, docsForCard(c));          // the most specific level that has any, by group (flexlib docsFor)
       X.filesCardSection(box, c);
@@ -89,6 +90,13 @@
     const SC = window._scanCompare;                                   // scan-compare.js: only when the survey has a tagged scan page
     if (SC && c.code && SC.canCompare(c.cid, c.code)) { const cb = btn('Compare with scan', () => SC.open({ cid: c.cid, code: c.code })); cb.dataset.act = 'compare'; row.appendChild(cb); }
     box.appendChild(row);
+  }
+  /** A lead in its station's card: a click opens the lead's own card (as its marker does), Edit its form. */
+  function stationLeadEl(cid, name, x) {
+    const d = leadEl(cid, name, x), SM = window._stationMarks;
+    d.addEventListener('click', e => { if (!e.target.closest('button') && SM && SM.openLead(x.id)) e.stopImmediatePropagation(); }, true);
+    const b = btn('Edit', () => editLead(cid, name, x, x.store), 'small'); b.dataset.act = 'lead-edit'; d.appendChild(b);
+    return d;
   }
   // ── Files and History of what is selected (Details / Files / History) ─────
   const cardTarget = c => (c.level === 'cave' ? FL.T.cave(c.cid) : c.survey ? FL.T.survey(c.cid, c.code) : FL.T.station(c.cid, c.name));
@@ -237,6 +245,6 @@
 
 
   Object.assign(X, {
-    onSelect, openCard, closeCard, refreshCard, cardTarget, flyTo, docsForCard, stationsOfSurvey,
+    onSelect, openCard, closeCard, stationLeadEl, refreshCard, cardTarget, flyTo, docsForCard, stationsOfSurvey,
   });
 })();
