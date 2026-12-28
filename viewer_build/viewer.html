@@ -9114,12 +9114,14 @@ function drawSpeedBar(ctx, mult) {
 let _joyShown = false;           // a stick or the speed bar is on the screen: the loop must not sleep before it is wiped off
 function updateJoyCanvas() {
   if (!flyMode) return;
+  const was = _joyShown, speedVisible = (Date.now() - _speedChangedAt) < 3000;
+  _joyShown = joy.L.id !== null || joy.R.id !== null || speedVisible;
+  // Setting the size empties it for sure. On a busy computer the last clearRect was sometimes lost, and the stick stayed.
+  if (!_joyShown) { if (was) resizeJoyCanvas(); return; }
   joyCtx.clearRect(0, 0, joyCanvas.width, joyCanvas.height);
   if (joy.L.id !== null) drawJoystick(joyCtx, joy.L.ox, joy.L.oy, joy.L.dx, joy.L.dy, 'MOVE');
   if (joy.R.id !== null) drawJoystick(joyCtx, joy.R.ox, joy.R.oy, joy.R.dx, joy.R.dy, 'LOOK');
-  const speedVisible = (Date.now() - _speedChangedAt) < 3000;
   if (speedVisible) drawSpeedBar(joyCtx, flySpeedMult);
-  _joyShown = joy.L.id !== null || joy.R.id !== null || speedVisible;
 }
 
 // ── Hint fade ─────────────────────────────────────────────────────────────────
