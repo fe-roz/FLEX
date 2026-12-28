@@ -65,6 +65,7 @@ class H(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64          # with the usual 5, one of the 8 that come at once is sometimes turned away
     def handle_error(self, *a): pass
 srv = Server(('127.0.0.1', 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()

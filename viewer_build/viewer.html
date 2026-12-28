@@ -8957,6 +8957,7 @@ function spawnJoy(id, x, y) {
 function releaseJoy(id) {
   for (const s of [joy.L, joy.R])
     if (s.id === id) { s.id = null; s.dx = 0; s.dy = 0; }
+  requestRender();                 // wipes the stick, also when the loop was about to sleep
 }
 
 // Treat a point as a tap on the 3D scene below the joystick canvas
@@ -9043,7 +9044,7 @@ window.addEventListener('mousemove', e => {
 });
 window.addEventListener('mouseup', e => {
   if (!flyMode) return;
-  if (_mouseJoySide) { _mouseJoySide.id = null; _mouseJoySide.dx = 0; _mouseJoySide.dy = 0; _mouseJoySide = null; }
+  if (_mouseJoySide) { releaseJoy('mouse'); _mouseJoySide = null; }
 });
 window.addEventListener('wheel', e => {
   if (!flyMode) return;
