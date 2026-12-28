@@ -159,6 +159,7 @@
   // other; lines and areas are drawn here (own layer) and kept; folders become My data groups named by their path.
   const hash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
   let shapeDs = null;
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function shapes() {
     return Object.values((_state && _state.features) || {}).filter(f => !f.removed && (f.kind === 'line' || f.kind === 'area') && f.coords && f.coords.length >= 2);
   }
@@ -170,7 +171,7 @@
     const col = Cesium.Color.fromCssColorString((f.style && f.style.color) || (S.groups[f.group] || {}).color || '#ffb020');
     const flat = f.coords.map(c => [c[0], c[1]]).flat();
     const grp = (S.groups[f.group] || {}).name || '';
-    shapeDs.entities.add({ id: 'my-' + f.id, name: f.name || (f.kind === 'area' ? 'Area' : 'Line'), description: (f.desc || '') + (grp ? '<p>My data · ' + grp.replace(/[<>&]/g, '') + '</p>' : ''),
+    shapeDs.entities.add({ id: 'my-' + f.id, name: f.name || (f.kind === 'area' ? 'Area' : 'Line'), description: esc(f.desc || '').replace(/\n/g, '<br>') + (grp ? '<p>My data · ' + esc(grp) + '</p>' : ''),
       properties: { myShape: f.id },
       polyline: { positions: Cesium.Cartesian3.fromDegreesArray(f.kind === 'area' ? flat.concat(flat.slice(0, 2)) : flat), width: 3, clampToGround: true, classificationType: Cesium.ClassificationType.TERRAIN, material: col },
       polygon: f.kind === 'area' && f.coords.length >= 3 ? { hierarchy: Cesium.Cartesian3.fromDegreesArray(flat), material: col.withAlpha(0.2), classificationType: Cesium.ClassificationType.TERRAIN } : undefined });

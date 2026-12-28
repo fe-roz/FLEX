@@ -87,6 +87,13 @@ ${mark('Example meadow', `<Polygon><outerBoundaryIs><LinearRing><coordinates>${L
   await p.evaluate(id => { window._pjf.setHidden('g:' + id, false); window._pjf.draw(); }, trails);
   ok('shown again', !!await drawn(way.id) && !!await drawn(long.id));
 
+  // Moved to My data, a description is still words, never page code
+  await p.evaluate(t => window._pjf.importFile('', new File([t], 'words.kml')), `<kml xmlns="http://www.opengis.net/kml/2.2"><Document>${mark('Worded way', `<LineString><coordinates>${LON},${LAT},0 ${LON + 0.001},${LAT + 0.001},0</coordinates></LineString>`, 'pit &amp;lt;b&amp;gt;3 m wide')}</Document></kml>`);
+  const words = await named('Worded way');
+  await p.evaluate(async o => { await window._pjWs.queueFeatures([{ id: 'f:' + o.id, name: o.name }]); await window._pjWs.save(); }, words);
+  const said = await p.evaluate(id => { const e = window._myData.shapeEntity('pf-' + id); return e && e.description.getValue(); }, words.id);
+  ok('a "<" in a description is still a "<" in My data', words.desc === 'pit <b>3 m wide' && !!said && said.startsWith('pit &lt;b&gt;3 m wide') && !(await named('Worded way')), [words, said]);
+
   // A marker that names the cave and a station: the cave is put there
   const CAVE = 'Example Cave';
   await p.evaluate(async n => { await window._pjWs.moveCave(n, 'in'); await window._pjWs.save(); }, CAVE);
