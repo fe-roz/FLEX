@@ -565,6 +565,7 @@
     if (prop(ent, 'isFeatureLead')) return leadSubject(prop(ent, 'leadId'));
     if (prop(ent, 'isRidgeFeature')) return window._ridgeDraw ? window._ridgeDraw.subject(prop(ent, 'areaId'), prop(ent, 'featureId')) : null;     // ridge-draw.js: a ridgewalking feature of a processed area
     if (prop(ent, 'isRidgeMark')) return window._ridgeMarks ? window._ridgeMarks.subject(prop(ent, 'markId')) : null;     // ridge-marks.js: a mark on a ridgewalking feature
+    if (prop(ent, 'isRigMark') || prop(ent, 'isRope')) return window._pjRig ? window._pjRig.subject(prop(ent, 'rigId')) : null;     // project-rigging.js: the note of a rope
     if (prop(ent, 'isInventory')) return window._inventory ? window._inventory.subject(prop(ent, 'invId')) : null;     // inventory.js: its card (contents, log) is s.card
     if (!ent.name && !ent.description && !prop(ent, 'myFeature') && !prop(ent, 'isUserLabel')) return null;
     return entitySubject(ent);
@@ -1021,11 +1022,11 @@
       let fresh;
       if (s.kind === 'feature') fresh = featureSubject(s.key.slice(8));
       else if (s.kind === 'lead') fresh = leadSubject(s.key.slice(5));
-      else if (s.kind === 'inventory' || s.kind === 'rmark' || s.kind === 'ridgefeat') fresh = s.refresh ? s.refresh() : null;
+      else if (s.kind === 'inventory' || s.kind === 'rigging' || s.kind === 'rmark' || s.kind === 'ridgefeat') fresh = s.refresh ? s.refresh() : null;
       else if (s.kind === 'entity') { const e = entityNow(s); fresh = e && (!s.ref || (FE() && FE().refOf(e))) ? entitySubject(e) : null; }
       else fresh = cardSubject();
       if (!fresh) { clear(); return; }
-      if (s.kind === 'feature' || s.kind === 'lead' || s.kind === 'entity' || s.kind === 'inventory' || s.kind === 'rmark' || s.kind === 'ridgefeat') show(fresh);
+      if (s.kind === 'feature' || s.kind === 'lead' || s.kind === 'entity' || s.kind === 'inventory' || s.kind === 'rigging' || s.kind === 'rmark' || s.kind === 'ridgefeat') show(fresh);
       else { I.subject = fresh; if (I.x && !I.x.querySelector('.inf-player video')) render(); }
     }, 150);
   }

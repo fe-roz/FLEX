@@ -71,12 +71,12 @@ let pass = 0, fail = 0; const ok = (l, c, i) => { if (c) pass++; else { fail++; 
   ok('history says what', h[0] === 'Rigging at BW14 · Lantern Cave: rope' && h[2].rope === 30 && (!h[3] || h[3].fields.rope === 30), h);
   const drawn = await p.evaluate(() => {
     const E = [], keep = [window.Cesium, window.cesiumViewer], any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : any()), apply: any, construct: any });
-    window.Cesium = new Proxy({ CustomDataSource: function () { return { entities: { removeAll() { E.length = 0; }, add(e) { E.push(e); return e; } } }; } }, { get: (t, k) => t[k] || any() });
+    window.Cesium = new Proxy({ CustomDataSource: function () { return { entities: { suspendEvents() {}, resumeEvents() {}, values: E, getById: i => E.find(e => e.id === i), remove() {}, add(e) { E.push(e); return e; } } }; } }, { get: (t, k) => t[k] || any() });
     window.cesiumViewer = any();
     try { window._pjRig.draw(); } finally { [window.Cesium, window.cesiumViewer] = keep; }
     return E.map(e => [e.name, e.label.text, e.position.x, e.properties.stationName]);
   });
-  ok('map: the rope at each drop, at its station', JSON.stringify(drawn) === '[["Rigging at BW1","rope 9 m",1,"BW1"],["Rigging at BW14","rope 35 m",14,"BW14"]]', drawn);
+  ok('map: each drop at its station, with its rope and whether it is rigged', JSON.stringify(drawn) === '[["Rigging: 1. First step","First step · rope 9 m",1,"BW1"],["Rigging: 2. Bell pitch","Bell pitch · rope 35 m · partly rigged",14,"BW14"]]', drawn);
   const ex = () => p.evaluate(() => window._pjRig.exportAt(window._caveImports[0], new Map(window._caveImports[0].parsed.stations.map(x => [x.name, x]))).map(x => [x.s.name, x.data.fields.where, !!x.data.sheet, (x.data.heads || []).length]));
   ok('a map for a phone takes them, with what they stand on', JSON.stringify(await ex()) === '[["BW1","First step",false,1],["BW14","Bell pitch",false,1]]', await ex());
 

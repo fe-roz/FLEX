@@ -427,6 +427,8 @@ function blobPath(name) {
   if (f) _blobIndex = null;                            // moved or gone: look again next time
   return null;
 }
+/** Is f in this folder? Between two Windows drives path.relative gives the whole path (C:\…), with no ".." in it. */
+function isIn(dir, f) { const r = path.relative(dir, f); return !path.isAbsolute(r) && r.split(path.sep)[0] !== '..'; }
 /** Store bytes by fingerprint: in the project's folder when it has one, else the old library. */
 function putBlob(buf, ext, want, pid) {
   if (!EXTS.has(ext)) throw new Error('bad type');
@@ -438,7 +440,7 @@ function putBlob(buf, ext, want, pid) {
   const pd = pid && ID_RE.test(pid) ? projDir(pid) : null;
   const dir = pd ? path.join(pd, '.flex', IMAGE.has(ext) ? 'renders' : 'blobs') : path.join(root(), 'blobs');
   // Already stored in this project (or, for a project without a folder, anywhere): nothing to do.
-  if (have && (!pd || path.relative(pd, have).split(path.sep)[0] !== '..')) return { h, ext };
+  if (have && (!pd || isIn(pd, have))) return { h, ext };
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, name);
   if (!fs.existsSync(f)) { fs.writeFileSync(f + '.part', buf); fs.renameSync(f + '.part', f); }
@@ -1077,7 +1079,7 @@ async function handle(req, res, rest, query) {
       const o = JSON.parse((await body(req, 4 << 20)).toString('utf8'));
       const pd = pidOf(q) ? projDir(pidOf(q)) : null;
       // For a project with a folder, "missing" means not in that folder yet (pages travel with their project).
-      return json(res, { missing: (o.names || []).filter(n => { const m = nameRe.exec(n || ''); if (!m || !EXTS.has(m[2])) return false; const f = blobPath(n); return !f || (pd && path.relative(pd, f).split(path.sep)[0] === '..'); }) });
+      return json(res, { missing: (o.names || []).filter(n => { const m = nameRe.exec(n || ''); if (!m || !EXTS.has(m[2])) return false; const f = blobPath(n); return !f || (pd && !isIn(pd, f)); }) });
     }
     if (req.method === 'GET' && rest.startsWith('blob/')) {
       const f = blobPath(rest.slice(5));

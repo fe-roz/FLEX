@@ -2,8 +2,8 @@
 
 A cave and LiDAR visualiser: a CesiumJS globe with Potree point clouds in the
 browser, a small Node server behind it, and a Python pipeline that bakes any
-area into a self-contained offline viewer — or an Android app you can carry
-underground.
+area into a self-contained offline viewer — or an app you can carry underground
+on [Android](#android-app-flex-field) or [iPhone](#iphone-app-flex-field).
 
 2024 National Speleological Society convention talk:
 https://docs.google.com/presentation/d/1ijDiJJ1g6IRt8oCFVmPTKpNqkT0I9oWBMN1QG8OYKQc/edit?usp=sharing
@@ -111,8 +111,14 @@ work with no network at all. It declares no `INTERNET` permission.
 
 The same viewer as a web app, in `iphone/`, for iOS 16.4 or newer. It is
 installed from your own Mac over wifi, with no App Store or developer account,
-and then opens export zips offline. [iphone/README.md](iphone/README.md) has the
-steps.
+and then opens export zips offline.
+
+**[iPhone setup guide](iphone/README.md)**, in short:
+
+1. On the Mac, run `node tools/host_iphone_app.js`.
+2. On the iPhone, install and trust the certificate it makes (once).
+3. Open the address it prints in Safari and add it to the Home Screen.
+4. In the app, tap **Import map (zip)**, then test it in airplane mode.
 
 ---
 

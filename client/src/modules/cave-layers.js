@@ -218,6 +218,7 @@ export function installLazyPick(viewer) {
         else viewer.trackedEntity = undefined;
         return;
       }
+      if (id && type === Cs.ScreenSpaceEventType.LEFT_CLICK && window._pjRig && window._pjRig.click(id, e.position)) return;      // a rope, right at a station it passes: the station (project-rigging.js)
       if (id && window._stationMarks && window._stationMarks.click(id)) return;      // a station's numbered marker or its list (station-marks.js)
       orig(e);
     }, type);

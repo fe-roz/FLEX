@@ -113,6 +113,43 @@ const srv = http.createServer((q, r) => {
   await p.evaluate(() => { CAVES_DATA.rigging = CAVES_DATA.rigging.filter(r => r.id !== 'own2'); ffRigGen++; });
   for (const r of await p.evaluate(() => ffRigsAt(stationMap.get('Cave Ridge|A8')).filter(x => x.fields.where === 'Big drop').map(x => x.id).concat('own2'))) await p.evaluate(x => { ffRecord('rig.del', { rig: x, base: [] }); }, r);
 
+  // The ropes: a mark at each start, a rope to the end along the survey, one mesh for all
+  const rr = () => p.evaluate(() => ({ marks: [...stationMap.values()].filter(q => q._rigSprite).map(q => q.name), ropes: RigRopes.ropes().map(r => ({ id: r.x.id, way: r.way.map(q => q.name), n: r.pts && r.pts.length, state: FL.rigState(r.x.fields) })), meshes: RigRopes.group.children.filter(q => q.isMesh).length }));
+  let R0 = await rr();
+  ok('a mark at each station with a note, no rope without an end', R0.marks.sort().join() === 'A10,A8' && !R0.ropes.length && !R0.meshes, R0);
+  await openCard('A10'); await p.click('.ff-rig');
+  ok('the window has the start and the end', await p.inputValue('.ff-modal [data-k=station]') === 'A10' && await p.inputValue('.ff-modal [data-k=end]') === '');
+  const nOps = (await ops()).length; await put('end', 'a7'); await p.locator('.ff-modal .ff-chip', { hasText: 'No' }).first().click();
+  if (process.env.SHOT) { await p.evaluate(() => { document.querySelector('.ff-ends').scrollIntoView({ block: 'end' }); }); await p.screenshot({ path: path.join(process.env.SHOT, 'phone start and end.png') }); }
+  await modal('Save'); await p.waitForTimeout(300);
+  const eo = (await ops()).pop(); R0 = await rr();
+  ok('the end is kept, spelled as the cave has it, with the line it is of', (await ops()).length === nOps + 1 && eo.fields.end === 'A7' && eo.prev.end === null && eo.sheet.row === 3 && !eo.prevTarget, eo);
+  ok('and a rope runs along the survey to it', R0.ropes.length === 1 && R0.ropes[0].way.join() === 'A10,A9,A8,A7' && R0.ropes[0].n > 10 && R0.meshes === 1 && R0.ropes[0].state === 'no', R0);
+  await openCard('A10'); ok('the card says from where to where', /From A10 to A7/.test(await p.textContent('.ff-rig')), await p.textContent('.ff-rig'));
+  // A tap on it, between two stations
+  await p.evaluate(() => { infoPanel.classList.remove('open'); clearStationHighlight(); const q = RigRopes.ropes()[0].pts, m = q[Math.round(q.length / 2)]; controls.target.set(m[0], m[1], m[2]); camera.position.set(m[0] + 14, m[1] - 16, m[2] + 12); controls.update(); camera.updateMatrixWorld(); requestRender(); wakeRender(); });
+  await p.waitForTimeout(1500);
+  const tap = async t => { const [x, y] = await p.evaluate(u => { const r = RigRopes.ropes()[0], q = u == null ? r.way[1].pos : (a => ({ x: a[0], y: a[1], z: a[2] }))(r.pts[Math.round((r.pts.length - 1) * u)]), v = new THREE.Vector3(q.x, q.y, q.z).project(camera), k = renderer.domElement.getBoundingClientRect(); return [k.left + (v.x + 1) / 2 * k.width, k.top + (1 - v.y) / 2 * k.height]; }, t); await p.mouse.click(x, y); await p.waitForTimeout(400); return p.textContent('#info-panel'); };
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone rope.png') });
+  let tx = await tap(0.5);
+  ok('a tap on the rope opens its note, not a station', await p.locator('#rig-card').count() === 1 && /Bell pitch.*From A10 to A7.*no rope in place.*Start: A10.*End: A7/.test(tx), tx);
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone rope card.png') });
+  await p.click('#rig-edit'); await p.locator('.ff-modal .ff-chip', { hasText: 'Yes' }).first().click(); await modal('Save'); await p.waitForTimeout(400);
+  ok('changed from there: rigged, the card stays', (await rr()).ropes[0].state === 'yes' && await p.locator('#rig-card').count() === 1 && !/no rope in place/.test(await p.textContent('#rig-card')), await p.textContent('#info-panel'));
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'phone rope rigged.png') });
+  tx = await tap(null);
+  ok('a tap at a station it passes is the station\'s', !(await p.locator('#rig-card').count()) && await p.evaluate(() => _selMesh && _selMesh._station.name) === 'A9', tx);
+  await p.waitForTimeout(1500);
+  ok('a still map draws nothing', await p.evaluate(async () => { const n = renderer.info.render.frame; await new Promise(r => setTimeout(r, 1200)); return renderer.info.render.frame - n; }) === 0);
+  ok('can be switched off', await p.evaluate(() => { RigRopes.setVisible(false); const off = !RigRopes.group.visible; RigRopes.setVisible(true); return off; }));
+  await openCard('A10'); await p.click('.ff-rig'); await put('end', 'zz9'); await modal('Save'); await p.waitForTimeout(300);
+  ok('an end that is not on this map: kept as typed, no rope', (await at('A10'))[0].fields.end === 'zz9' && !(await rr()).ropes.length, await rr());
+  await openCard('A10'); await p.click('.ff-rig'); await put('end', ''); await modal('Save'); await p.waitForTimeout(300);
+  await openCard('A8'); await p.locator('.ff-rig').first().click(); await put('station', 'a7'); await modal('Save'); await p.waitForTimeout(300);
+  ok('the start can move too', (await at('A7')).length === 1 && !(await at('A8')).length && (await rr()).marks.sort().join() === 'A10,A7', await rr());
+  await p.evaluate(() => ffUndo(ffEntries.proj.filter(q => q.op === 'rig.set').pop())); await p.waitForTimeout(200);
+  ok('and back', (await at('A8')).length === 1 && !(await at('A7')).length);
+
   // Home, and back with a later reading
   const [dl] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => { ffMakeSyncFile('all'); })]);
   const z = await JSZip.loadAsync(fs.readFileSync(await dl.path())), man = JSON.parse(await z.file('manifest.json').async('string'));
