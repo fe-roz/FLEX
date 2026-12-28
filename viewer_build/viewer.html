@@ -533,7 +533,7 @@
         <div class="help-row"><span class="help-icon">🎨</span><span class="help-desc">Colour by survey / elevation / depth / difficulty (narrow blue, low red, steep green) / survey scans (green: have one, red: missing).</span></div>
         <div class="help-row"><span class="help-icon">🧱</span><span class="help-desc">Walls: On = one see-through layer, the nearest, at the opacity you set · Ghost = see-through, every layer, with sliders for strength, edges and depth fade · Off.</span></div>
         <div class="help-row"><span class="help-icon">👁</span><span class="help-desc">Show or hide stations (with their names), leads, inventories, area names, tracks and imported layers. Choose imagery and terrain.</span></div>
-        <div class="help-row"><span class="help-icon">⛰️</span><span class="help-desc">Terrain → <b>Underside</b>: how solid the inside of the ground is. What is behind a ridge, or above you when you look up from underground, is covered that much; what is inside the ridge shows as before. 0 % = everything shows through.</span></div>
+        <div class="help-row"><span class="help-icon">⛰️</span><span class="help-desc"><b>Surface</b> On / Off: with Off the ground is not drawn and its pictures leave the phone’s memory, which saves battery when you only need the cave. Taps and heights still work; On reads the pictures again. Terrain → <b>Underside</b>: how solid the inside of the ground is. What is behind a ridge, or above you when you look up from underground, is covered that much; what is inside the ridge shows as before. 0 % = everything shows through.</span></div>
         <div class="help-row"><span class="help-icon">🎯</span><span class="help-desc">Focus (the small button under ⋯, or Display → Focus) is for looking at one place when other passages are in the way. <b>Near centre</b> keeps walls, lines, stations and names within a radius of the orbit point (the middle of the screen) as they are and fades the rest. <b>Cut in front</b> cuts away the passages between you and the orbit point (a hole as wide as the cut radius there) and, with <b>Cut the ground</b> on (the default), the ground too, with a thin light rim at its edge, so you can look down into the cave; the ground far away stays. Taps only find what is in focus, and a tap through the hole lands on what you see, not on the ground that is cut away. Turn the button off to see everything again.</span></div>
         <div class="help-row"><span class="help-icon">💾</span><span class="help-desc">Display choices, wall sliders and focus settings are remembered for this map. A new map opens with ghost walls coloured by elevation.</span></div>
       </details>
@@ -1031,10 +1031,48 @@ const texOfMode = k => (isExtraKey(k) ? terrainTexExtra[k] || null : k === 'slop
 function setTexMode(kind) {
   const t = texOfMode(kind);
   if (!t) return false;
-  texMode = kind; applyTerrainTexture(t);
+  texMode = kind; _texWant = null; applyTerrainTexture(t);
   ['sat', 'hs', 'hsb', 'slope'].concat(Object.keys(terrainTexExtra)).forEach(k => { const b = document.getElementById('btn-layer-' + k); if (b) b.classList.toggle('active', k === kind); });
   slopeLegend();
   return true;
+}
+
+// ── The surface switch (Display → Surface) ──────────────────────────────────
+// Off: the ground is not drawn, its pictures and its shape leave the graphics memory, and a map opened with it off
+// never reads the pictures. The heights, and the mesh a tap is tested against, stay: taps, GPS heights, fly and
+// measure work as before. At 0 % opacity the ground is not drawn either, but its pictures stay ready.
+let groundOn = DISP.ground !== false;
+let _groundGen = 0;                 // goes up when the pictures are let go: one still on its way is then dropped
+let _texWant = groundOn ? null : DISP.tex || 'sat';      // the map to show again once the pictures are back
+let loadGroundPictures = null;      // set when the terrain is there
+function showGround() {
+  if (terrainGroup) terrainGroup.visible = groundOn && +document.getElementById('terrain-opacity-slider').value > 0;
+  requestRender(); wakeRender();
+}
+function dropGroundPictures() {
+  _groundGen++;
+  const all = [terrainTexSat, terrainTexHs, terrainTexHsb, terrainTexSlope, SHARP.tex].concat(Object.values(terrainTexExtra), ...['sat', 'hs', 'hsb', 'slope'].map(k => [...TT[k].values()]));
+  applyTerrainTexture(null);
+  all.forEach(t => { if (t && t.dispose) { Object.values(t._tileClones || {}).forEach(c => c.dispose()); t.dispose(); } });
+  terrainTexSat = terrainTexHs = terrainTexHsb = terrainTexSlope = null;
+  Object.keys(terrainTexExtra).forEach(k => { delete terrainTexExtra[k]; });
+  ['sat', 'hs', 'hsb', 'slope'].forEach(k => TT[k].clear());
+  SHARP.tex = null; SHARP.key = ''; SHARP.cell = null;
+}
+function setGround(on) {
+  if (on === groundOn) return;
+  groundOn = on;
+  if (on) {
+    const o = document.getElementById('terrain-opacity-slider');
+    if (!+o.value) { o.value = '70'; o.dispatchEvent(new Event('input')); }      // on must be something to see
+    if (loadGroundPictures) loadGroundPictures();
+  } else {
+    if (!_texWant) _texWant = texMode;
+    texMode = 'sat';
+    dropGroundPictures(); slopeLegend();
+    if (terrainGroup) terrainGroup.traverse(o => { if (o.isMesh) o.geometry.dispose(); });      // sent again when it is drawn again
+  }
+  showGround();
 }
 
 // The slope map's legend: a small strip, only while that map is the one shown (built once, then shown or hidden).
@@ -1125,8 +1163,9 @@ function fitTextureToGpu(img) {
 }
 
 function loadB64Texture(src, onLoad, onFail) {
-  const img = new Image();
+  const img = new Image(), gen = _groundGen;
   img.onload = () => {
+    if (gen !== _groundGen) return;             // the surface was switched off meanwhile
     const tex = new THREE.Texture(fitTextureToGpu(img));
     tex.flipY = false;
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1134,7 +1173,7 @@ function loadB64Texture(src, onLoad, onFail) {
     onLoad(tex);
     if (typeof requestRender === 'function') { requestRender(); wakeRender(); }
   };
-  img.onerror = () => { console.warn('texture failed to load:', String(src).slice(0, 64)); if (onFail) onFail(); };
+  img.onerror = () => { if (gen !== _groundGen) return; console.warn('texture failed to load:', String(src).slice(0, 64)); if (onFail) onFail(); };
   img.src = textureSrc(src);
 }
 
@@ -1344,14 +1383,16 @@ async function stripsTexture(P) {
 let _pictureQueue = Promise.resolve();              // one big picture is unpacked at a time
 function loadTileTexture(src, side, onLoad, onFail) {
   if (!side) { loadB64Texture(src, onLoad, onFail); return; }
+  const gen = _groundGen;
   _pictureQueue = _pictureQueue.then(async () => {
-    if (TT.failed) return;
+    if (TT.failed || gen !== _groundGen) return;
     const P = await unpackPicture(src, null, side), tex = await stripsTexture(P);
     if (!tex) return;
+    if (gen !== _groundGen) { tex.dispose(); return; }             // the surface was switched off meanwhile
     if (P.k < 1) tex._full = { src, w: P.W, h: P.H, k: P.k };
     onLoad(tex);
     requestRender(); wakeRender();
-  }).catch(e => { console.warn('texture failed to load:', e && e.message); onFail(); });
+  }).catch(e => { if (gen !== _groundGen) return; console.warn('texture failed to load:', e && e.message); onFail(); });
 }
 
 // The part of a tile that is looked at: { c, r, sc, sr }, or null outside the map.
@@ -1369,7 +1410,7 @@ function sharpCellAt(x, y, W, H, cols, rows, keep) {
 // Called when the map comes to rest: never while it moves, so it costs nothing then.
 async function sharpenTile() {
   const X = META.extent_utm;
-  if (!SHARP.on || SHARP.busy || TT.failed || texMode !== 'sat' || document.hidden || !Array.isArray(X)) return;
+  if (!SHARP.on || SHARP.busy || TT.failed || !terrainGroup.visible || texMode !== 'sat' || document.hidden || !Array.isArray(X)) return;
   const W = X[2] - X[0], H = X[3] - X[1], p = flyMode ? camera.position : controls.target;
   const cell = sharpCellAt(p.x, p.y, W, H, TT.cols, TT.rows, SHARP.cell);
   if (!cell || sharpKey(cell) === SHARP.key) return;
@@ -1379,11 +1420,13 @@ async function sharpenTile() {
   const g = gridZAt(p.x, p.y), d = flyMode ? (g == null ? 0 : Math.abs(p.z - g)) : camera.position.distanceTo(p);
   if (pxPerMetre(Math.max(d, camera.near)) * renderer.getPixelRatio() * (W / TT.cols) / (full.w * full.k) <= 1) return;
   SHARP.busy = true;
+  const gen = _groundGen;
   try {
     if (SHARP.tex) { SHARP.tex.dispose(); SHARP.tex = null; SHARP.key = ''; SHARP.cell = null; applyTerrainTexture(terrainTexSat); }
     await (_pictureQueue = _pictureQueue.then(async () => {
       const P = await unpackPicture(full.src, [cell.sc, cell.sr, SHARP_SUB], _maxTexSize), tex = await stripsTexture(P);
       if (!tex) return;
+      if (gen !== _groundGen) { tex.dispose(); return; }
       tex.repeat.set(full.w / P.w, full.h / P.h); tex.offset.set(-P.x / P.w, -P.y / P.h);        // from the tile's UVs to this part's
       SHARP.tex = tex; SHARP.key = sharpKey(cell); SHARP.cell = cell;
     }));
@@ -2302,8 +2345,9 @@ setTimeout(() => {
     };
     // A map picked before (remembered with the display choices) is shown again as soon as it has loaded.
     const texArrived = (kind, tex) => {
-      if (texMode === kind) applyTerrainTexture(tex);
-      else if (DISP.tex === kind && !texArrived.done) { texArrived.done = true; setTexMode(kind); }
+      if (_texWant === kind) setTexMode(kind);
+      else if (texMode === kind) applyTerrainTexture(tex);
+      else if (!_texWant && DISP.tex === kind && !texArrived.done) { texArrived.done = true; setTexMode(kind); }
     };
     // More maps of the project's own (META.extra_maps): one picture each over the whole area, also on a tiled map.
     // A single-file export carries them inline (TERRAIN_EXTRA_B64); FLEX Field reads the files beside the map.
@@ -2331,7 +2375,7 @@ setTimeout(() => {
       if (TERRAIN_TEX_B64 && TERRAIN_TEX_B64 !== 'PLACEHOLDER_TEX_B64') {
         loadB64Texture(TERRAIN_TEX_B64, tex => {
           terrainTexSat = tex;
-          if (texMode === 'sat') applyTerrainTexture(tex); // satellite is the default
+          texArrived('sat', tex);                          // satellite is the default
         });
       }
       if (TERRAIN_HS_B64 && TERRAIN_HS_B64 !== 'PLACEHOLDER_HS_B64') {
@@ -2369,8 +2413,7 @@ setTimeout(() => {
           loadTileTexture('tex_' + kind + '_' + c + '_' + r + '.jpg', tileSide, tex => {
             TT[kind].set(c + '_' + r, tex);
             if (kind === 'sat') terrainTexSat = sentinel; else if (kind === 'hs') { terrainTexHs = sentinel; hsReady(); } else if (kind === 'slope') { terrainTexSlope = sentinel; slopeReady(); } else { terrainTexHsb = sentinel; hsbReady(); }
-            if (texMode === kind) applyTerrainTexture(sentinel);
-            else if (DISP.tex === kind && !texArrived.done) { texArrived.done = true; setTexMode(kind); }
+            texArrived(kind, sentinel);
           }, () => {
             // A tile file that won't load: draw the overview over the tiles.
             if (TT.failed) return;
@@ -2381,17 +2424,17 @@ setTimeout(() => {
           });
         }
       });
-      loadTiles();
+      loadGroundPictures = () => { if (TT.failed) loadOverview(); else loadTiles(); loadExtraMaps(); };
       // Android can take the graphics memory back while the app is away; the shrunk pictures are gone then, so read them again.
       if (tileSide) renderer.domElement.addEventListener('webglcontextrestored', () => {
-        if (TT.failed) return;
+        if (TT.failed || !groundOn) return;
         if (terrainTexSat) applyTerrainTexture(null);
         TT.sat.clear(); TT.hs.clear(); TT.hsb.clear(); TT.slope.clear();
         SHARP.tex = null; SHARP.key = ''; SHARP.cell = null;
         loadTiles();
       });
-    } else loadOverview();
-    loadExtraMaps();
+    } else loadGroundPictures = () => { loadOverview(); loadExtraMaps(); };
+    if (groundOn) loadGroundPictures();
 
     // Collect all terrain materials so we can control opacity later.
     // Default opacity 0.5 (50%) on startup so cave lines are easier to see.
@@ -2438,6 +2481,7 @@ setTimeout(() => {
       `${(dim / 1000).toFixed(1)} km across`;
 
     dispRestoreSliders();
+    showGround();
     applyBrightness(parseInt(brightSlider.value));
     applyFog(parseInt(fogSlider.value));
 
@@ -5228,7 +5272,9 @@ function renderDisplaySheet() {
   if (window.FlexTrees && FlexTrees.active()) FlexTrees.sheet({ head: sheetHead, chips: sheetChips });   // Trees and brush
   if (window.ViewerFeatures && ViewerFeatures.active()) ViewerFeatures.sheet({ el, sheet: sheetEl, head: sheetHead, chips: sheetChips, close: closeSheet });   // the project's surface features
   const hsOk = document.getElementById('map-panel-layer').style.display === 'block';
-  if (hsOk) {
+  sheetHead('Surface');
+  sheetSeg(['On', 'Off'], groundOn ? 0 : 1, i => { setGround(!i); rerenderSheet(); if (!i) return; showToast('Surface off: not drawn, and out of the phone\u2019s memory'); });
+  if (hsOk && groundOn) {
     sheetHead('Imagery');
     // A map with the brush picture (V2 - Ridgewalking): Aerial, Hillshade, Hillshade + brush; else as always.
     const extra = extraMapsLoaded();
@@ -5241,6 +5287,7 @@ function renderDisplaySheet() {
   sheetHead('Terrain');
   [['Opacity', 'terrain-opacity-slider', 'terrain-opacity-label'], ['Underside', 'terrain-under-slider', 'terrain-under-label'], ['Brightness', 'terrain-bright-slider', 'terrain-bright-label'],
    ['Haze', 'terrain-fog-slider', 'terrain-fog-label']].forEach(([lab, s, v]) => {
+    if (!groundOn && (lab === 'Opacity' || lab === 'Underside')) return;
     const r = el('div', 'sh-sl');
     r.appendChild(el('label', '', lab));
     r.appendChild(document.getElementById(s));
@@ -8817,6 +8864,7 @@ opacitySlider.addEventListener('input', () => {
   const v = parseInt(opacitySlider.value) / 100;
   opacityLabel.textContent = opacitySlider.value + '%';
   terrainMaterials.forEach(m => { m.opacity = v; m.needsUpdate = true; });
+  showGround();
   requestRender(); wakeRender();
 });
 // Underside: the inside of the ground (libs/terrain-under.js). 0 % = not drawn, the old look.
@@ -9427,7 +9475,7 @@ function dispRestoreUi() {
 // included); after that only what differs from it is saved.
 function dispCollect() {
   const sl = id => { const n = document.getElementById(id); return n ? +n.value : undefined; };
-  return ({ wallMode, colourMode, wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, rig: window.RigRopes ? RigRopes.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, tex: texMode,
+  return ({ wallMode, colourMode, wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, rig: window.RigRopes ? RigRopes.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, ground: groundOn, tex: _texWant ? undefined : texMode,
              opacity: sl('terrain-opacity-slider'), under: sl('terrain-under-slider'), bright: sl('terrain-bright-slider'), fog: sl('terrain-fog-slider') });
 }
 function dispCapture() { dispSave(dispCollect()); }
