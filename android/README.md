@@ -225,6 +225,8 @@ publish it.
 first one, with maps and notes of its own. It is for a build made on another computer, whose debug key the phone does
 not take as an update of the app it has. Sync files carry notes, leads and labels between the two; maps are imported
 again, and Send to phone always goes to the first.
+Without a computer at hand: GitHub → Actions → Tests → Run workflow builds it (`second-app` on the run's page), to be
+signed again with the second app's own key, which is never in this repo.
 
 To offer the build for download in FLEX (Process → 4 · Send to phone → FLEX
 Field app), copy it to `android/FLEX-Field-<versionName>.apk` in the FLEX folder
