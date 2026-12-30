@@ -557,8 +557,9 @@ export function setupCavePassages({
     // Difficulty: each shot's measured width/height at both ends and its
     // steepness; wall vertices point into these (see _pushVert).
     const hard = state.colourMode === 'hard' ? { WA: [], HA: [], WB: [], HB: [], st: [] } : null;
-    // Scans: a colour per shot, for the walls round it.
-    const scan = state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
+    // Scans, trips: a colour per shot, for the walls round it.
+    const scan = (state.colourMode === 'trips' || state.colourMode === 'seen') && typeof window._caveTrips === 'function' ? window._caveTrips(imp, state.colourMode)
+      : state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
     const shotRgb = [];
     const groups = new Map();
     // Pass 1: the legs that get walls, and the stations more than one of them touches.

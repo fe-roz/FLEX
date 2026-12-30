@@ -832,6 +832,13 @@
                     <button type="button" data-mode="scan" onclick="window._setCaveColourMode('scan')" title="By survey scans in the open project: green has one, red is missing" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;border-radius:0 4px 4px 0;">Scans</button>
                   </div>
                 </div>
+                <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px;">
+                  <span style="opacity:0;" aria-hidden="true">Colour</span>
+                  <div id="lp-cave-colour-modes2" style="display:flex; flex:1;">
+                    <button type="button" data-mode="trips" onclick="window._setCaveColourMode('trips')" title="By how many known trips went through, counted from the entrances along the easiest way" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-radius:4px 0 0 4px;">Trips</button>
+                    <button type="button" data-mode="seen" onclick="window._setCaveColourMode('seen')" title="By when the last known trip went through, from the oldest survey to now" style="flex:1;padding:2px 0;font-size:10px;cursor:pointer;border:1px solid rgba(255,255,255,0.18);border-left:none;border-radius:0 4px 4px 0;">Last seen</button>
+                  </div>
+                </div>
                 <div id="lp-cave-colour-legend" style="display:none; margin-top:4px;"></div>
                 <div id="lp-plt-recents"></div>
               </div>
@@ -1844,6 +1851,7 @@
 <script type="module" src="flex.js"></script>
 <!-- Projects: notes, leads, documents, sync files (the same library as FLEX Field) -->
 <script src="viewer_build/libs/flexlib.js"></script>
+<script src="viewer_build/libs/passage-trips.js"></script>
 <script src="client/src/modules/my-data.js"></script>
 <script src="viewer_build/libs/pako_inflate.min.js"></script>  <!-- pako 2.2.0 (MIT, Zlib): Deflate-compressed TIFFs -->
 <script src="viewer_build/libs/utif.js"></script>
@@ -1867,6 +1875,7 @@
 <script src="client/src/modules/project-inbox.js"></script>  <!-- a phone's file in the project's Inbox -->
 <script src="client/src/modules/project.js"></script>
 <script src="client/src/modules/project-segments.js"></script>
+<script src="client/src/modules/project-passage-trips.js"></script>  <!-- Colour by → Trips, Last seen; marking entrances -->
 <script src="client/src/modules/project-scans.js"></script>  <!-- Colour by → Scans: which shots have a survey scan -->
 <script src="client/src/modules/project-workspace.js"></script>
 <!-- 📁 Project: the Projects list, the open project's overview -->

@@ -146,6 +146,7 @@
   // ── Something changed: drop caches, redraw what depends on them ──────────
   let redrawTimer = null;
   function changed(e) {
+    if (window._pjPassTrips) window._pjPassTrips.changed(e);      // Colour by → Trips, Last seen (project-passage-trips.js)
     if (e && e.op === 'trip.set') { if (dockOpen() && seg.sel) renderDock(); return; }      // only the card's Same trip line changes
     if (e && !/^(segment\.|accept$|reject$|note\.|lead\.|doc\.|survey\.version|cave\.)/.test(e.op)) return;
     if (window._pjScans) window._pjScans.changed();       // Colour by → Scans (project-scans.js)

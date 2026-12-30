@@ -55,6 +55,12 @@ export function utmToLatLon(easting, northing, zoneNum, isNorth) {
 // ── Compass PLT parser ────────────────────────────────────────────────────────
 // Returns { segments, stations, fixedStations, utmZone, utmSouth, datum }
 // All metric distances in metres; coords are survey-local N/E/V in metres.
+/** A survey's year as written: two digits are this century up to this year ("06" = 2006), else the last one ("85" = 1985). */
+export function plainYear(y, now = new Date().getFullYear()) {
+  if (y.length !== 2) return y;
+  return String(+y <= now % 100 ? 2000 + +y : 1900 + +y);
+}
+
 export function parsePLT(text) {
   const lines = text.split(/\r?\n/);
   const result = {
@@ -115,7 +121,7 @@ export function parsePLT(text) {
       const nDesc = nDescM ? nDescM[1].trim() : '';
       // The survey's date (D <month> <day> <year>), for the info panel.
       const nDate = rest.match(/^\S+\s+D\s+(\d{1,2})\s+(\d{1,2})\s+(\d{2,4})\b/);
-      const nIso = nDate ? `${nDate[3].length === 2 ? '19' + nDate[3] : nDate[3]}-${nDate[1].padStart(2, '0')}-${nDate[2].padStart(2, '0')}` : '';
+      const nIso = nDate ? `${plainYear(nDate[3])}-${nDate[1].padStart(2, '0')}-${nDate[2].padStart(2, '0')}` : '';
       currentSurvey = { code: nCode, desc: nDesc };
       result.surveys.push(nIso ? { code: nCode, desc: nDesc, date: nIso } : { code: nCode, desc: nDesc });
       // New survey starts a new segment context

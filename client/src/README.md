@@ -221,6 +221,7 @@ Short, in this order:
 | `modules/cave-georef.js` | Georectification (rectify panel, control points) and the warp | `computeWarpedOffset` (pure); `setupCaveGeoref({ … })` |
 | `modules/cave-display.js` | show/hide, the cave list, selection, re-anchor hooks, line/station drawing, colour by, display options | `SURVEY_PALETTE`, `defaultDisplayOptions`, `CAVE_COLOUR_MODES`, `fitColourRange`; `setupCaveDisplay(...)` |
 | `modules/cave-passages.js` | passage volumes from LRUDs, section frames | LRUD helpers, frames, spline, `buildBlocky`/`buildSmooth`, `PASSAGE_*`; `setupCavePassages(...)` |
+| `modules/project-passage-trips.js` | – (classic script, beside project-scans) | Colour by → Trips and Last seen, entrances on a station's card: `window._caveTrips`, `_pjPassTrips`; the counting and colours are `viewer_build/libs/passage-trips.js`, shared with the phone |
 | `modules/project-scans.js` | – (classic script, after project-segments) | Colour by → Scans: `window._caveScans`, `_caveScanLegendHtml`, `_pjScans.changed`; the rules are `scanCover` / `scanShots` in flexlib.js |
 | `modules/cave-leads-labels.js` | lead markers, area labels and their panel, their visibility switches | `setupCaveLeadsLabels(...)` |
 | `modules/cave-depth.js` | station points, level frame, ground grids, depth from loaded LiDAR | `caveElevAt`, `lidarGroundAt`; `setupCaveDepth(...)` |
