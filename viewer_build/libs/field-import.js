@@ -208,7 +208,8 @@
       `Declination: ${declTxt}` +
       (warns.length ? `<br><span class="fi-warn">Not read: ${esc(warns.slice(0, 4).join('; '))}${warns.length > 4 ? '…' : ''}</span>` : '');
     f5.appendChild(info);
-    const r5 = await ffDialog({ title: 'Import ' + file.name, body: f5, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: '⤓ Import', value: 'ok', primary: true }] });
+    const tick = MyThings.box(MyThings.isStation(cave, tie));
+    const r5 = await ffDialog({ title: 'Import ' + file.name, body: f5, foot: tick.row, wide: true, buttons: [{ label: 'Cancel', value: null }, { label: '⤓ Import', value: 'ok', primary: true }] });
     if (!r5) return;
 
     const now = new Date().toISOString(), ll = sceneToLatLon(st.pos.x, st.pos.y);
@@ -238,7 +239,7 @@
       if (sv.team) survey.team = sv.team;
       if (i === 0 && file.text.length <= KEEP_TEXT) survey.source.text = file.text;
       if (hasTie && ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) survey.tieAt = [+ll.lat.toFixed(6), +ll.lon.toFixed(6)];
-      return ['survey.add', { survey }];
+      return ['survey.add', { survey }, { priv: tick.checked }];
     });
     const done = ffRecordMany(list);
     if (!done.length) return;

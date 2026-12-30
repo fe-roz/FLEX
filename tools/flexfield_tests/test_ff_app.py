@@ -142,6 +142,7 @@ async def main():
         await page.wait_for_timeout(200)
         app_sim.pick_pages.append([big, tif])
         await page.click('#ff-panel button:has-text("Add pages")')
+        await page.click('.ff-modal:has(.mt-box) button:text-is("Add")')          # asks whether it is private: not here
         await page.wait_for_function('Object.keys(ffD.docs).length === 1', timeout=10000)
         await page.wait_for_timeout(500)
         d = await page.evaluate('Object.values(ffD.docs)[0]')

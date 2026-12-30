@@ -519,9 +519,16 @@
       </details>
       <details class="help-sec" open>
         <summary class="help-section">TOOLBAR</summary>
-        <div class="help-row"><span class="help-icon">📍</span><span class="help-desc">GPS: off / pin / follow / heading-up. Record a track, drop pins, export GPX or KML (the KML also carries the marked ridgewalking features), calibrate the compass. With a fix, the card of a station or a feature says <b>From you</b>: how far it is and in which direction.</span></div>
+        <div class="help-row"><span class="help-icon">📍</span><span class="help-desc">GPS: off / pin / follow / heading-up. Record a track, mark points, export GPX or KML (the KML also carries the marked ridgewalking features), calibrate the compass. With a fix, the card of a station or a feature says <b>From you</b>: how far it is and in which direction.</span></div>
         <div class="help-row"><span class="help-icon">🔧</span><span class="help-desc">Tools: find (stations, leads active or closed, inventories, rigging), measure, route, reach, fly, crane, import KML. Also 📐 field survey, 📚 documents and 📝 change log (with undo).</span></div>
         <div class="help-row"><span class="help-icon">⋯</span><span class="help-desc">More: units (ft / m), how the map is touched, who is entering data, ⇄ project &amp; sync files (to share with other phones and FLEX), export project data, fullscreen, help.</span></div>
+      </details>
+      <details class="help-sec" id="help-mine" hidden>
+        <summary class="help-section">PINS AND PRIVATE THINGS</summary>
+        <div class="help-row"><span class="help-icon">📌</span><span class="help-desc">Pin a station, lead or area label from its card: its tag stays the same size however far you zoom out. Tap the tag for the card, <b>Pinned</b> to unpin. Pins and the notes on them never leave this phone.</span></div>
+        <div class="help-row"><span class="help-icon">🔒</span><span class="help-desc">Tick <b>Private</b> when you add something to keep it on this phone. What hangs on it is private too. <b>＋ Private note</b> writes one on something that is shared. An export leaves all of it out unless you tick <b>Include private</b>.</span></div>
+        <div class="help-row"><span class="help-icon">🗂</span><span class="help-desc">Tools → <b>Pins &amp; private</b> lists everything: unpin, share, or clear it all.</span></div>
+        <div class="help-row"><span class="help-icon">🚩</span><span class="help-desc"><b>Route</b> on a card goes there. A pin or an area label can be either end: the station nearest it is used.</span></div>
       </details>
       <details class="help-sec">
         <summary class="help-section">ROUTE</summary>
@@ -656,8 +663,8 @@
       <span id="fp-rec-stats" class="fp-note"></span>
     </div>
     <div class="fp-row">
-      <button id="fp-pt-gps" class="fp-btn">📍 Pin here</button>
-      <button id="fp-pt-map" class="fp-btn">👆 Pin on map</button>
+      <button id="fp-pt-gps" class="fp-btn">📍 Point here</button>
+      <button id="fp-pt-map" class="fp-btn">👆 Point on map</button>
     </div>
     <div id="fp-form" hidden>
       <div id="fp-form-where" class="fp-note"></div>
@@ -766,6 +773,7 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/rig-ropes.js"></script>
 <script src="libs/station-pick.js"></script>
 <script src="libs/ground-drag.js"></script>
+<script src="libs/my-things.js"></script>
 
 <script>
 'use strict';
@@ -2497,7 +2505,7 @@ setTimeout(() => {
     if (window.RidgeMarks && typeof RIDGE !== 'undefined' && RIDGE) RidgeMarks.init({
       THREE, scene, camera, features: RIDGE.features, marks: RIDGE.marks, saved: DISP.rmarks, ridge: window.FlexRidge,
       project: () => (ffPid ? ffP : null), hasProject: () => !!ffPid, ensureProject: ffEnsureProject, ensureAuthor: ffEnsureAuthor,
-      record: (op, data) => ffRecord(op, data), toScene: gpsToScene, toLonLat: sceneToLatLon, groundZ: gridZAt,
+      record: (op, data, priv) => ffRecord(op, data, { priv }), toScene: gpsToScene, toLonLat: sceneToLatLon, groundZ: gridZAt,
       toast: m => showToast(m), redraw: () => { requestRender(); wakeRender(); },
     }).then(() => { try { if (_dispRestored && RidgeMarks.active()) dispStore.seen({ rmarks: RidgeMarks.serialize() }); } catch (_) {} });   // the list comes in a moment later: what it starts with is not a change to save
     // Surface features of the project, view only (nothing when FEATURES is null).
@@ -2930,6 +2938,9 @@ function sizeAreaLabels() {
 
 // The map's names and the project's (added or changed on a phone): FlexLib.areaLabelsOnMap.
 let areaLabels = [], _areaLabelsSig = '[]';
+// Every replay makes the list anew, so a label is known by what it says and where, not by being the same object.
+const areaLabelSame = (a, b) => !!a && !!b && a.id === b.id && a.text === b.text && a.xyz.every((v, i) => v === b.xyz[i]);
+const areaLabelSprite = lb => areaLabelGroup.children.find(sp => areaLabelSame(sp.userData.label, lb));
 function areaLabelXyz(at) {                 // in the map's own frame, whatever the GPS test mode does
   const u = latlonToUTM(at.lat, at.lon);
   return [u.easting - (META.utm_center_e || 0), u.northing - (META.utm_center_n || 0), at.h];
@@ -2945,7 +2956,7 @@ function areaLabelsSync() {                 // redrawn only when one has changed
     .filter(lb => lb.own || onMap(lb.xyz));       // another map's stay off this one
   areaLabels = list;
   const sig = JSON.stringify(list.map(lb => [lb.id, lb.text, lb.xyz]));
-  if (sig === _areaLabelsSig) return;
+  if (sig === _areaLabelsSig) { areaLabelGroup.children.forEach((sp, i) => { sp.userData.label = list[i]; }); return; }      // (drawn in the list's order)
   _areaLabelsSig = sig;
   areaLabelGroup.children.slice().forEach(sp => { areaLabelGroup.remove(sp); if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); });
   buildAreaLabels();
@@ -2971,6 +2982,7 @@ function buildAreaLabels() {
     sprite.position.set(lb.xyz[0], lb.xyz[1], lb.xyz[2]);
     areaLabelGroup.add(sprite);
   });
+  MyThings.forget();
   sizeAreaLabels();
 }
 window.addEventListener('resize', sizeAreaLabels);
@@ -3989,7 +4001,7 @@ function findSearch(q) {
 function findGo(e) {
   if (e.kind === 'label') {
     flyToPoint({ x: e.xyz[0], y: e.xyz[1], z: e.xyz[2] }, 80);
-    const sp = areaLabelGroup.children.find(s => s.userData.label === e.label);
+    const sp = areaLabelSprite(e.label);
     if (sp) areaLabelInfo(sp); else showToast(e.text);
     findPicked();
   } else if (e.cave != null && window.FlexDocs) {          // a cave, or a rigging note of one as a whole: its card
@@ -4086,6 +4098,22 @@ document.querySelectorAll('#fp-leads .fp-sort button[data-show]').forEach(b => b
 // Tight and steep come from measured LRUDs only; unmeasured is "unknown".
 let routeEdges = null, _routeAdj = null;
 let routeFrom = null, routeTo = null, routeMode = 'easy';
+let routeVia = {};                    // { from, to }: { text, d } when that end is the station nearest a pin or label
+let routeEndKept = false;             // the end is set already (🚩 on a card): only the start is asked for
+/** "Big Room is 12 ft from A5", for the ends that are not stations themselves. */
+const routeViaText = () => [['from', routeFrom], ['to', routeTo]].filter(([k, st]) => st && routeVia[k])
+  .map(([k, st]) => `${routeVia[k].text} is ${U.len(routeVia[k].d)} from ${st.name || 'the nearest station'}`).join(' · ');
+/** 🚩 on a card: go here. The start is asked for next. */
+function routeEndAt(st, via) {
+  if (!routePickable(st)) { showToast('No survey shot leads to this station'); return; }
+  routeClear();
+  routeTo = st; routeVia = { to: via }; routeEndKept = true; routePick = 'from';
+  document.getElementById('btn-route').classList.add('active');
+  infoPanel.classList.remove('open'); clearStationHighlight();
+  openFind('route'); findPicked();
+  showToast((via ? routeViaText() + '. ' : `Going to ${st.name || 'this station'}. `) + 'Now tap the start, or type its name');
+  updateModeBar(true);
+}
 let routes = [], routeSel = -1, routePick = null;     // routePick: 'from' | 'to' | null
 const routeGroup = new THREE.Group();
 scene.add(routeGroup);
@@ -4362,8 +4390,9 @@ function routeRun(fly) {
     const box = routeExtent(), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
     flyToPoint(c, Math.max(40, Math.max(sz.x, sz.y, sz.z) * 1.4));
   }
-  showToast(routes.length === 1 ? `Route: ${fmtLen(routes[0].len)}`
-    : `${routes.length} routes · ${routes[0].tags.join(' & ') || 'best'} ${fmtLen(routes[0].len)}`);
+  const via = routeViaText();
+  showToast((routes.length === 1 ? `Route: ${fmtLen(routes[0].len)}`
+    : `${routes.length} routes · ${routes[0].tags.join(' & ') || 'best'} ${fmtLen(routes[0].len)}`) + (via ? ' · ' + via : ''));
 }
 function routeSelect(i) {
   if (i < 0 || i >= routes.length) return;
@@ -4375,6 +4404,7 @@ function routeSelect(i) {
 }
 function routeClear() {
   routes = []; routeSel = -1; routeFrom = null; routeTo = null; routePick = null;
+  routeVia = {}; routeEndKept = false;
   routeClearDrawing();
   document.getElementById('btn-route').classList.remove('active');
   applyReach();                       // restores full opacity (reach is off)
@@ -4382,8 +4412,10 @@ function routeClear() {
   routeRenderPanel();
   updateModeBar(true);                // the bar and the search box under it go at once
 }
-function routeSet(which, st) {
+function routeSet(which, st, via) {
   if (which === 'from') routeFrom = st; else routeTo = st;
+  routeVia[which] = via || null;
+  if (which === 'from') routeEndKept = false;
   if (routePick) {                      // picking, and an end was set by name (the panel): go on to the one still missing
     routePick = routeFrom && routeTo ? null : routeFrom ? 'to' : 'from';
     if (!routePick) document.getElementById('btn-route').classList.remove('active');
@@ -4394,7 +4426,7 @@ function routeSet(which, st) {
 
 // 🚩: tap the start station, then the end (or type a name in the box under the flag: libs/route-search.js).
 document.getElementById('btn-route').addEventListener('click', function () {
-  if (routePick) { routePick = null; this.classList.remove('active'); return; }
+  if (routePick) { routePick = null; routeEndKept = false; this.classList.remove('active'); return; }
   measureOn = false; document.getElementById('btn-measure').classList.remove('active');
   reachPick = false; fieldPickOn = false; document.getElementById('fp-pt-map').classList.remove('active');   // one thing to pick at a time
   routePick = 'from';
@@ -4405,21 +4437,22 @@ document.getElementById('btn-route').addEventListener('click', function () {
   updateModeBar(true);                // the flag, and the search box under it, at once
 });
 // A station picked to start or end the route, by a tap or by name; the first is the start, the second the end.
-function routePicked(st) {
+function routePicked(st, via) {
   if (!routePick || !st) return false;
-  if (routePick === 'from') {
+  if (routePick === 'from' && !routeEndKept) {
     routePick = 'to';
-    routeFrom = st; routeTo = null;
+    routeFrom = st; routeTo = null; routeVia = { from: via || null };
     routeClearDrawing(); routes = []; routeSel = -1; routeApplyAlpha();
     selectStation(st);
     routeRenderPanel();
-    showToast(`Start: ${st.name || 'station'} — now tap the end, or type its name`);
+    showToast(`Start: ${via ? routeViaText() : st.name || 'station'} — now tap the end, or type its name`);
     updateModeBar(true);
   } else {
+    const which = routePick;
     routePick = null;
     document.getElementById('btn-route').classList.remove('active');
     infoPanel.classList.remove('open'); clearStationHighlight();
-    routeSet('to', st);
+    routeSet(which, st, via);
   }
   return true;
 }
@@ -4427,6 +4460,8 @@ function routePicked(st) {
 // a pin, a station's name, an area name or the GPS figure under the finger is not a station and never answers.
 function routePickTap() {
   if (!routePick) return false;
+  const mine = MyThings.routeTap(..._lastTapPx);      // in the phone apps a pin or an area label answers too
+  if (mine) { routePicked(mine.st, mine.via); return true; }
   const hit = stationRayHits().find(h => routePickable(h.object._station));
   if (!hit) { showToast(routePick === 'from' ? 'Tap a station to start from' : 'Tap the end station'); return true; }
   routePicked(hit.object._station);
@@ -4484,8 +4519,8 @@ function routeEndpointInput(which) {
 // and among equals the stations of the cave you are in (the route's start, else the selected station).
 // Entries are { text, sub, st, lc } with a `sub` that tells two stations of one name apart.
 function routeStationHits(q, limit) {
-  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean), mine = MyThings.routeHits(String(q || ''), 5);
+  if (!words.length) return mine;
   const sel = _selMesh && _selMesh._station;
   const here = routeFrom ? (routeFrom.cave || '') : sel ? (sel.cave || '') : undefined;
   const out = [];
@@ -4503,20 +4538,20 @@ function routeStationHits(q, limit) {
     out.push({ e, score: score + (here !== undefined && (e.st.cave || '') !== here ? 0.5 : 0) });
   }
   out.sort((a, b) => a.score - b.score || a.e.text.length - b.e.text.length || a.e.text.localeCompare(b.e.text));
-  const hits = out.slice(0, limit || 12).map(o => o.e);
+  const hits = out.slice(0, (limit || 12) - mine.length).map(o => o.e);
   // The same name twice (a name a cave uses for two stations): say how high each one is.
   const seen = new Map();
   hits.forEach(e => { const k = e.text + '|' + e.sub; seen.set(k, (seen.get(k) || 0) + 1); });
-  return hits.map(e => (seen.get(e.text + '|' + e.sub) > 1 ? { ...e, sub: [e.sub, U.z(e.st.pos.z)].filter(Boolean).join(' · ') } : e));
+  return mine.concat(hits.map(e => (seen.get(e.text + '|' + e.sub) > 1 ? { ...e, sub: [e.sub, U.z(e.st.pos.z)].filter(Boolean).join(' · ') } : e)));
 }
 function routeSuggest(which, q) {
   const box = document.getElementById('rt-suggest');
   box.textContent = '';
   const hits = routeStationHits(q, 12);
-  hits.forEach(e => box.appendChild(fpRow('◎', e.text, e.sub, () => {
+  hits.forEach(e => box.appendChild(fpRow(e.icon || '◎', e.text, e.sub, () => {
     box.textContent = '';
     document.getElementById(which === 'from' ? 'rt-from' : 'rt-to').blur();
-    routeSet(which, e.st);
+    routeSet(which, e.st, e.via);
   })));
 }
 ['from', 'to'].forEach(which => {
@@ -4525,7 +4560,7 @@ function routeSuggest(which, q) {
   inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => routeSuggest(which, inp.value), 120); });
   inp.addEventListener('focus', () => { inp.select(); if (inp.value) routeSuggest(which, inp.value.split(' · ')[0]); });
 });
-document.getElementById('rt-swap').addEventListener('click', () => { [routeFrom, routeTo] = [routeTo, routeFrom]; routeRun(false); });
+document.getElementById('rt-swap').addEventListener('click', () => { [routeFrom, routeTo] = [routeTo, routeFrom]; routeVia = { from: routeVia.to, to: routeVia.from }; routeRun(false); });
 document.getElementById('rt-clear').addEventListener('click', routeClear);
 document.getElementById('rt-pick').addEventListener('click', () => document.getElementById('btn-route').click());
 document.querySelectorAll('#fp-route .fp-sort button').forEach(b => b.addEventListener('click', () => {
@@ -4542,7 +4577,7 @@ function routeRenderPanel() {
   note.textContent = routePick === 'from' ? 'Tap the start station in 3D…'
     : routePick === 'to' ? 'Now tap the end station…'
     : (!routeFrom || !routeTo) ? 'Pick a start and an end: 🚩 then tap two stations, or type names above.'
-    : !routes.length ? 'No route between these stations in the survey.' : '';
+    : !routes.length ? 'No route between these stations in the survey.' : routeViaText();
   routes.forEach((p, i) => {
     const bits = [`↑${U.z(p.climb)} ↓${U.z(p.descent)}`];
     if (p.cat.crawl > 0.5) bits.push(`crawl ${U.len(p.cat.crawl)}`);
@@ -4811,7 +4846,7 @@ function recStop() {
 }
 
 // ── Points ──
-let fieldPickOn = false, fieldPending = null;
+let fieldPickOn = false, fieldPending = null, fieldTick = null;
 
 function fieldFormOpen(p) {
   fieldPending = p;
@@ -4822,6 +4857,9 @@ function fieldFormOpen(p) {
   const nm = document.getElementById('fp-form-name');
   nm.value = 'Point ' + (field.points.length + 1);
   document.getElementById('fp-form-note').value = '';
+  if (fieldTick && fieldTick.row) fieldTick.row.remove();
+  fieldTick = MyThings.box();
+  if (fieldTick.row) document.getElementById('fp-form-note').after(fieldTick.row);
   openGpsSheet();
   nm.focus(); nm.select();
 }
@@ -4839,7 +4877,7 @@ document.getElementById('fp-pt-gps').addEventListener('click', () => {
 document.getElementById('fp-pt-map').addEventListener('click', () => {
   fieldPickOn = !fieldPickOn;
   document.getElementById('fp-pt-map').classList.toggle('active', fieldPickOn);
-  if (fieldPickOn) { showToast('Tap the ground to place a pin'); closeSheet(); }
+  if (fieldPickOn) { showToast('Tap the ground to place a point'); closeSheet(); }
 });
 function fieldPickTap() {
   const hit = terrainTapHit();
@@ -4852,7 +4890,7 @@ function fieldPickTap() {
 document.getElementById('fp-form-save').addEventListener('click', () => {
   if (!fieldPending) return;
   const p = fieldPending;
-  field.points.push({ id: fieldId(), name: document.getElementById('fp-form-name').value.trim().slice(0, 80) || 'Point',
+  field.points.push({ ...(fieldTick.checked ? { priv: true } : {}), id: fieldId(), name: document.getElementById('fp-form-name').value.trim().slice(0, 80) || 'Point',
     note: document.getElementById('fp-form-note').value.trim().slice(0, 2000),
     lat: +p.lat.toFixed(7), lon: +p.lon.toFixed(7), alt: p.alt == null ? null : +(+p.alt).toFixed(1),
     acc: p.acc == null ? null : Math.round(p.acc), src: p.src, t: Date.now() });
@@ -4889,7 +4927,7 @@ function fieldShowPoint(p) {
   rows.push(['Position', `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`]);
   if (ele != null) rows.push(['Elevation', `${Math.round(ele)} m (${Math.round(ele / 0.3048)} ft)`]);
   rows.push(['Placed', (p.src === 'gps' ? 'GPS' + (p.acc ? ` ±${p.acc} m` : '') : 'on the map') + ' · ' + esc(fmtWhen(p.t))]);
-  showInfo(p.name || 'Point', 'Surface point', rows);
+  showInfo(p.name || 'Point', 'Surface point' + (p.priv ? ' · 🔒 only on this phone' : ''), rows);
 }
 
 // ── Panel list ──
@@ -4941,6 +4979,8 @@ function fieldRenderList() {
       t2.textContent = meta();
       if (tr === recTrack) { t2.id = 'fp-rec-meta'; t2._meta = meta; }
       tx.appendChild(t2);
+      const tick = MyThings.box(false, 'only on this phone', !!tr.priv);
+      if (tick.row) { tick.input.addEventListener('change', () => { if (tick.checked) tr.priv = true; else delete tr.priv; saveField(true); }); tx.appendChild(tick.row); }
       row.appendChild(tx);
       if (tr.pts.length) row.appendChild(fpButton('🎯', 'Show on the map', () => fly(tr.pts)));
       if (tr !== recTrack) row.appendChild(fpDelete(() => {
@@ -4956,7 +4996,7 @@ function fieldRenderList() {
       const tx = document.createElement('div'); tx.className = 'fp-tx';
       tx.appendChild(fpNameInput(p.name, v => { p.name = v; saveField(true); fieldRebuild(); }));
       const t2 = document.createElement('div'); t2.className = 'fp-t2';
-      t2.textContent = (p.note ? p.note.slice(0, 60) + (p.note.length > 60 ? '…' : '') + ' · ' : '') + fmtWhen(p.t);
+      t2.textContent = (p.priv ? '🔒 ' : '') + (p.note ? p.note.slice(0, 60) + (p.note.length > 60 ? '…' : '') + ' · ' : '') + fmtWhen(p.t);
       tx.appendChild(t2);
       row.appendChild(tx);
       row.appendChild(fpButton('🎯', 'Show on the map', () => { fly([[p.lat, p.lon, p.alt]]); fieldShowPoint(p); }));
@@ -4967,7 +5007,7 @@ function fieldRenderList() {
     });
   }
   if (!fieldShowAll && (field.tracks.length > 5 || field.points.length > 5)) {
-    const more = el('button', 'fp-btn', `Show all (${field.tracks.length} tracks, ${field.points.length} pins)`);
+    const more = el('button', 'fp-btn', `Show all (${field.tracks.length} tracks, ${field.points.length} points)`);
     more.addEventListener('click', () => { fieldShowAll = true; fieldRenderList(); });
     list.appendChild(more);
   }
@@ -4985,18 +5025,20 @@ document.getElementById('rec-badge').addEventListener('click', () => openGpsShee
 const xmlEsc = s => String(s).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 const eleFix = v => v == null || !isFinite(v) ? null : v.toFixed(1);
 
-function fieldGPX() {
+// The points and tracks an export takes: the private ones only when they were asked for.
+const fieldOut = (kind, include) => field[kind].filter(x => include || !x.priv);
+function fieldGPX(include) {
   const mapName = META.name || 'FLEX map', out = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>',
     '<gpx version="1.1" creator="FLEX Portable Viewer" xmlns="http://www.topografix.com/GPX/1/1">',
     `<metadata><name>${xmlEsc(mapName)}</name><time>${new Date().toISOString()}</time></metadata>`);
-  field.points.forEach(p => {
+  fieldOut('points', include).forEach(p => {
     const e = eleFix(fieldEle(p.lat, p.lon, p.alt));
     out.push(`<wpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">` + (e ? `<ele>${e}</ele>` : '') +
       `<time>${new Date(p.t).toISOString()}</time><name>${xmlEsc(p.name)}</name>` +
       (p.note ? `<desc>${xmlEsc(p.note)}</desc>` : '') + '</wpt>');
   });
-  field.tracks.filter(t => t.pts.length).forEach(tr => {
+  fieldOut('tracks', include).filter(t => t.pts.length).forEach(tr => {
     out.push(`<trk><name>${xmlEsc(tr.name)}</name><trkseg>`);
     tr.pts.forEach(q => {
       const e = eleFix(fieldEle(q[0], q[1], q[2]));
@@ -5030,8 +5072,11 @@ function fieldExportButtons() {
   const n = document.getElementById('fp-exp-note');
   if (n) { n.hidden = !marks; n.textContent = marks ? `KML also carries the ${marks} marked ridgewalking feature${marks === 1 ? '' : 's'}, in a folder per mark.` : ''; }
 }
-function fieldKML() {
-  const mapName = META.name || 'FLEX map', out = [], rw = fieldRidgeKml();
+function fieldKML(include) {
+  const marks = () => { if (window.RidgeMarks && RidgeMarks.active()) RidgeMarks.refresh(); };
+  const shared = () => ffWithShared(() => { marks(); return fieldRidgeKml(); });
+  const mapName = META.name || 'FLEX map', out = [], rw = include || !MyThings.on() ? fieldRidgeKml() : shared();
+  if (!include && MyThings.on()) marks();
   const coord = (lat, lon, alt) => { const e = eleFix(fieldEle(lat, lon, alt)); return `${lon.toFixed(7)},${lat.toFixed(7)}` + (e ? ',' + e : ''); };
   out.push('<?xml version="1.0" encoding="UTF-8"?>',
     '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
@@ -5040,11 +5085,11 @@ function fieldKML() {
     '<Style id="pt"><IconStyle><color>ffa34fff</color></IconStyle></Style>', ...rw.styles);
   // Folders: Points, Tracks, then one per ridgewalking mark (libs/ridge-marks.js); an empty folder is left out.
   const folder = (name, items) => { if (items.length) out.push(`<Folder><name>${xmlEsc(name)}</name>`, ...items, '</Folder>'); };
-  folder('Points', field.points.map(p =>
+  folder('Points', fieldOut('points', include).map(p =>
     `<Placemark><name>${xmlEsc(p.name)}</name>` + (p.note ? `<description>${xmlEsc(p.note)}</description>` : '') +
     `<TimeStamp><when>${new Date(p.t).toISOString()}</when></TimeStamp><styleUrl>#pt</styleUrl>` +
     `<Point><coordinates>${coord(p.lat, p.lon, p.alt)}</coordinates></Point></Placemark>`));
-  folder('Tracks', field.tracks.filter(t => t.pts.length).map(tr =>
+  folder('Tracks', fieldOut('tracks', include).filter(t => t.pts.length).map(tr =>
     `<Placemark><name>${xmlEsc(tr.name)}</name><styleUrl>#trk</styleUrl>` +
     `<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>` +
     tr.pts.map(q => coord(q[0], q[1], q[2])).join(' ') + '</coordinates></LineString></Placemark>'));
@@ -5082,10 +5127,15 @@ function fieldFileName(ext) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   return `${slug}-field-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
 }
-document.getElementById('fp-exp-gpx').addEventListener('click', () =>
-  fieldSaveFile(fieldFileName('gpx'), 'application/gpx+xml', fieldGPX()));
-document.getElementById('fp-exp-kml').addEventListener('click', () =>
-  fieldSaveFile(fieldFileName('kml'), 'application/vnd.google-earth.kml+xml', fieldKML()));
+const fieldPrivate = () => field.points.concat(field.tracks.filter(t => t.pts.length)).filter(x => x.priv).length;
+document.getElementById('fp-exp-gpx').addEventListener('click', async () => {
+  const ask = await MyThings.askExport('Export GPX', fieldPrivate());
+  if (ask) fieldSaveFile(fieldFileName('gpx'), 'application/gpx+xml', fieldGPX(ask.include));
+});
+document.getElementById('fp-exp-kml').addEventListener('click', async () => {
+  const ask = await MyThings.askExport('Export KML', fieldPrivate() + MyThings.markCount());
+  if (ask) fieldSaveFile(fieldFileName('kml'), 'application/vnd.google-earth.kml+xml', fieldKML(ask.include));
+});
 
 // ── Toolbar: 📍 GPS · 🔧 Tools · 🎨 Display · ⋯ More ─────────────────────────
 // Four buttons that open small sheets; the older one-function buttons stay in
@@ -5247,6 +5297,7 @@ function renderToolsSheet() {
   sheetRow('🏗️', 'Crane', null, () => { closeSheet(); flySet(flyModeType === 2 ? 0 : 2); updateModeBar(); }, flyModeType === 2);
   sheetRow('📂', 'Import KML / KMZ', null, () => { closeSheet(); document.getElementById('kml-input').click(); });
   sheetRow('🏷', 'Area label here', 'names the spot where the camera is · tap a label to change it', () => { closeSheet(); areaLabelAdd(); });
+  if (MyThings.on()) sheetRow('📌', 'Pins & private', MyThings.summary(), () => { closeSheet(); MyThings.openList(); });
   const nff = ffState.order.filter(id => ffState.surveys[id]).length;
   sheetRow('📐', 'Field survey', nff ? `${nff} on this map` : sel ? `add shots from ${sel.name || 'the selected station'}` : 'select a station to tie into',
     () => { closeSheet(); if (!nff && sel) ffNewSurvey(sel); else ffOpenPanel(); });
@@ -5383,7 +5434,7 @@ function keepAwakeSync() {
 function updateModeBar(force) {
   keepAwakeSync();
   let icon = '', text = '', off = null, open = null;
-  if (fieldPickOn) { icon = '📍'; text = 'Pin · tap the ground'; off = () => { fieldPickOn = false; document.getElementById('fp-pt-map').classList.remove('active'); }; }
+  if (fieldPickOn) { icon = '📍'; text = 'Point · tap the ground'; off = () => { fieldPickOn = false; document.getElementById('fp-pt-map').classList.remove('active'); }; }
   else if (reachPick) { icon = '🫥'; text = 'Reach · tap a station'; off = () => { reachPick = false; }; }
   else if (routePick) { icon = '🚩'; text = routePick === 'from' ? 'Route · tap the start station' : 'Route · tap the end station'; off = () => routeClear(); }
   else if (routes.length && routeSel >= 0) {
@@ -5555,7 +5606,7 @@ function ffAuthorChip() {
 
 // ── A small modal: title, text, optional input, buttons → Promise ─────────────
 // `body`: an element (a form) placed under the text; `wide` for forms.
-function ffDialog({ title, text, html, input, textarea, buttons, body, wide }) {
+function ffDialog({ title, text, html, input, textarea, buttons, body, foot, wide }) {
   return new Promise(resolve => {
     const wrap = el('div', 'ff-modal');
     const box = el('div', 'ff-modal-box' + (wide ? ' wide' : ''));
@@ -5581,6 +5632,7 @@ function ffDialog({ title, text, html, input, textarea, buttons, body, wide }) {
         box.appendChild(row);
       }
     }
+    if (foot) box.appendChild(foot);
     const row = el('div', 'fp-row ff-modal-btns');
     (buttons || [{ label: 'OK', value: 'ok', primary: true }]).forEach(bt => {
       const b = el('button', 'fp-btn' + (bt.primary ? ' active' : '') + (bt.danger ? ' ff-danger' : ''), bt.label);
@@ -5595,7 +5647,7 @@ function ffDialog({ title, text, html, input, textarea, buttons, body, wide }) {
   });
 }
 // Pick one of several (a list of buttons) → value or null.
-async function ffChoose(title, text, options, cancel = 'Cancel') {
+async function ffChoose(title, text, options, cancel = 'Cancel', foot = null) {
   const body = el('div', 'ff-choices');
   let picked = null, wrapResolve = null;
   const p = new Promise(res => { wrapResolve = res; });
@@ -5605,7 +5657,7 @@ async function ffChoose(title, text, options, cancel = 'Cancel') {
     b.addEventListener('click', () => { picked = o.value; const m = b.closest('.ff-modal'); if (m) m.remove(); wrapResolve(o.value); });
     body.appendChild(b);
   });
-  ffDialog({ title, text, body, buttons: [{ label: cancel, value: null }] }).then(r => { if (picked === null) wrapResolve(null); });
+  ffDialog({ title, text, body, foot, buttons: [{ label: cancel, value: null }] }).then(r => { if (picked === null) wrapResolve(null); });
   return p;
 }
 
@@ -5692,6 +5744,7 @@ const ffHostIdb = {
   kvGet: async k => { try { return await ffIdb(['kv'], 'readonly', async (tx, set) => { const r = await ffReq(tx.objectStore('kv').get(k)); set(r ? r.v : null); }); } catch (_) { return null; } },
   kvSet: async (k, v) => ffIdb(['kv'], 'readwrite', tx => { tx.objectStore('kv').put({ k, v }); }),
   pickPages: async ctx => ffBrowserPick(ctx),
+  dropBlob: async name => ffIdb(['blobs'], 'readwrite', tx => { tx.objectStore('blobs').delete(name.split('.')[0]); }),
   syncWrite: async (name, manifest, entries, blobs) => {
     if (typeof JSZip === 'undefined') { showToast('No zip library here'); return false; }
     const zip = new JSZip();
@@ -5758,6 +5811,7 @@ async function ffIdbMergeZip(file) {
   return { ok: true, project: manifest.project, from: manifest.from, entries: added, pages, sheet: manifest.sheet };
 }
 const ffHost = FF_APP ? ffHostApp : ffHostIdb;
+document.getElementById('help-mine').hidden = !MyThings.on();
 
 // ── Pages: photos, scans, PDFs → stored page images ───────────────────────────
 // Pages are kept at most 2400 px on the long side (JPEG), so a sync file stays
@@ -5862,9 +5916,11 @@ window.ffPagesPicked = async function (ctxJson, resJson) {
   } else {
     const d = new Date();
     const title = ctx.title || (pages.length === 1 ? pages[0].name.replace(/\.[^.]*$/, '') : `${pages[0].name.replace(/\.[^.]*$/, '')} +${pages.length - 1}`);
-    const id = ffUid();
+    const id = ffUid(), tags = ctx.tags && ctx.tags.length ? ctx.tags : [FL.T.project(ffPid)];
+    const ask = await MyThings.askDocument(pages.length, MyThings.isPrivate('doc.add', { doc: id, tags }));
+    if (!ask) return;
     ffRecord('doc.add', { doc: id, title: title.slice(0, 80), kind: window.FlexDocs ? FlexDocs.kindFor(pages, ctx) : ctx.kind || '', date: d.toISOString().slice(0, 10), pages,
-      tags: (ctx.tags && ctx.tags.length ? ctx.tags : [FL.T.project(ffPid)]) }, null, 'docs');
+tags }, ask, 'docs');
     showToast(`New document, ${pages.length} page${pages.length > 1 ? 's' : ''}`);
     if (ctx.open !== false) ffDocOpen(id, 0);
   }
@@ -5894,12 +5950,19 @@ let _ffQuiet = 0;                // > 0 while ffRecordMany logs a batch
 // Record a change: log it, replay, redraw what it touches.
 function ffRecord(op, data, extra, where) {
   if (!ffPid && where !== 'docs') { showToast('No project for this map yet'); return null; }
+  const { priv, ...more } = extra || {}, asLogged = ffToLog(op, data || {});
+  if (MyThings.isPrivate(op, asLogged, priv)) {      // kept on this phone, never in the log (libs/my-things.js)
+    const kept = MyThings.record(op, asLogged, more);
+    ffReplay();
+    if (!_ffQuiet) ffAfterChange(kept);
+    return kept;
+  }
   const scope = where === 'docs' ? FL.DOCS : FL.projScope(ffPid);
   const seq = (ffSeq[scope] || 0) + 1;
   ffSeq[scope] = seq;
   // (what the entry is called, whose it is and which op it is cannot be overwritten by the data: survey.set once wrote its
   // survey's id over the entry's own, and every later change to that survey was dropped as a copy of the first)
-  const entry = Object.assign({ id: ffDev + '.' + seq, dev: ffDev, seq, t: ffNowIso(), who: ffWho() || (FF_APP ? 'FLEX Field' : 'viewer'), op }, ffToLog(op, data || {}), extra || {}, { id: ffDev + '.' + seq, dev: ffDev, seq, op });
+  const entry = Object.assign({ id: ffDev + '.' + seq, dev: ffDev, seq, t: ffNowIso(), who: ffWho() || (FF_APP ? 'FLEX Field' : 'viewer'), op }, MyThings.forLog(op, asLogged), more, { id: ffDev + '.' + seq, dev: ffDev, seq, op });
   (where === 'docs' ? ffEntries.docs : ffEntries.proj).push(entry);
   ffHost.append(scope, entry).then(ok => {
     if (!ok && !_ffSaveWarned) { _ffSaveWarned = true; showToast('Could not save on this device — export your field data'); }
@@ -5918,30 +5981,47 @@ function ffRecordMany(list, where) {
   if (out.length) { ffReplay(); ffAfterChange(out[out.length - 1]); }
   return out;
 }
+// What the log alone says ({ P, D, state, log }), without the private things of this phone: what exports are made from.
+let _ffShared = null;
+const ffShared = () => _ffShared || (_ffShared = ffReplayed(ffEntries.proj, ffEntries.docs));
+/** Runs an export with the shared things in place of all of them. fn must not wait for anything. */
+function ffWithShared(fn) {
+  const all = [ffP, ffD, ffState, ffLog], S = ffShared();
+  [ffP, ffD, ffState, ffLog] = [S.P, S.D, S.state, S.log];
+  ffRigGen++;
+  try { return fn(); } finally { [ffP, ffD, ffState, ffLog] = all; ffRigGen++; }
+}
 function ffReplay() {
-  ffP = FL.replayProject(ffEntries.proj, ffPid || '');  ffRigGen++;
-  ffD = FL.replayDocs(ffDocsAll());
+  const mine = MyThings.entries();
+  _ffShared = null;
+  const now = mine.proj.length + mine.docs.length ? ffReplayed(ffEntries.proj.concat(mine.proj), ffEntries.docs.concat(mine.docs)) : ffShared();
+  ffP = now.P; ffD = now.D; ffState = now.state; ffLog = now.log;
+  ffRigGen++;
+  MyThings.index(ffP, ffShared().P, ffEntries.proj.concat(ffEntries.docs));
+  scanRecolour();
+  if (buildCaveLines._labels) areaLabelsSync();
+}
+function ffReplayed(proj, docs) {
+  const P = FL.replayProject(proj, ffPid || ''), D = FL.replayDocs(ffExp ? docs.concat(ffExp.entries) : docs);
   // Field survey and cave updates, with the export's cave names.
-  ffState = { surveys: {}, order: [], caveUpdates: {} };
-  ffP.order.forEach(id => {
-    const sv = ffP.surveys[id];
+  const state = { surveys: {}, order: [], caveUpdates: {} };
+  P.order.forEach(id => {
+    const sv = P.surveys[id];
     if (!sv) return;
     // A survey in no cave (started at the phone's GPS position) stays in no cave. One recorded with the cave's
     // name before that cave was linked to the project turns up as soon as it is.
     let name = sv.cave === '' || sv.cave == null ? '' : ffCaveName(sv.cave);
     if (name == null) name = ffCaveName(ffCaveId(sv.cave));
     if (name == null) return;                       // a cave not on this map
-    ffState.surveys[id] = Object.assign(ffClone(sv), { cave: name });
-    ffState.order.push(id);
+    state.surveys[id] = Object.assign(ffClone(sv), { cave: name });
+    state.order.push(id);
   });
-  Object.keys(ffP.caveUpdates).forEach(cid => {
+  Object.keys(P.caveUpdates).forEach(cid => {
     const name = ffCaveName(cid);
-    if (name != null) ffState.caveUpdates[name] = ffP.caveUpdates[cid];
+    if (name != null) state.caveUpdates[name] = P.caveUpdates[cid];
   });
-  scanRecolour();
-  if (buildCaveLines._labels) areaLabelsSync();
-  const mine = new Set(FL.docsOf(ffD, ffP, {}).map(d => d.id).concat(FL.docsOf(ffD, ffP, { deleted: true }).map(d => d.id)));
-  ffLog = FL.sortEntries(ffEntries.proj.concat(ffEntries.docs.filter(e => mine.has(e.doc)), ffEntries.map));
+  const ours = new Set(FL.docsOf(D, P, {}).map(d => d.id).concat(FL.docsOf(D, P, { deleted: true }).map(d => d.id)));
+  return { P, D, state, log: FL.sortEntries(proj.concat(docs.filter(e => ours.has(e.doc)), ffEntries.map)) };
 }
 // The entry that undoes `e`, or null when it can't be undone.
 function ffInverse(e) {
@@ -5991,6 +6071,7 @@ function ffUndo(e) {
   if (!inv) { showToast('That change can’t be undone'); return; }
   const { op, _where, ...data } = inv;
   ffRecord(op, data, { undoOf: e.id }, _where || (e.scope === 'docs' || /^doc\./.test(e.op) ? 'docs' : null));
+  if (op === 'survey.restore') MyThings.restoreShots(data.survey.id);
   showToast('Undone');
 }
 // Labels for targets and entries.
@@ -6005,7 +6086,7 @@ function ffTargetLabel(t) {
     case 'area': return `stations ${p.spec.replace(/~/g, '–')} · ${caveName(p.cave)}`;
     case 'lead': { const L = ffP.leads[p.lead]; return 'lead' + (L && L.target ? ' at ' + ffTargetLabel(L.target) : ''); }
     case 'doc': return '“' + ((ffD.docs[p.doc] && ffD.docs[p.doc].title) || 'document') + '”';
-    default: return t;
+    default: return MyThings.targetLabel(t) || t;
   }
 }
 function ffDescribe(e) {
@@ -6174,18 +6255,19 @@ async function ffLoadAll() {
   ffSeq = {};
   [[FL.projScope(ffPid), ffEntries.proj], [FL.DOCS, ffEntries.docs]].forEach(([sc, list]) =>
     list.forEach(e => { if (e.dev === ffDev && e.seq > (ffSeq[sc] || 0)) ffSeq[sc] = e.seq; }));
+  await MyThings.load();
   ffReplay();
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────────
 async function ffEditNote(target, noteId) {
   await ffEnsureAuthor();
-  const cur = noteId ? ffP.notes[noteId] : null;
+  const cur = noteId ? ffP.notes[noteId] : null, tick = cur ? null : MyThings.box(MyThings.isPrivate('note.set', { target }));
   const html = cur && cur.conflict ? '<b>Edited on two devices:</b><br>' + cur.conflict.map(c => `• ${escHtml(c.text || '(removed)')} <span style="opacity:.6">— ${escHtml(c.who || '?')}, ${escHtml(ffWhen(c.t))}</span>`).join('<br>') + '<br>Save the version to keep (edit it to combine).' : null;
   const r = await ffDialog({
     title: (cur ? 'Note at ' : 'New note at ') + ffTargetLabel(target),
     html,
-    textarea: { value: cur ? cur.text : '', placeholder: 'What’s here?' },
+    textarea: { value: cur ? cur.text : '', placeholder: 'What’s here?' }, foot: tick && tick.row,
     buttons: [{ label: 'Cancel', value: null }, ...(cur ? [{ label: 'Remove', value: 'rm', danger: true }] : []),
               { label: 'Save', value: 'ok', primary: true }],
   });
@@ -6193,12 +6275,12 @@ async function ffEditNote(target, noteId) {
   const text = r.button === 'rm' ? '' : r.value.trim();
   if (!cur && !text) return;
   if (cur && cur.text === text && !cur.conflict) return;
-  ffRecord('note.set', { note: cur ? cur.id : ffUid(), target, text, prev: cur ? cur.text : '', base: cur ? cur.heads : [] });
+  ffRecord('note.set', { note: cur ? cur.id : ffUid(), target, text, prev: cur ? cur.text : '', base: cur ? cur.heads : [] }, { priv: !!tick && tick.checked });
 }
 function ffNoteEl(n, editable) {
   const d = el('div', 'ff-note' + (n.conflict ? ' conflict' : ''));
   d.appendChild(el('div', 'ff-note-t', n.text || '(removed on one device)'));
-  d.appendChild(el('div', 'ff-note-m', `${n.who || '?'} · ${ffWhen(n.t)}${n.history.length > 1 ? ' · edited' : ''}${n.conflict ? ' · ⚠ edited on two devices' : ''}`));
+  d.appendChild(el('div', 'ff-note-m', `${n.who || '?'} · ${ffWhen(n.t)}${n.history.length > 1 ? ' · edited' : ''}${n.conflict ? ' · ⚠ edited on two devices' : ''}${MyThings.lock(n.id)}`));
   if (editable) d.addEventListener('click', () => ffEditNote(n.target, n.id));
   return d;
 }
@@ -6372,7 +6454,8 @@ async function ffEditRecord(K, st, item) {
     form.appendChild(hist);
   }
   if (end && !item && st.name && !st.whole) setTimeout(() => end.pick('No end station'), 0);      // a new note at a station: straight to where its rope ends
-  const r = await ffDialog({ title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.whole ? ffTargetLabel(here) : st.name || 'station'), body: form, wide: true,
+  const tick = item ? null : MyThings.box(MyThings.isPrivate(K.op + '.set', { target: here }));
+  const r = await ffDialog({ foot: tick && tick.row, title: (item ? At : `New ${rig ? 'rigging note' : 'lead'} at `) + (st.whole ? ffTargetLabel(here) : st.name || 'station'), body: form, wide: true,
     text: rec ? `${rig ? 'Added by' : 'Found'} ${rec.created.who}, ${ffWhen(rec.created.t)} · last change ${rec.updated.who}, ${ffWhen(rec.updated.t)}` : line ? 'From the spreadsheet. Your changes go there with your next sync file.' : null,
     buttons: [{ label: 'Cancel', value: null }, ...(rec || (rig && item && !line) ? [{ label: 'Remove', value: 'rm', danger: true }] : []), { label: 'Save', value: 'ok', primary: true }] });
   if (!r) return;
@@ -6396,7 +6479,7 @@ async function ffEditRecord(K, st, item) {
   else if (!rec) { data.target = here; if (item && item.ld) data.source = 'export'; }
   else data.prev = prev;
   if (to) { data.target = FL.T.station(cid, to); if (item) data.prevTarget = here; }
-  ffRecord(K.op + '.set', data);
+  ffRecord(K.op + '.set', data, { priv: !!tick && tick.checked });
 }
 function ffLeadHistory(rec) {
   const body = el('div', 'fp-list');
@@ -6443,7 +6526,10 @@ function ffRigEl(st, x, edit) {
   d.appendChild(el('div', 'ff-note-t', 'Rigging: ' + ffRigTitle(f)));
   [f.end && `From ${st.name || '?'} to ${f.end}`, FL.ropeLine(f, U.len), f.anchors && 'Anchors: ' + f.anchors, f.rebelays && 'Rebelays: ' + f.rebelays, (f.rigged || f.by) && 'Last rigged: ' + [f.rigged, f.by].filter(Boolean).join(', '), f.notes].filter(Boolean).forEach(t => d.appendChild(el('div', 'ff-note-m', t)));
   if (x.sheet) d.appendChild(el('div', 'ff-note-m', x.changed ? 'from the spreadsheet, changed here' : 'from the spreadsheet'));
+  if (MyThings.has(x.id)) d.appendChild(el('div', 'ff-note-m', '🔒 only on this phone'));
   if (edit) d.addEventListener('click', () => ffEditRig(st, x));
+  const pn = MyThings.notes('rig:' + x.id, ffRefreshCard);
+  if (pn) d.appendChild(pn);
   return d;
 }
 /** 🔍: by the drop's name, or every one for "rigging" or "rope". */
@@ -6690,12 +6776,13 @@ async function ffDocMenu(docId) {
     { label: '✏️ Title, kind, date', value: 'edit' }, { label: '＋ Add pages', value: 'add' },
     ...(d.pages.length ? [{ label: '🗑 Remove this page', value: 'drop' }] : []),
     ...(window.FlexScan && ffGallery && d.pages[ffGallery.i] && d.pages[ffGallery.i].ext !== 'pdf' ? [{ label: '📷 Import shots from this page', value: 'scan' }] : []),
-    { label: '📝 Notes on this document', value: 'note' }, { label: '🗑 Delete the document', value: 'del' }]);
+    { label: '📝 Notes on this document', value: 'note' }, ...(MyThings.on() ? [{ label: '🔒 Private note', value: 'mine' }] : []), { label: '🗑 Delete the document', value: 'del' }]);
   if (!r) return;
   if (r === 'scan') { FlexScan.openFromDoc(docId, ffGallery.i); return; }
   await ffEnsureAuthor();
   if (r === 'add') ffAddPages(null, docId);
   if (r === 'note') ffEditNote(FL.T.doc(docId), (FL.notesOn(ffP, FL.T.doc(docId))[0] || {}).id);
+  if (r === 'mine') MyThings.editNote(FL.T.doc(docId), FL.notesOn(ffP, FL.T.doc(docId)).find(n => MyThings.has(n.id)));
   if (r === 'drop') {
     const pg = d.pages[ffGallery.i];
     ffRecord('doc.droppage', { doc: docId, h: pg.h, page: pg, at: ffGallery.i }, null, 'docs');
@@ -6748,7 +6835,9 @@ function ffStationCard(st) {
       const d = el('div', 'ff-lead' + (it.active ? '' : ' closed') + (it.rec && it.rec.conflicts ? ' conflict' : ''));
       d.appendChild(el('div', 'ff-note-t', '❓ ' + (it.fields.desc || 'Lead')));
       d.appendChild(el('div', 'ff-note-m', ffLeadSummary(it.fields) + (it.rec ? ` · ${it.rec.updated.who}, ${ffWhen(it.rec.updated.t)}` : it.sheet ? (it.changed ? ' · from the spreadsheet, changed here' : ' · from the spreadsheet') : ' · from the export')));
+      if (MyThings.has(it.id)) d.lastChild.textContent += MyThings.lock(it.id);
       if (edit) d.addEventListener('click', () => ffEditLead(st, it));
+      MyThings.leadRow(d, st, it);
       box.appendChild(d);
     });
     ffRigsAt(st).forEach(x => box.appendChild(ffRigEl(st, x, edit)));
@@ -6811,27 +6900,29 @@ async function ffOpenProject() {
   const sentRaw = await ffHost.kvGet('sync-sent|' + ffPid);
   const sent = sentRaw ? JSON.parse(sentRaw) : null;
   const last = await ffHost.kvGet('sync-last|' + ffPid);
-  const sel = FL.selectForSync(ffEntries.proj, ffEntries.docs, ffP, ffD, sent, 'since');
+  const sel = FL.selectForSync(ffEntries.proj, ffEntries.docs, ffShared().P, ffShared().D, sent, 'since');
+  const mine = MyThings.shareable(), tick = mine.length ? MyThings.includeBox(`${mine.length}, and share them from now on`) : null;
   const caves = Object.entries(ffLinks.byName).map(([n, c]) => `${escHtml((ffP.caves[c] && ffP.caves[c].name) || n)}${n && n !== (ffP.caves[c] || {}).name ? ' <span style="opacity:.55">(' + escHtml(n) + ')</span>' : ''}`);
   const html = `<b>${escHtml(ffP.name || 'Project')}</b><br>Caves on this map: ${caves.join(', ') || '—'}<br>` +
     `${FL.liveCaves(ffP).length} cave(s) · ${FL.docsOf(ffD, ffP).length} document(s) · ${Object.values(ffP.notes).filter(n => !n.deleted).length} note(s) · ` +
     `${Object.values(ffP.leads).filter(l => FL.leadActive(l)).length} active lead(s)<br><br>` +
     `Sync files carry what was added here (and what came from others) to another phone or to FLEX. Share one to the project’s <b>Inbox</b> folder (Google Drive) and FLEX brings it in by itself.<br>` +
     (last ? `Last sync file: ${escHtml(ffWhen(last))}. ` : 'No sync file made yet. ') + `${sel.count} change(s) since.`;
-  const r = await ffDialog({ title: '⇄ Project & sync', html, wide: true, buttons: [
+  const r = await ffDialog({ title: '⇄ Project & sync', html, wide: true, foot: tick && tick.row, buttons: [
     { label: 'Close', value: null }, { label: 'Re-link caves', value: 'relink' }, { label: 'Import a sync file', value: 'import' },
     { label: 'Make sync file: everything', value: 'all' }, { label: 'Make sync file: changes', value: 'since', primary: true }] });
   if (!r) return;
   if (r.button === 'import') { ffHost.syncImport(); return; }
   if (r.button === 'relink') { await ffRelinkCaves(); return; }
+  if (tick && tick.checked && !(await MyThings.share(mine))) return;
   await ffMakeSyncFile(r.button);
 }
 async function ffMakeSyncFile(mode) {
   const sentRaw = await ffHost.kvGet('sync-sent|' + ffPid);
   const sent = sentRaw ? JSON.parse(sentRaw) : null;
-  const sel = FL.selectForSync(ffEntries.proj, ffEntries.docs, ffP, ffD, sent, mode);
+  const sel = FL.selectForSync(ffEntries.proj, ffEntries.docs, ffShared().P, ffShared().D, sent, mode);      // the log only: nothing private is in it
   if (!sel.count) { showToast('Nothing new since the last sync file'); return; }
-  const man = FL.syncManifest(ffP, ffDev, ffWho(), sel);
+  const man = FL.syncManifest(ffShared().P, ffDev, ffWho(), sel);
   const slug = (ffP.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const name = `FLEX-sync-${slug}-${(ffWho() || ffDev).replace(/[^A-Za-z0-9]+/g, '')}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.zip`;
@@ -7147,6 +7238,7 @@ function ffRebuildCave() {
   const wm = passageMesh && passageMesh.userData.meshes && passageMesh.userData.meshes[0];
   if (wm) wm.userData = wm.userData.baseCol ? { baseCol: wm.userData.baseCol } : {};      // wall → shot map is per line set; the survey colours stay the wall's own
   buildCaveLines();
+  MyThings.forget();
   // Mark field stations so the card can offer their survey.
   ffBuilt.forEach(sv => {
     if (!sv._ff) return;
@@ -7236,9 +7328,9 @@ async function ffNewSurvey(tieSt) {
   await ffEnsureAuthor();
   // A survey belongs to a cave of the project: an unlinked cave would drop it without a word.
   if (ffLinks.byName[cave] == null && !(await ffLinkOne(cave))) { showToast('Link this cave to the project first (⋯ → Project & sync)'); return; }
-  const n = ffState.order.length + 1;
+  const n = ffState.order.length + 1, tick = MyThings.box(MyThings.isStation(cave, tie));
   const r = await ffDialog({
-    title: 'New field survey',
+    title: 'New field survey', foot: tick.row,
     text: `Tied to ${tie}${cave ? ' (' + cave + ')' : ''}. Shots start from there. Or import a survey file (TopoDroid, SexyTopo, Therion, Survex, Compass .dat, PocketTopo, CSV) tied here.`,
     input: { value: `Field ${n} ${new Date().toLocaleDateString()}`, placeholder: 'Survey name' },
     buttons: [{ label: 'Cancel', value: null }, ...(window.FieldImport ? [{ label: '⤓ Import a file', value: 'import' }] : []), { label: 'Start', value: 'ok', primary: true }],
@@ -7250,7 +7342,7 @@ async function ffNewSurvey(tieSt) {
   const survey = { id, name: r.value.trim().slice(0, 60), cave, tie, lenUnit: 'ft', lrudAt: 'from',
     decl: null, date: d.toISOString().slice(0, 10), created: d.toISOString(), shots: [] };
   if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lon)) survey.tieAt = [+ll.lat.toFixed(6), +ll.lon.toFixed(6)];
-  ffRecord('survey.add', { survey });
+  ffRecord('survey.add', { survey }, { priv: tick.checked });
   ffOpenPanel(id);
 }
 // After a shot is added: say where it went (the panel covers the map, so nothing shows at once).
@@ -7307,7 +7399,7 @@ function ffRenderSurveyList(body) {
     const sub = `${sv.shots.length} shots · ${U.len(ffSurveyLength(sv))} · from ${sv.tie}${sv.gpsStart ? ' (your GPS fix, approximate)' : ''}${sv.cave ? ' · ' + sv.cave : ''}` +
       (flags ? ` · ⚠ ${flags}` : '') + (info.loose && info.loose.length ? ` · ${info.loose.length} not tied in` : '') +
       (info.closures && info.closures.length ? ` · ↺ ${info.closures.length} close${info.closures.length > 1 ? '' : 's'} onto a station` : '') +
-      (info.tied === false ? ' · tie-in not on this map' : '') + ffCheckedText(sv);
+      (info.tied === false ? ' · tie-in not on this map' : '') + ffCheckedText(sv) + MyThings.lock(id);
     body.appendChild(fpRow('📐', sv.name, sub, () => { ffPanelSurvey = id; ffEditShot = null; ffRenderPanel(); }));
   });
   const row = el('div', 'fp-row');
@@ -7401,6 +7493,9 @@ function ffRenderSurvey(body, sv) {
   // Shot form
   ffRenderShotForm(body, sv);
 
+  const sn = MyThings.notes('fsurvey:' + sv.id, ffRenderPanel);
+  if (sn) body.appendChild(sn);
+
   // Closures and loose shots
   (info.closures || []).forEach(c => {
     const pct = c.along > 0 ? 100 * c.err / c.along : 0;
@@ -7420,7 +7515,7 @@ function ffRenderSurvey(body, sv) {
     const t2 = `${sh.len || '?'} ${sv.lenUnit || 'ft'} · ${r.az == null ? '—' : r.az.toFixed(1) + '°'} · ${r.inc >= 0 ? '+' : ''}${(r.inc || 0).toFixed(1)}°` +
       ([sh.l, sh.r, sh.u, sh.d].some(v => String(v || '').trim()) ? ` · ${[sh.l, sh.r, sh.u, sh.d].map(v => String(v || '–').trim() || '–').join('/')}` : '') +
       (cl ? ` · closes onto ${cl.at}` : loose.has(ix) ? ' · not placed' : '');
-    const row = fpRow(fl.length || loose.has(ix) ? '⚠' : cl ? '↺' : '·', t1, fl.length ? t2 + ' · ' + fl.join('; ') : t2, () => { ffEditShot = sh.id; ffRenderPanel(); });
+    const row = fpRow(fl.length || loose.has(ix) ? '⚠' : cl ? '↺' : '·', t1, (fl.length ? t2 + ' · ' + fl.join('; ') : t2) + MyThings.lock(sh.id), () => { ffEditShot = sh.id; ffRenderPanel(); });
     if (ffEditShot === sh.id) row.classList.add('sel');
     list.appendChild(row);
   });
@@ -7459,6 +7554,13 @@ function ffRenderShotForm(body, sv) {
   ['l', 'r', 'u', 'd'].forEach(k => r4.appendChild(cell(k, k.toUpperCase() + ' ' + (sv.lenUnit || 'ft'))));
   f.appendChild(r4);
   f.appendChild(el('div', 'ff-flags'));
+  const tick = editing || MyThings.has(sv.id) ? null : MyThings.box(false, 'and shots that continue from it');
+  if (tick && tick.row) {                          // a shot from a private station is private
+    const follow = () => tick.force(MyThings.isStation(sv.cave, inputs.from.value) || MyThings.isStation(sv.cave, inputs.to.value));
+    inputs.from.addEventListener('input', follow); inputs.to.addEventListener('input', follow);
+    follow();
+    f.appendChild(tick.row);
+  }
   const br = el('div', 'fp-row');
   const save = el('button', 'fp-btn active', editing ? 'Save changes' : 'Add shot');
   save.addEventListener('click', async () => {
@@ -7473,7 +7575,7 @@ function ffRenderShotForm(body, sv) {
       const same = Object.keys(inputs).every(k => String(editing[k] || '') === shot[k]);
       if (!same) ffRecord('shot.set', { sid: sv.id, shot, prev: ffClone(editing) });
       ffEditShot = null;
-    } else if (ffRecord('shot.add', { sid: sv.id, shot })) ffShotToast(sv.id, shot.id);
+    } else if (ffRecord('shot.add', { sid: sv.id, shot }, { priv: !!tick && tick.checked })) ffShotToast(sv.id, shot.id);
     ffRenderPanel();
   });
   br.appendChild(save);
@@ -7550,9 +7652,9 @@ function ffOpenLog() {
     const row = el('div', 'fp-item ff-logrow' + (undone.has(e.id) ? ' undone' : ''));
     const tx = el('div', 'fp-tx');
     tx.appendChild(el('div', 'fp-t1', (e.undoOf ? '↶ ' : '') + ffDescribe(e)));
-    tx.appendChild(el('div', 'fp-t2', `${e.who || '?'} · ${ffWhen(e.t)}${e.dev && e.dev !== ffDev ? ' · other device' : ''}${undone.has(e.id) ? ' · undone' : ''}`));
+    tx.appendChild(el('div', 'fp-t2', `${e.priv ? '🔒 ' : ''}${e.who || '?'} · ${ffWhen(e.t)}${e.dev && e.dev !== ffDev && !e.priv ? ' · other device' : ''}${undone.has(e.id) ? ' · undone' : ''}`));
     row.appendChild(tx);
-    if (!undone.has(e.id) && e.dev === ffDev && ffInverse(e)) {
+    if (!undone.has(e.id) && (e.dev === ffDev || e.priv) && ffInverse(e)) {
       const u = el('button', 'fp-btn', 'Undo');
       u.addEventListener('click', async ev => { ev.stopPropagation(); await ffEnsureAuthor(); ffUndo(e); ffOpenLog(); });
       row.appendChild(u);
@@ -7563,7 +7665,13 @@ function ffOpenLog() {
 
 // Everything in the project, for a backup or another program: notes, leads,
 // documents (no page images), field surveys with computed positions, the log.
-function ffExportData() {
+async function ffExportData() {
+  const ask = await MyThings.askExport('Export field data', MyThings.loggedCount());
+  if (!ask) return;
+  const text = ask.include ? ffExportText() : ffWithShared(ffExportText);
+  fieldSaveFile(fieldFileName('json').replace('-field-', '-project-'), 'application/json', text);
+}
+function ffExportText() {
   const live = o => Object.values(o).filter(x => !x.deleted);
   const out = {
     format: 'flex-project-data', version: 1, exported: ffNowIso(), by: ffWho(), device: ffDev,
@@ -7576,12 +7684,13 @@ function ffExportData() {
     inventories: window.ViewerInv ? ViewerInv.exportData() : [],
     surveys: ffState.order.filter(id => ffState.surveys[id]).map(id => {
       const sv = ffState.surveys[id], b = ffBuilt.find(x => x._ff === id), info = ffBuiltInfo[id] || {};
+      const named = new Set([sv.tie, ...sv.shots.flatMap(s => [s.from, s.to])].map(n => String(n || '').trim()));      // (what is drawn also has the private stations)
       return { ...ffClone(sv), declination_used: info.decl ? info.decl.v : null, convergence: info.conv,
-        stations: b ? b.stations.filter(s => !s._tie).map(s => ({ name: s.name, xyz: s.xyz.map(v => +v.toFixed(3)), lrud: s.lrud })) : [] };
+        stations: b ? b.stations.filter(s => !s._tie && named.has(String(s.name || '').trim())).map(s => ({ name: s.name, xyz: s.xyz.map(v => +v.toFixed(3)), lrud: s.lrud })) : [] };
     }),
     log: ffLog,
   };
-  fieldSaveFile(fieldFileName('json').replace('-field-', '-project-'), 'application/json', JSON.stringify(out, null, 1));
+  return JSON.stringify(out, null, 1);
 }
 
 // ── Check a survey, and write surveys out for other programs (libs/field-export.js) ──
@@ -7632,12 +7741,16 @@ async function ffCheckSurvey(sv) {
   showToast(`“${sv.name}” marked checked`);
 }
 async function ffExportSurveys(ids) {
-  const list = ids.map(id => ffState.surveys[id]).filter(Boolean);
-  if (!list.length) return;
-  const fmt = await ffChoose(list.length > 1 ? `Export ${list.length} surveys` : `Export “${list[0].name}”`,
+  const all = ids.map(id => ffState.surveys[id]).filter(Boolean);
+  if (!all.length) return;
+  const mine = all.reduce((n, sv) => n + (MyThings.has(sv.id) ? 1 : sv.shots.filter(s => MyThings.has(s.id)).length), 0);
+  const tick = mine ? MyThings.includeBox(String(mine)) : null;
+  const fmt = await ffChoose(all.length > 1 ? `Export ${all.length} surveys` : `Export “${all[0].name}”`,
     'For Compass, Walls, Survex, Therion or a spreadsheet. Readings go out as typed; declination is the one FLEX Field used.',
-    [{ label: 'Compass .dat (no splays)', value: 'dat' }, { label: 'CSV (shots and splays)', value: 'csv' }]);
+    [{ label: 'Compass .dat (no splays)', value: 'dat' }, { label: 'CSV (shots and splays)', value: 'csv' }], 'Cancel', tick && tick.row);
   if (!fmt) return;
+  const from = tick && tick.checked ? ffState : ffShared().state, list = ids.map(id => from.surveys[id]).filter(Boolean);
+  if (!list.length) { showToast('Only private here: tick “Include private” to export it'); return; }
   const out = list.map(sv => {
     const info = ffBuiltInfo[sv.id] || {};
     return Object.assign(ffClone(sv), { cave: sv.cave || META.name || '', declUsed: info.decl ? info.decl.v : null });
@@ -8383,7 +8496,23 @@ function labelPick(px, py, rect, only) {
   });
   return best;
 }
+/** The area label whose text is under a point of the page, the nearest to its middle, or null. */
+function areaLabelUnder(x, y) {
+  if (!areaLabelGroup.visible) return null;
+  const rect = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3();
+  let best = null, bestD = Infinity;
+  areaLabelGroup.children.forEach(sp => {
+    if (!sp.visible || FlexFx.tapFactor(sp.position) < 0.2) return;
+    v.copy(sp.position).project(camera);
+    if (v.z > 1) return;
+    const dx = Math.abs(rect.left + (v.x + 1) / 2 * rect.width - x), dy = Math.abs(rect.top + (1 - v.y) / 2 * rect.height - y);
+    if (dx <= AREA_LABEL_PX * (sp.userData.aspect || 3) / 2 && dy <= AREA_LABEL_PX / 2 && Math.hypot(dx, dy) < bestD) { best = sp; bestD = Math.hypot(dx, dy); }
+  });
+  return best;
+}
+let _areaLabelShown = null;             // the label whose card was opened last
 function areaLabelInfo(sp) {
+  _areaLabelShown = sp.userData.label;
   clearStationHighlight();
   const rows = [['Elevation', U.z(sp.position.z)]];
   showInfo(sp.userData.text || 'Area', 'Area name', rows);
@@ -8392,8 +8521,11 @@ function areaLabelInfo(sp) {
   const eb = el('button', 'fp-btn ff-edit-btn', '✎ Edit'), mb = el('button', 'fp-btn', '⤓ Move to the camera');
   eb.addEventListener('click', () => areaLabelEdit(lb));
   mb.addEventListener('click', () => areaLabelMove(lb));
-  row.append(eb, mb); box.appendChild(row);
+  const rb = el('button', 'fp-btn ff-danger', '🗑 Remove');
+  rb.addEventListener('click', () => areaLabelRemove(lb));
+  row.append(eb, mb, rb); box.appendChild(row);
   document.getElementById('info-rows').appendChild(box);
+  MyThings.labelCard(sp, box);
 }
 
 // ── Area names: add one where the camera is, rename, move, remove ─────────────
@@ -8406,7 +8538,7 @@ function areaLabelSpot() {
   return { p, st, d };
 }
 const areaLabelWhere = s => `${U.len(s.d)} from ${s.st.name || 'the nearest station'}` + (s.d > 300 ? '. That is far from the cave: fly closer if you did not mean it' : '');
-/** patch: { text, spot, removed }; lb: the label to change (one of areaLabels), or null for a new one. */
+/** patch: { text, spot, removed, priv }; lb: the label to change (one of areaLabels), or null for a new one. */
 async function areaLabelSave(lb, patch) {
   const spot = patch.spot || null, xyz = lb ? new THREE.Vector3(...lb.xyz) : spot.p;
   let near = spot && spot.st, best = Infinity;
@@ -8430,18 +8562,18 @@ async function areaLabelSave(lb, patch) {
   if (patch.removed || (rec && rec.removed)) data.removed = !!patch.removed;
   const card = document.getElementById('al-card');
   if (card && lb && !lb.id) card.dataset.id = data.label;      // its open card stays its card
-  return ffRecord('arealabel.set', data);
+  return ffRecord('arealabel.set', data, { priv: patch.priv });
 }
 const areaLabelText = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 async function areaLabelAdd() {
   if (!stationMap.size) { showToast('This map has no cave to put a label in'); return; }
-  const spot = areaLabelSpot();            // where the camera is now, not where it drifts to while typing
-  const r = await ffDialog({ title: '🏷 Area label here', text: `Where the camera is: ${areaLabelWhere(spot)}.`, input: { placeholder: 'Area name' },
+  const tick = MyThings.box(), spot = areaLabelSpot();            // where the camera is now, not where it drifts to while typing
+  const r = await ffDialog({ title: '🏷 Area label here', text: `Where the camera is: ${areaLabelWhere(spot)}.`, input: { placeholder: 'Area name' }, foot: tick.row,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'ok', primary: true }] });
   if (!r) return;
   const text = areaLabelText(r.value);
   if (!text) { showToast('Type a name first'); return; }
-  if (!(await areaLabelSave(null, { text, spot }))) return;
+  if (!(await areaLabelSave(null, { text, spot, priv: tick.checked }))) return;
   areaLabelGroup.visible = true;
   requestRender(); wakeRender();
   showToast(`Added “${text}”. Move away to see it`);
@@ -8453,6 +8585,11 @@ async function areaLabelEdit(lb) {
   if (r.button === 'del') { if (await areaLabelSave(lb, { removed: true })) showToast(`Removed “${lb.text}”. Undo: Tools → Change log`); return; }
   const text = areaLabelText(r.value);
   if (text && text !== lb.text) await areaLabelSave(lb, { text });
+}
+async function areaLabelRemove(lb) {
+  const r = await ffDialog({ title: `Remove “${lb.text}”?`, text: 'It can be undone in Tools → Change log.',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Remove', value: 'ok', danger: true }] });
+  if (r && await areaLabelSave(lb, { removed: true })) showToast(`Removed “${lb.text}”. Undo: Tools → Change log`);
 }
 async function areaLabelMove(lb) {
   const spot = areaLabelSpot();
@@ -8626,7 +8763,8 @@ function selectStation(st) {
   titleEl2.style.color  = st.hexColor || '#00e5ff';
   document.getElementById('info-subtitle').textContent = '';
   document.getElementById('info-rows').innerHTML       = html;
-  ffStationCard(st);             // note, survey note pages, field survey
+  ffStationCard(st);
+  MyThings.stationCard(st);      // Route and Pin; above: note, survey note pages, field survey
   infoPanel.scrollTop = 0;
   infoPanel.classList.add('open');
   if (typeof gpsSheetRefresh === 'function') gpsSheetRefresh();   // calibration follows the selection
@@ -8703,7 +8841,12 @@ function onPointerTap(e) {
   // none of those) a station's name, a lead mark or an area name, all judged in
   // screen pixels round the tap. With a route showing, only its stations answer:
   // the rest of the cave, its names and the pins are dimmed and left alone until the route is cleared.
+  const pin = MyThings.pinAt(clientX, clientY);
+  if (pin) { MyThings.open(pin); return; }
   const onRoute = routeKeySet();
+  // A label's text lies over the stations it names, so it answers first; a second tap reaches what is under it.
+  const label = onRoute ? null : areaLabelUnder(clientX, clientY);
+  if (label && !(infoPanel.classList.contains('open') && document.getElementById('al-card') && areaLabelSame(_areaLabelShown, label.userData.label))) { areaLabelInfo(label); return; }
   const hits = stationRayHits().filter(h => !onRoute || onRoute.has(h.object._station._key));
   const fpd = onRoute ? null : fieldHitTest(ndc, true);
   if (fpd) {
@@ -9835,6 +9978,7 @@ function animate() {
     if (window.ViewerInv) ViewerInv.size();
     if (window.FlexBrush) FlexBrush.update();      // brush blocks: which tiles this view draws (returns at once when nothing moved)
     renderer.render(scene, camera);
+    MyThings.place();
     keepDrawn();
   } else _noNews++;
   // Awake only for the compass or a fix, and nothing to show for a few frames: look 30 times a second, or IDLE_FPS

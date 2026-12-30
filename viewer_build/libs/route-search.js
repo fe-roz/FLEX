@@ -36,6 +36,7 @@
     box.appendChild(inp); box.appendChild(list);
     document.body.appendChild(box);
     inp.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 100); });
+    inp.addEventListener('focus', render);
     inp.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
       const first = routeStationHits(inp.value, 1)[0];
@@ -47,7 +48,7 @@
     inp.value = ''; list.textContent = '';
     inp.blur();
     const st = e.st, from = routePick === 'from';
-    routePicked(st);
+    routePicked(st, e.via);
     // The start is fixed: take the view to it if it is off screen, so the choice can be seen.
     if (from && st && st.pos) {
       const v = st.pos.clone().project(camera);
@@ -58,10 +59,10 @@
   function render() {
     list.textContent = '';
     const q = inp.value;
-    if (!q.trim()) return;
-    const hits = routeStationHits(q, 8);
+    const hits = routeStationHits(q, 8);           // (nothing typed: the pins and labels, in the phone apps)
+    if (!hits.length && !q.trim()) return;
     if (!hits.length) { const n = document.createElement('div'); n.className = 'fp-note'; n.style.padding = '6px'; n.textContent = 'No station of that name.'; list.appendChild(n); return; }
-    hits.forEach(e => list.appendChild(fpRow('◎', e.text, e.sub, () => pick(e))));
+    hits.forEach(e => list.appendChild(fpRow(e.icon || '◎', e.text, e.sub, () => pick(e))));
   }
 
   // The box shows under the flag while the start or end is being picked, and only then.

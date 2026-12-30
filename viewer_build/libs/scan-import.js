@@ -1138,7 +1138,7 @@ body.scan-open #mode-toast { z-index: 95; bottom: 96px; font-size: 14px; }
   // The app says a photo is stored (or the camera came back empty). Also asked
   // once after the page loads: the app may have been closed while the camera
   // was in front.
-  W.ffPhotoReady = function () {
+  W.ffPhotoReady = async function () {
     let o = null;
     try { o = JSON.parse((W.AndroidHost && W.AndroidHost.photoResult && W.AndroidHost.photoResult()) || 'null'); } catch (_) {}
     if (!o) return;
@@ -1152,8 +1152,9 @@ body.scan-open #mode-toast { z-index: 95; bottom: 96px; font-size: 14px; }
     const tags = [FL.T.project(pid())];
     const cid = sv && typeof ffCaveId === 'function' ? ffCaveId(sv.cave || '') : null;
     if (cid && cid !== sv.cave) tags.push(FL.T.cave(cid));
-    const id = ffUid();
-    ffRecord('doc.add', { doc: id, title: 'Shot table ' + today(), kind: 'shot-table', date: today(), pages: [pg], tags }, null, 'docs');
+    const id = ffUid(), ask = await MyThings.askDocument(1, MyThings.has(ctx.sid));
+    if (!ask) return;
+    ffRecord('doc.add', { doc: id, title: 'Shot table ' + today(), kind: 'shot-table', date: today(), pages: [pg], tags }, ask, 'docs');
     openFromDoc(id, 0, { sid: ctx.sid || null });
   };
   if (hasCamera()) {
@@ -1788,13 +1789,14 @@ body.scan-open #mode-toast { z-index: 95; bottom: 96px; font-size: 14px; }
       caveSel.value = cave;
     }
     const tie = row('Tied to station', mk('input', 'ff-input')); tie.value = first || (selSt && selSt.name) || '';
-    const r = await ffDialog({ title: 'New field survey', text: 'The shots go into a new field survey.', body: form,
+    const box = MyThings.box();
+    const r = await ffDialog({ title: 'New field survey', text: 'The shots go into a new field survey.', body: form, foot: box.row,
       buttons: [{ label: 'Cancel', value: null }, { label: 'Create', value: 'ok', primary: true }] });
     if (!r || !name.value.trim()) return null;
     const d = new Date();
     const sv = { id: ffUid(), name: name.value.trim().slice(0, 60), cave: caveSel ? caveSel.value : cave, tie: tie.value.trim(), lenUnit: S.unit,
       lrudAt: 'from', decl: null, date: d.toISOString().slice(0, 10), created: d.toISOString(), shots: [] };
-    ffRecord('survey.add', { survey: sv });
+    ffRecord('survey.add', { survey: sv }, { priv: box.checked });
     return sv.id;
   }
 
