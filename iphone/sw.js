@@ -86,6 +86,7 @@ async function viewerPage(mapId) {
   // One pass, so text inside a map's data is never mistaken for a placeholder.
   html = html.replace(new RegExp(Object.keys(values).join('|'), 'g'), placeholder => values[placeholder]);
   html = html.replace('<div id="title-bar">', '$&' + BACK_LINK);
+  html = html.replace('<head>', '$&<script>window.FF_PHONE_APP = true</script>');      // pins and private things (libs/my-things.js)
   return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
