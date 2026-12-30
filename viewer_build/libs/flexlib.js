@@ -833,7 +833,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
   const TRIP_LISTS = ['people', 'caves', 'links'];
   function emptyProject(pid) {
     return { id: pid, name: '', desc: '', lists: {}, caves: {}, aliases: {}, notes: {}, leads: {},
-             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, sheetLeads: {}, rigs: {}, sheetRigs: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
+             surveys: {}, order: [], caveUpdates: {}, surveyVersions: {}, segments: {}, cavefiles: {}, systems: {}, layers: {}, sources: {}, sheets: {}, sheetLeads: {}, rigs: {}, sheetRigs: {}, features: {}, groups: {}, presets: {}, arealabels: {}, rmarks: {}, entrances: {}, trips: {}, scanfixes: {}, scanpins: {}, proposals: {}, archived: null, footprint: null, moves: {}, log: [], byId: new Map() };
   }
   // Field-survey entries name their survey in `sid`. survey.set and survey.delete once wrote it in `id`, over
   // the entry's own id ("<dev>.<seq>"), so every later change to a survey looked like a copy of its first and was
@@ -1134,6 +1134,8 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
         // Marks on ridgewalking features (the section "Ridgewalking marks" at the end). Older readers fall
         // through to `default` and ignore the op.
         case 'rmark.set': applyRmark(S, e); break;
+        // A station marked as an entrance of its cave (the section "Entrances" at the end). Older readers ignore the op.
+        case 'entrance.set': applyEntrance(S, e); break;
         // The scan compare view (desktop): corrections to a survey file's shots, read off a scanned page, and where a
         // shot is written on a page. Kept in the project, never written into the survey file or the Compass project.
         // Older readers fall through to `default` and ignore both ops.
@@ -1628,6 +1630,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     const labels = Object.values(S.arealabels).filter(a => !a.removed && a.text && names.includes(a.file));
     const docs = D ? Object.values(D.docs).filter(d => !d.deleted && docTargets(d).some(t => targetCave(t) === cid)) : [];
     const inventories = Object.values(S.inventories || {}).filter(i => !i.deleted && i.target && !i.fromSheet && targetCave(i.target) === cid);       // chests at its stations
+    const entrances = Object.values(S.entrances || {}).filter(x => x.cave === cid);
     const blobs = new Map();
     names.forEach(n => { const f = S.cavefiles[n]; blobs.set(f.h + '.' + (f.ext || 'plt'), { h: f.h, ext: f.ext || 'plt' }); });
     const readable = [];
@@ -1638,7 +1641,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     invPhotoBlobs(inventories).forEach(b => blobs.set(b.h + '.' + b.ext, b));                  // the photos of the chests' entries
     names.forEach(n => { if (S.cavefiles[n].multi && !shared.includes(n)) shared.push(n); });   // a multi-cave file never goes with one cave
     return { cave: clone(c), id: cid, aliases, files: names.map(n => clone(S.cavefiles[n])), shared, segments: clone(segments), leads: clone(leads), rigs: clone(rigs), notes: clone(notes),
-             labels: clone(labels), docs: docs.map(d => d.id), inventories: clone(inventories), blobs: [...blobs.values()], readable,
+             labels: clone(labels), docs: docs.map(d => d.id), inventories: clone(inventories), entrances: clone(entrances), blobs: [...blobs.values()], readable,
              counts: { files: names.length, segments: segments.length, leads: leads.length, rigs: rigs.length, notes: notes.length, labels: labels.length, docs: docs.length, inventories: inventories.length } };
   }
   // A survey file name free in the destination (a different file already uses it): "name (2).plt".
@@ -1691,6 +1694,10 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
       const d = destS && destS.notes[n.id];
       if (d && !d.deleted && !d.conflict && d.text === n.text && d.target === n.target) return;
       out.push(Object.assign({ op: 'note.set', note: n.id, target: n.target, text: n.text }, d ? { base: d.heads } : {}, n.kind ? { kind: n.kind } : {}, n.page ? { page: n.page } : {}));
+    });
+    (B.entrances || []).forEach(x => {
+      const d = destS && destS.entrances && destS.entrances[x.id];
+      if (!d || d.on !== x.on) out.push({ op: 'entrance.set', entrance: x.id, on: x.on });
     });
     invMoveEntries(B.inventories, destS, null).forEach(e => out.push(e));
     return out;
@@ -3296,7 +3303,28 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
              created: { t: String(x.t || ''), who: String(x.who || '') }, updated: { t: String(x.t || ''), who: String(x.who || '') }, history: [], heads: [], exported: true };
   }
 
+  // ── Entrances: a station people go in at ──────────────────────────────────
+  // Marked by a person on a station's card, never guessed. How many trips went through a passage is counted from them
+  // (passage-trips.js).
+  //   entrance.set { entrance: 'station:<cid>:<name>', on: true | false, prev: true | false | null (never marked), base }
+  // The last writer in replay order. on: false also takes away a mark that came with an export.
+  function applyEntrance(S, e) {
+    const p = parseTarget(e.entrance);
+    if (!p || p.kind !== 'station' || !p.cave || !p.name || typeof e.on !== 'boolean') return;
+    const id = String(e.entrance), x = S.entrances[id] || (S.entrances[id] = { id, cave: p.cave, station: p.name, on: false, history: [] });
+    x.on = e.on; x.history.push(e.id); x.heads = [e.id]; x.updated = { t: e.t, who: e.who };
+  }
+  /** The marks of one cave: Map(station name → true, or false where one was taken away). */
+  const entranceMarks = (S, cid) => new Map(Object.values((S && S.entrances) || {}).filter(x => x.cave === cid).map(x => [x.station, x.on]));
+  /** The body of the entrance.set that marks a station, or takes its mark away. */
+  function entranceBody(S, target, on) {
+    const cur = S && S.entrances && S.entrances[target];
+    return Object.assign({ entrance: target, on: !!on, prev: cur ? cur.on : null }, cur ? { base: cur.heads.slice() } : {});
+  }
+  const entranceUndo = e => ({ op: 'entrance.set', entrance: e.entrance, on: !e.on, prev: e.on, base: [e.id] });
+
   return {
+    entranceMarks, entranceBody, entranceUndo,
     RMARK_KINDS, RMARK_LABELS, RMARK_COLOURS, RMARK_MATCH_M, RMARK_BOX_PAD_M, RMARK_UP_M, liveRmarks, rmarkBody, rmarkUndo, rmarkMatch, rmarkNear, rmarkMetres, rmarksPayload, rmarkFromExport, rmarkDescribe,   // ridgewalking marks (the section above)
     INV, invKey, invQty, invItems, invPhotos, invName, invDate, invAge, invMark, replayInventories, liveInventories, invsOn, invSetBody, invLogBody, invLogRemoveBody, invUndo, invAdoptBodies, invMoveEntries, invMoveClear, invPhotoBlobs, featureInvMove, invLine, invItemUpdated, invUpdated, invPayload,   // inventories (the section above)
     GEAR_COLS, GEAR_MARKS, gearInvId, gearMark, readGearTab, gearNames, gearStep, gearTodos, gearRecord, gearFromExport, gearCouldGo, gearNew, inGear,

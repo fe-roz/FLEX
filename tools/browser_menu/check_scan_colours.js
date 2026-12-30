@@ -96,7 +96,7 @@ const doc = (cave, id, spec) => ({ op: 'doc.add', doc: id, who: 'T', title: 'Sur
   ok('phone: back to survey colours, as they were', await m.evaluate(base => { ffRebuildCave(); colourMode = 0; applyColourMode(); return [...passageMesh.userData.meshes[0].geometry.attributes.color.array.slice(0, 400)].join() === base; }, base));
   const o = await open('without');
   await o.evaluate(() => { colourMode = 3; document.getElementById('btn-colour').click(); });
-  ok('phone, a map without documents: the button passes Scans by', (await state(o)).mode === 0);
+  ok('phone, a map without documents: the button passes Scans by', (await state(o)).mode === 5);
   await o.evaluate(() => { colourMode = 4; applyColourMode(); });
   const w = await state(o); ok('…and a kept choice shows grey and says why, never red', w.n.red === 0 && w.n.green === 0 && w.w.red === 0 && /made without scans/.test(w.legend), w);
   ok('phone: no errors', !m.errs.length && !o.errs.length, [m.errs, o.errs]);

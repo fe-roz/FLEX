@@ -774,6 +774,8 @@ catch(e) { window.DOCS_EXPORT = null; }
 <script src="libs/station-pick.js"></script>
 <script src="libs/ground-drag.js"></script>
 <script src="libs/my-things.js"></script>
+<script src="libs/passage-trips.js"></script>
+<script src="libs/trip-colours.js"></script>
 
 <script>
 'use strict';
@@ -3157,6 +3159,8 @@ const COLOUR_MODES = [
   { key: 'cover',  name: 'Depth below ground' },
   { key: 'hard',   name: 'Difficulty (LRUD + steepness)' },
   { key: 'scan',   name: 'Survey scans' },
+  { key: 'trips',  name: 'Known trips' },          // these two: libs/trip-colours.js
+  { key: 'seen',   name: 'Last seen' },
 ];
 let colourMode = dispGet('colourMode');   // a new map: by elevation
 let caveLines = null;                       // one LineSegments for every shot
@@ -3217,6 +3221,8 @@ function colourVertices(obj, baseKey, mode) {
   let rgb = obj.userData[baseKey];
   if (obj.userData.rgbOverride) {
     rgb = obj.userData.rgbOverride;           // a route is showing its difficulty on the walls
+  } else if (mode >= 5) {
+    rgb = TripColours.colours(obj, mode);
   } else if (mode === 4) {
     rgb = scanColours(obj);
   } else if (mode === 3) {
@@ -3252,7 +3258,8 @@ function applyColourMode() {
   applyWallColours();
   const R = (colourMode === 1 || colourMode === 2) ? colourRange(colourMode) : null, c = new THREE.Color(), scan = colourMode === 4 ? scanData() : null;
   stationMap.forEach(st => {
-    st._dispColor = scan ? '#' + SCAN_COLOURS[scan.station(st)].getHexString()
+    st._dispColor = colourMode >= 5 ? TripColours.station(st, colourMode)
+      : scan ? '#' + SCAN_COLOURS[scan.station(st)].getHexString()
       : colourMode === 3 ? '#' + stationHardColor(st, c).getHexString()
       : colourMode ? '#' + rampColor(depthT(colourMode, depthValue(colourMode, st.pos.x, st.pos.y, st.pos.z), R), c).getHexString()
       : st.hexColor;
@@ -3277,6 +3284,12 @@ function updateDepthLegend() {
     document.querySelector('#depth-legend .dl-ends').style.display = on ? '' : 'none';
     hardEl.style.display = on ? 'none' : '';
   };
+  if (colourMode >= 5) {
+    showBar(false);
+    TripColours.legend(document.getElementById('dl-title'), hardEl, colourMode);
+    el.classList.add('show');
+    return;
+  }
   if (colourMode === 3) {
     document.getElementById('dl-title').textContent = 'Difficulty (measured LRUD)';
     const c = new THREE.Color(), hex = (w, h, st, known) => '#' + hardColor(w, h, st, known, c).getHexString();
@@ -3335,7 +3348,7 @@ document.getElementById('btn-colour').addEventListener('click', () => {
   if (!stationMap.size && !caveLines) return;
   let next = (colourMode + 1) % COLOUR_MODES.length;
   if (next === 2 && !_hgrid) next = 3;           // no terrain: no depth below ground
-  if (next === 4 && !scanData().known) next = 0;  // a map made without scans can't say what is missing
+  if (next === 4 && !scanData().known) next = 5;  // a map made without scans can't say what is missing
   colourMode = next;
   applyColourMode();
   showToast('Colour: ' + COLOUR_MODES[colourMode].name);
@@ -4345,7 +4358,8 @@ function routeApplyAlpha() {
     wm.userData.rgbOverride = null;
     colourVertices(wm, 'baseCol', colourMode);           // current mode's rgb, to start from
     const cur = wm.userData.baseCol;
-    const modeRgb = colourMode === 3 ? difficultyWallColours(wm)
+    const modeRgb = colourMode >= 5 ? TripColours.colours(wm, colourMode)
+      : colourMode === 3 ? difficultyWallColours(wm)
       : colourMode ? wm.userData['baseCol_m' + colourMode] : cur;
     const hard = difficultyWallColours(wm), rgb = new Float32Array(nv * 3);
     for (let v = 0; v < nv; v++) {
@@ -5317,6 +5331,7 @@ function renderDisplaySheet() {
     if (routes.length) routeApplyAlpha();
     rerenderSheet();
   }, [false, false, !_hgrid, false, colourMode !== 4 && !scanData().known]);
+  TripColours.sheet({ seg: sheetSeg, chips: sheetChips, rerender: rerenderSheet });
   if (passageMesh || ffWallGroup.children.length) {
     sheetHead('Walls');
     sheetSeg(['On', 'Ghost', 'Off'], wallMode, i => { wallMode = i; applyWallMode(); if (routes.length) routeApplyAlpha(); rerenderSheet(); });
@@ -6004,6 +6019,7 @@ function ffReplay() {
   ffRigGen++;
   MyThings.index(ffP, ffShared().P, ffEntries.proj.concat(ffEntries.docs));
   scanRecolour();
+  TripColours.changed();
   if (buildCaveLines._labels) areaLabelsSync();
 }
 function ffReplayed(proj, docs) {
@@ -6034,6 +6050,7 @@ function ffInverse(e) {
   if (/^inv\./.test(e.op)) return window.ViewerInv ? ViewerInv.inverse(e) : null;
   if (e.op === 'rmark.set') return FL.rmarkUndo(e);
   if (e.op === 'arealabel.set') return FL.areaLabelUndo(e);
+  if (e.op === 'entrance.set') return FL.entranceUndo(e);
   switch (e.op) {
     case 'note.set':     return { op: 'note.set', note: e.note, text: e.prev || '', prev: e.text || '', base: [e.id] };
     case 'lead.set': {
@@ -6108,6 +6125,7 @@ function ffDescribeOp(e) {
   if (/^inv\./.test(e.op) && window.ViewerInv) return ViewerInv.describe(e);
   if (e.op === 'rmark.set' && window.RidgeMarks) return RidgeMarks.describe(e);
   if (e.op === 'arealabel.set') return FL.areaLabelDescribe(e, ffP);
+  if (e.op === 'entrance.set') return `${ffTargetLabel(e.entrance)} ${e.on ? 'marked as an entrance' : 'is no entrance'}`;
   switch (e.op) {
     case 'project.set':  return `Project ${e.name != null ? '“' + e.name + '”' : 'details'}`;
     case 'project.lists': return `Added to lists: ${Object.values(e.add || {}).flat().join(', ')}`;
@@ -6155,7 +6173,7 @@ function ffAfterChange(e) {
   if (ffPanelOpen && !ffDocsOpen) ffRenderPanel();
   if (ffDocsOpen) ffRenderDocs();
   if (/^rig\./.test(e.op) && window.RigRopes) RigRopes.refresh();
-  if (/^(note|lead|rig|doc)\./.test(e.op)) ffRefreshCard();
+  if (/^(note|lead|rig|doc|entrance)\./.test(e.op)) ffRefreshCard();
   if (/^inv\./.test(e.op) && window.ViewerInv) ViewerInv.changed(e);      // the chests, the inventory card, the station card
   if (e.op === 'rmark.set' && window.RidgeMarks) { RidgeMarks.refresh(); if (sheetOpen === 'gps') fieldExportButtons(); }   // the badges and the card; the KML button
 }
@@ -6849,6 +6867,7 @@ function ffStationCard(st) {
   } else if (st.name && ffPid) {
     box.appendChild(el('div', 'fp-note', 'This cave isn’t linked to the project: ⋯ More → Project & sync.'));
   }
+  TripColours.stationLine(box, st);
   if (window.ViewerInv) ViewerInv.stationLine(box, st);      // 📦 its inventories (libs/viewer-inventory.js)
   const row = el('div', 'fp-row');
   const nb = el('button', 'fp-btn active', '✏️ Add note');
@@ -6864,6 +6883,7 @@ function ffStationCard(st) {
   eb.style.cssText = 'font-size:11px;padding:4px 8px;opacity:.8';
   eb.addEventListener('click', () => { ffCardEdit = !ffCardEdit; selectStation(st); });
   row.appendChild(eb);
+  if (!edit && colourMode >= 5) TripColours.entranceButton(row, st);
   if (edit) {
     const row2 = el('div', 'fp-row ff-edit-actions');
     const lb = el('button', 'fp-btn', '❓ Lead');
@@ -6876,6 +6896,7 @@ function ffStationCard(st) {
     const sb = el('button', 'fp-btn', fsv ? '📐 ' + fsv.name : '📐 Survey from here');
     sb.addEventListener('click', () => fsv ? ffOpenPanel(fsv.id) : ffNewSurvey(st));
     row2.appendChild(sb);
+    TripColours.entranceButton(row2, st);
     if (window.ViewerInv) ViewerInv.stationEdit(row2, st);      // 📦 Add inventory here
     box.appendChild(row);
     box.appendChild(row2);
@@ -7117,7 +7138,7 @@ function ffCompute() {
     if (!sv) return;
     const res = ffComputeSurvey(sv, known);
     const lr = ffStationLruds(sv), cave = sv.cave || '', gpsStart = res.tieHow === 'gps';
-    const out = { name: sv.name + (gpsStart ? ' (GPS start, approximate)' : ''), cave: sv.cave || undefined, color: gpsStart ? '#ffb74d' : FF_COLOR, lines: [], shots: [], stations: [], _ff: id };   // (amber: not tied to a surveyed station)
+    const out = { name: sv.name + (gpsStart ? ' (GPS start, approximate)' : ''), cave: sv.cave || undefined, color: gpsStart ? '#ffb74d' : FF_COLOR, date: sv.date, lines: [], shots: [], stations: [], _ff: id };   // (amber: not tied to a surveyed station)
     res.legs.forEach(L => {
       const a = [L.a.x, L.a.y, L.a.z], b = [L.b.x, L.b.y, L.b.z], sh = sv.shots[L.i], r = ffShotReading(sh);
       out.lines.push([a, b]);
@@ -7992,6 +8013,7 @@ async function ffInit() {
     ffReplay();
   }
   ffReady = true;
+  TripColours.changed();
   void MyThings.askWaiting();
   const upd = Object.keys(ffState.caveUpdates || {}).length;
   if (upd || ffState.order.some(id => ffState.surveys[id])) { ffCompute(); ffRebuildCave(); }
@@ -8108,7 +8130,8 @@ function buildCaveLines() {
     let drawn = false;
     // Station names are unique within a cave, not across caves.
     const cavePfx = sv.cave ? sv.cave + '|' : '';
-    const svRec = { cave: sv.cave || '', code: FL.surveyCode(sv.name), first: _segPos.length / 6, scans: [] };
+    const svRec = { cave: sv.cave || '', code: FL.surveyCode(sv.name), first: _segPos.length / 6, scans: [],
+      name: sv.name || '', day: PassageTrips.dayOf(sv.date, sv.name) };
 
     let lastTo = null;
     (sv.lines || []).forEach((line, li) => {
@@ -8167,6 +8190,7 @@ function buildCaveLines() {
       if (st.lrud  !== undefined) entry.lrud = st.lrud;
       if (st.dist  !== undefined) entry.dist = st.dist;
       if (st.comment) entry.comment = st.comment;
+      if (st.entrance) entry.entrance = true;       // marked in FLEX before the export
     });
 
     // Open leads: hang them on their station (made here if the export box
@@ -9730,7 +9754,7 @@ function dispRestoreUi() {
 // included); after that only what differs from it is saved.
 function dispCollect() {
   const sl = id => { const n = document.getElementById(id); return n ? +n.value : undefined; };
-  return ({ wallMode, colourMode, wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, rig: window.RigRopes ? RigRopes.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, ground: groundOn, tex: _texWant ? undefined : texMode,
+  return ({ wallMode, colourMode, tripMaybe: TripColours.maybeOn(), wallAlpha: wallOpacity, stationMode, annot: annotMode, tracks: fieldGroup.visible, inv: window.ViewerInv ? ViewerInv.visible() : true, rig: window.RigRopes ? RigRopes.visible() : true, fx: FlexFx.serialize(), rmarks: window.RidgeMarks ? RidgeMarks.serialize() : undefined, trees: window.FlexTrees ? FlexTrees.serialize() : undefined, features: window.ViewerFeatures ? ViewerFeatures.serialize() : undefined, ridge: window.FlexRidge ? FlexRidge.serialize() : undefined, ground: groundOn, tex: _texWant ? undefined : texMode,
              opacity: sl('terrain-opacity-slider'), under: sl('terrain-under-slider'), bright: sl('terrain-bright-slider'), fog: sl('terrain-fog-slider') });
 }
 function dispCapture() { dispSave(dispCollect()); }

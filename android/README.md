@@ -202,6 +202,13 @@ feature, mark it cave / pit / nothing / not reached. A mark is a record of the
 map's project (`rmark.set` in the library's log, rules in `flexlib.js`), so it
 needs no new storage and travels in the sync file as it is.
 
+🎨 Display → Colour by → **Trips** and **Last seen** (`viewer_build/libs/trip-colours.js`) colour a cave by how many known
+trips went through each passage and by the last of them. The counting is `viewer_build/libs/passage-trips.js` (rules at its
+top): each trip takes the easiest way in from an entrance. Entrances are marked on a station's card (`entrance.set` in
+the library's log, so they travel in sync files); a survey's day is its `date` in `caves.json`, else the "(YYYY-MM-DD)" at
+the end of its name, so maps exported before this need no new export when their survey names carry the day.
+It is counted once when first shown, in slices of 12 ms, and again only when surveys or entrances change.
+
 The viewer is bundled in the app, not taken from each export, so a viewer fix
 reaches every map with one rebuild; it reads every older export layout.
 
