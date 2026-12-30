@@ -37,6 +37,11 @@ def run(payload):
             r = et.convert_caves(p, ce, cn, progress=lambda *a, **k: None, zone=zone)
         return r
 
+# What Colour by -> Trips and Last seen count with: a survey's day, and the stations marked as entrances.
+day = run({'surveys': [{'name': 'A', 'cave': 'Cave Ridge', 'date': '2019-07-04', 'shots': [],
+    'stations': [{'name': 'A1', 'lon': LON, 'lat': LAT, 'elev': 1500.0, 'entrance': True}, {'name': 'A2', 'lon': LON, 'lat': LAT, 'elev': 1500.0}]}]})['surveys'][0]
+check('day and entrance travel', day.get('date') == '2019-07-04' and [st.get('entrance') for st in day['stations']] == [True, None], day)
+
 payload = {'surveys': [
     {'name': 'A - Cave Ridge', 'code': 'A', 'cave': 'Cave Ridge', 'color': '#00e5ff',
      'shots': [{'from': [LON, LAT, 1500.0], 'to': [LON + 0.0001, LAT, 1498.0], 'from_name': 'A1', 'to_name': 'A2'}],

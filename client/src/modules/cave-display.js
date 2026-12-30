@@ -57,7 +57,7 @@ export const STATION_REACH_M         = 30.48;  // a click at a station this clos
 // it, survey colours).
 // 'scan': shots, dots and walls by whether the open project has a survey scan of
 // them (project-scans.js sets window._caveScans).
-export const CAVE_COLOUR_MODES = ['survey', 'elev', 'depth', 'hard', 'review', 'segment', 'scan'];
+export const CAVE_COLOUR_MODES = ['survey', 'elev', 'depth', 'hard', 'review', 'segment', 'scan', 'trips', 'seen'];
 
 // The range the colour ramp spans for a set of values: the 2nd–98th percentile
 // (percentileRange, cave-layers.js); depth always starts at the surface.
@@ -398,8 +398,10 @@ export function setupCaveDisplay({
     });
   }
 
-  const _caveHookMode = () => state.colourMode === 'review' || state.colourMode === 'segment' || state.colourMode === 'scan';
-  const _caveScan = imp => state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
+  const _caveHookMode = () => state.colourMode === 'review' || state.colourMode === 'segment' || state.colourMode === 'scan' || _caveTripMode();
+  const _caveTripMode = () => state.colourMode === 'trips' || state.colourMode === 'seen';       // project-passage-trips.js
+  // A colour per shot and per station from another module: scans, trips.
+  const _caveScan = imp => _caveTripMode() ? (typeof window._caveTrips === 'function' ? window._caveTrips(imp, state.colourMode) : null) : state.colourMode === 'scan' && typeof window._caveScans === 'function' ? window._caveScans(imp) : null;
   let _caveColourRange = null;            // { lo, hi } metres: elevation, or depth below ground
 
   // Every loaded cave's stations in the current mode → the shared range.
@@ -445,7 +447,7 @@ export function setupCaveDisplay({
   }
 
   function _renderCaveColourUI() {
-    document.querySelectorAll('#lp-cave-colour-modes button').forEach(b => {
+    document.querySelectorAll('#lp-cave-colour-modes button, #lp-cave-colour-modes2 button').forEach(b => {
       const on = b.dataset.mode === state.colourMode;
       b.style.background = on ? 'rgba(0,229,255,0.22)' : 'rgba(255,255,255,0.04)';
       b.style.color = on ? '#fff' : 'rgba(255,255,255,0.6)';
@@ -454,7 +456,7 @@ export function setupCaveDisplay({
     if (!lg) return;
     if (state.colourMode === 'survey' || !_caveImports.length) { lg.style.display = 'none'; return; }
     if (_caveHookMode()) {
-      const scan = state.colourMode === 'scan', legend = scan ? window._caveScanLegendHtml : window._caveReviewLegendHtml;
+      const scan = state.colourMode === 'scan', legend = _caveTripMode() ? window._caveTripsLegendHtml : scan ? window._caveScanLegendHtml : window._caveReviewLegendHtml;
       const h = typeof legend === 'function' ? legend(state.colourMode) : '';
       lg.innerHTML = h || `<div style="font-size:9px;opacity:0.6;margin-top:2px;">Open a project to colour by its ${scan ? 'survey scans' : 'review state'}.</div>`;
       lg.style.display = 'block';

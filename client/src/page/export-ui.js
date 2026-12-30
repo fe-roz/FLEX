@@ -451,6 +451,8 @@
               color: colors[code] || colors[''] || '#00e5ff',
               shots: [], stations: [],
             };
+            const day = window._pjPassTrips && window._pjPassTrips.surveyDate(imp, code);
+            if (day) surveyMap[key].date = day;          // Colour by → Trips, Last seen on the phone
             surveys.push(surveyMap[key]);
           }
           return surveyMap[key];
@@ -475,6 +477,7 @@
           }
         }
         const withShots = new Set((imp.parsed.segments || []).map(sg => sg.survey || ''));
+        const doors = new Set(window._pjPassTrips ? window._pjPassTrips.entrancesOf(imp) : []);
         for (const s of imp.parsed.stations || []) {
           const code = s.survey || '';
           if (hidden(code)) continue;
@@ -487,6 +490,7 @@
           if (lr) st.lrud = [lr.l, lr.r, lr.u, lr.d];
           if (s.dist != null && isFinite(s.dist)) st.dist = s.dist;
           if (s.comment) st.comment = s.comment;
+          if (window._pjPassTrips && doors.has(code + '|' + s.name)) st.entrance = true;
           entryFor(code).stations.push(st);
         }
         // Area labels (🏷 Labels): named spots, same conversion as stations

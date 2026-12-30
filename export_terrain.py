@@ -1995,6 +1995,8 @@ def convert_caves(caves_path, utm_center_e, utm_center_n, progress=print, zone=N
                 entry["dist"] = st["dist"]
             if st.get("comment"):
                 entry["comment"] = st["comment"]
+            if st.get("entrance"):          # marked as an entrance in FLEX
+                entry["entrance"] = True
             stations_out.append(entry)
 
         survey_out = {
@@ -2011,6 +2013,9 @@ def convert_caves(caves_path, utm_center_e, utm_center_n, progress=print, zone=N
         # The survey's code on its own (the name is "code — description").
         if survey.get("code") is not None:
             survey_out["code"] = str(survey["code"])
+        # The day it was surveyed (YYYY-MM-DD): Colour by -> Trips and Last seen count with it.
+        if survey.get("date"):
+            survey_out["date"] = str(survey["date"])[:10]
         # Open leads: station name, position and the note/size/date, if any. Leads kept in
         # FLEX (a project's or My data's) also carry their status, source ("flex"; a survey
         # file's own say "file" or nothing: older payloads), id and priority. The viewer

@@ -247,6 +247,8 @@ def host(method, a):
     if method == 'libPutBlob':
         try: return json.dumps(put_blob(base64.b64decode(a[0]), a[1]))
         except Exception: return 'null'
+    if method == 'libDropBlob':
+        f = LIB / 'blobs' / Path(a[0]).name; had = f.is_file(); f.unlink(missing_ok=True); return had
     if method == 'libProjects': return json.dumps(projects())
     if method == 'libSetProject': return set_project(a[0], a[1])
     if method == 'libMapProject': return (info(a[0]) or {}).get('project', '')
@@ -255,6 +257,7 @@ def host(method, a):
         if not inf or not ID_RE.match(a[1] or ''): return False
         inf['project'] = a[1]; (MAPS / a[0] / 'map.json').write_text(json.dumps(inf)); return True
     if method == 'libKvGet': return kv().get(a[0], '')
+    if method == 'libKvReadable': return True
     if method == 'libKvSet': return kv_set(a[0], a[1])
     if method == 'libTmpDone':
         if re.match(r'^[0-9a-f]{12}$', a[0]): (LIB / 'tmp' / f'{a[0]}.tif').unlink(missing_ok=True)
@@ -358,7 +361,7 @@ MOCK = r"""
   ['listMaps','logRead','logAppend','deleteMap','renameMap','shareMapData','shareFile','homeReady',
    'setKeepAwake','appVersion','isNativeHost','importIncoming',
    'libDevice','libRead','libAppend','libPutBlob','libProjects','libSetProject','libMapProject','libSetMapProject',
-   'libKvGet','libKvSet','libTmpDone','libSyncWrite'].forEach(m => { H[m] = (...a) => call(m, a); });
+   'libKvGet','libKvReadable','libKvSet','libDropBlob','libTmpDone','libSyncWrite'].forEach(m => { H[m] = (...a) => call(m, a); });
   H.openMap = id => { call('openMap', [id]); location.href = '/map/' + id + '/viewer.html'; };
   const after = r => setTimeout(() => { const o = JSON.parse(r);
     if (o.ask) window.ffImportAsk(JSON.stringify(o.ask)); else if (o.done) window.ffImportDone(JSON.stringify(o.done));

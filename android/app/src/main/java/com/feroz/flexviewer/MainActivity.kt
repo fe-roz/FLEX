@@ -476,11 +476,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun libRead(scope: String): String = lib.read(scope)
         @JavascriptInterface fun libAppend(scope: String, line: String): Boolean = lib.append(scope, line)
         @JavascriptInterface fun libPutBlob(b64: String, ext: String): String = lib.putBlobB64(b64, ext)
+        @JavascriptInterface fun libDropBlob(name: String): Boolean = lib.dropBlob(name)
         @JavascriptInterface fun libProjects(): String = lib.projects().toString()
         @JavascriptInterface fun libSetProject(id: String, name: String): Boolean = lib.setProject(id, name)
         @JavascriptInterface fun libMapProject(mapId: String): String = lib.mapProject(mapId)
         @JavascriptInterface fun libSetMapProject(mapId: String, pid: String): Boolean = lib.setMapProject(mapId, pid)
         @JavascriptInterface fun libKvGet(k: String): String = lib.kvGet(k)
+        @JavascriptInterface fun libKvReadable(): Boolean = lib.kvReadable()
         @JavascriptInterface fun libKvSet(k: String, v: String): Boolean = lib.kvSet(k, v)
         @JavascriptInterface fun libTmpDone(token: String) { lib.tmpDone(token) }
         @JavascriptInterface fun libPickPages(ctxJson: String) {
