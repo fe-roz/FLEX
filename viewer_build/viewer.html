@@ -5605,8 +5605,8 @@ function ffAuthorChip() {
 }
 
 // ── A small modal: title, text, optional input, buttons → Promise ─────────────
-// `body`: an element (a form) placed under the text; `wide` for forms.
-function ffDialog({ title, text, html, input, textarea, buttons, body, foot, wide }) {
+// `body`: an element (a form) placed under the text; `wide` for forms; `stay`: a tap beside it does not close it.
+function ffDialog({ title, text, html, input, textarea, buttons, body, foot, wide, stay }) {
   return new Promise(resolve => {
     const wrap = el('div', 'ff-modal');
     const box = el('div', 'ff-modal-box' + (wide ? ' wide' : ''));
@@ -5641,7 +5641,7 @@ function ffDialog({ title, text, html, input, textarea, buttons, body, foot, wid
     });
     box.appendChild(row);
     wrap.appendChild(box);
-    wrap.addEventListener('pointerdown', e => { if (e.target === wrap) { wrap.remove(); resolve(null); } });
+    if (!stay) wrap.addEventListener('pointerdown', e => { if (e.target === wrap) { wrap.remove(); resolve(null); } });
     document.body.appendChild(wrap);
     if (field) setTimeout(() => field.focus(), 50);
   });
@@ -5676,7 +5676,13 @@ const ffHostApp = {
   setMapProject: async pid => { const r = window.AndroidHost.libSetMapProject(window.FF_MAP_ID, pid); if (r !== false) dispProject(pid); return r; },
   mapLog: async () => ffLines(window.AndroidHost.logRead(window.FF_MAP_ID)),
   kvGet: async k => window.AndroidHost.libKvGet(k) || null,
+  kvRead: async k => {
+    const v = window.AndroidHost.libKvGet(k);
+    if (!v && !window.AndroidHost.libKvReadable()) throw new Error('settings not read');
+    return v || null;
+  },
   kvSet: async (k, v) => window.AndroidHost.libKvSet(k, v),
+  dropBlob: async name => window.AndroidHost.libDropBlob(name),
   pickPages: async ctx => { window.AndroidHost.libPickPages(JSON.stringify(ctx)); },          // → ffPagesPicked
   syncWrite: async (name, manifest, entries, blobs) =>
     window.AndroidHost.libSyncWrite(name, JSON.stringify(manifest), JSON.stringify(entries), JSON.stringify(blobs)) !== false,
@@ -5741,7 +5747,8 @@ const ffHostIdb = {
   mapProject: async () => { const p = await ffHostIdb.kvGet('map|' + MAP_KEY); dispProject(p); return p; },
   setMapProject: async pid => { const r = await ffHostIdb.kvSet('map|' + MAP_KEY, pid); dispProject(pid); return r; },
   mapLog: async () => [],
-  kvGet: async k => { try { return await ffIdb(['kv'], 'readonly', async (tx, set) => { const r = await ffReq(tx.objectStore('kv').get(k)); set(r ? r.v : null); }); } catch (_) { return null; } },
+  kvRead: async k => ffIdb(['kv'], 'readonly', async (tx, set) => { const r = await ffReq(tx.objectStore('kv').get(k)); set(r ? r.v : null); }),      // throws when it can't be read
+  kvGet: async k => { try { return await ffHostIdb.kvRead(k); } catch (_) { return null; } },
   kvSet: async (k, v) => ffIdb(['kv'], 'readwrite', tx => { tx.objectStore('kv').put({ k, v }); }),
   pickPages: async ctx => ffBrowserPick(ctx),
   dropBlob: async name => ffIdb(['blobs'], 'readwrite', tx => { tx.objectStore('blobs').delete(name.split('.')[0]); }),
@@ -5917,10 +5924,8 @@ window.ffPagesPicked = async function (ctxJson, resJson) {
     const d = new Date();
     const title = ctx.title || (pages.length === 1 ? pages[0].name.replace(/\.[^.]*$/, '') : `${pages[0].name.replace(/\.[^.]*$/, '')} +${pages.length - 1}`);
     const id = ffUid(), tags = ctx.tags && ctx.tags.length ? ctx.tags : [FL.T.project(ffPid)];
-    const ask = await MyThings.askDocument(pages.length, MyThings.isPrivate('doc.add', { doc: id, tags }));
-    if (!ask) return;
-    ffRecord('doc.add', { doc: id, title: title.slice(0, 80), kind: window.FlexDocs ? FlexDocs.kindFor(pages, ctx) : ctx.kind || '', date: d.toISOString().slice(0, 10), pages,
-tags }, ask, 'docs');
+    const added = await MyThings.addDocument({ doc: id, title: title.slice(0, 80), kind: window.FlexDocs ? FlexDocs.kindFor(pages, ctx) : ctx.kind || '', date: d.toISOString().slice(0, 10), pages, tags });
+    if (!added) return;
     showToast(`New document, ${pages.length} page${pages.length > 1 ? 's' : ''}`);
     if (ctx.open !== false) ffDocOpen(id, 0);
   }
@@ -7987,6 +7992,7 @@ async function ffInit() {
     ffReplay();
   }
   ffReady = true;
+  void MyThings.askWaiting();
   const upd = Object.keys(ffState.caveUpdates || {}).length;
   if (upd || ffState.order.some(id => ffState.surveys[id])) { ffCompute(); ffRebuildCave(); }
   if (upd) ffApplyWallHiding();

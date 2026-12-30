@@ -99,6 +99,7 @@ class LibStoreTest {
 
     @Test fun aPageIsKeptOnce() {
         val h = page(a, "same"); assertEquals(h, page(a, "same")); assertEquals(listOf(h), File(a.lib.root, "blobs").list()!!.toList()); assertEquals("null", a.lib.putBlobB64("%%%", "jpg")); assertEquals("null", a.lib.putBlobB64("AAAA", "exe"))
+        assertFalse(a.lib.dropBlob("../kv.json")); assertTrue(a.lib.dropBlob(h)); assertNull(a.lib.blobFile(h)); assertFalse(a.lib.dropBlob(h))
     }
 
     /** A photographed page: turned as the camera held it, at most 2400 on its long side. As on Android 8, where the app does
@@ -121,6 +122,13 @@ class LibStoreTest {
         assertTrue(a.lib.setProject("sample", "Sample")); assertTrue(a.lib.setProject("sample", "")); assertFalse(a.lib.setProject("../x", "No"))
         File(a.lib.root, "kv.json.tmp").writeText("{\"k\":"); a.again()       // the phone went off while the settings were written
         assertEquals("v", a.lib.kvGet("k")); assertEquals("é\n\"", a.lib.kvGet("k2")); assertEquals("", a.lib.kvGet("none")); assertEquals("Sample", a.lib.projectName("sample")); assertEquals(1, a.lib.projects().length())
+    }
+
+    @Test fun settingsThatCannotBeReadAreSetAside() {
+        assertTrue(a.lib.kvReadable()); assertTrue(a.lib.kvSet("k", "v")); assertTrue(a.lib.kvReadable())
+        File(a.lib.root, "kv.json").writeText("{\"k\":\"v"); a.again(); assertFalse(a.lib.kvReadable()); assertEquals("", a.lib.kvGet("k"))
+        assertTrue(a.lib.kvSet("k2", "new")); assertTrue(a.lib.kvReadable()); assertEquals("new", a.lib.kvGet("k2"))
+        assertEquals("{\"k\":\"v", a.lib.root.listFiles()!!.single { it.name.startsWith("kv-unread-") }.readText())
     }
 
     @Test fun aSharedSurveyFileWaitsForItsStation() {

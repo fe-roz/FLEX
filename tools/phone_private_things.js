@@ -147,12 +147,12 @@ module.exports = openPhoneMap => {
   });
 
   test('the Private box is there, unticked, for everything new', async () => {
-    const unticked = async open => {
+    const unticked = async (open, close = 'Cancel') => {
       await page.evaluate(open);
       await page.waitForSelector('.ff-modal .mt-box');
       assert.equal(await page.textContent('.ff-modal .mt-box'), 'Private · only on this phone');
       assert.equal(await page.isChecked('.ff-modal .mt-box input'), false);
-      await page.locator('.ff-modal').last().getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.locator('.ff-modal').last().getByRole('button', { name: close, exact: true }).click();
       await noDialog();
     };
     await unticked("void ffEditNote(ffStTarget(stationMap.get('Cave Ridge|A1')))");
@@ -160,7 +160,7 @@ module.exports = openPhoneMap => {
     await unticked('void areaLabelAdd()');
     await unticked("void ffNewSurvey(stationMap.get('Cave Ridge|A1'))");
     await unticked("void ViewerInv.addHere(stationMap.get('Cave Ridge|A1'))");
-    await unticked("void ffPagesPicked('{}', JSON.stringify({ pages: [{ h: 'a'.repeat(64), ext: 'jpg', name: 'x.jpg' }] }))");
+    await unticked("void ffPagesPicked('{}', JSON.stringify({ pages: [{ h: 'a'.repeat(64), ext: 'jpg', name: 'x.jpg' }] }))", 'Discard');
     await unticked('void FieldWhere.startHere()');
   });
 
@@ -261,6 +261,78 @@ module.exports = openPhoneMap => {
     await page.reload();
     await openMap();
     assert.equal(await page.evaluate(() => MyThings.list().filter(x => x.text.length > 10000).length), 40);
+  });
+
+  /** Stores a picture → its name; and whether a picture is still stored. */
+  const storePicture = text => page.evaluate(async t => {
+    const m = ffHost.putBlob ? await ffHost.putBlob(new Blob([t]), 'jpg') : await ffHost.putBlobB64(btoa(t), 'jpg');
+    return m.h;
+  }, text);
+  const isStored = h => page.evaluate(async x => (ffHost.kvRead && window.AndroidHost && AndroidHost.libDropBlob
+    ? (await fetch('/lib/blob/' + x + '.jpg')).ok : ffIdb(['blobs'], 'readonly', async (tx, set) => set(Boolean(await ffReq(tx.objectStore('blobs').get(x)))))), h);
+  const pick = h => page.evaluate(x => { void ffPagesPicked('{}', JSON.stringify({ pages: [{ h: x, ext: 'jpg', name: 'photo.jpg' }] })); }, h);
+  const showing = h => page.evaluate(x => Object.values(ffD.docs).some(d => !d.deleted && d.pages.some(p => p.h === x)), h);
+
+  test('a photo is only lost by pressing Discard', async () => {
+    const h = await storePicture('OPEN photo');
+    await pick(h);
+    await page.waitForSelector('.ff-modal');
+    await page.touchscreen.tap(200, 15);          // beside the question
+    assert.equal(await page.locator('.ff-modal').count(), 1);
+    await page.reload();                          // the app is closed over it
+    await openMap();
+    await page.waitForSelector('.ff-modal');
+    await press('Add');
+    await noDialog();
+    await page.waitForFunction(x => Object.values(ffD.docs).some(d => d.pages.some(p => p.h === x)), h);
+    await pick(h);                                // the same photo again, not wanted: the document made before keeps it
+    await press('Discard');
+    await noDialog();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await showing(h), await isStored(h)], [true, true]);
+    const other = await storePicture('OPEN other photo');
+    await pick(other);
+    await press('Discard');
+    await noDialog();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await showing(other), await isStored(other)], [false, false]);
+    await page.reload();
+    await openMap();
+    assert.equal(await page.locator('.ff-modal').count(), 0, 'an answered question is not asked again');
+  });
+
+  test('what cannot be read is not written over', async () => {
+    const all = () => page.evaluate(() => [MyThings.list().map(x => x.text).sort(), MyThings.pins().map(p => p.name || p.text).sort()]);
+    const [things, pins] = await all();
+    const meanwhile = await page.evaluate(async () => {
+      const read = ffHost.kvRead;
+      ffHost.kvRead = async k => { if (/^(private|pins)/.test(k) && !/beside/.test(k)) throw new Error('made up'); return read(k); };
+      await MyThings.load(); ffReplay();
+      const st = n => stationMap.get('Cave Ridge|' + n);
+      ffRecord('note.set', { note: ffUid(), target: ffStTarget(st('A1')), text: 'SECRET meanwhile', prev: '', base: [] }, { priv: true });
+      await MyThings.toggle({ kind: 'station', cave: st('A7').cave, cid: ffStCave(st('A7')), name: 'A7', key: 'Cave Ridge|A7' });
+      return MyThings.list().map(x => x.text);
+    });
+    assert.ok(meanwhile.includes('SECRET meanwhile') && !meanwhile.includes('SECRET lead'));
+    await page.waitForTimeout(800);
+    for (let opened = 0; opened < 2; opened++) {
+      await page.reload();
+      await openMap();
+      assert.deepEqual(await all(), [things.concat('SECRET meanwhile').sort(), pins.concat('A7').sort()]);
+    }
+  });
+
+  test('clearing deletes private pictures, but not one a shared document shows', async () => {
+    const mine = await storePicture('SECRET picture'), both = await storePicture('OPEN picture');
+    await page.evaluate(([a, b]) => {
+      const add = (h, priv) => ffRecord('doc.add', { doc: ffUid(), title: 'Pictures', kind: '', date: '2026-01-01', pages: [{ h, ext: 'jpg', name: 'p.jpg' }], tags: [FL.T.project(ffPid)] }, { priv }, 'docs');
+      add(a, true); add(b, true); add(b, false);
+    }, [mine, both]);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => MyThings.clearPrivate());
+    assert.deepEqual([await isStored(mine), await isStored(both)], [false, true]);
+    await page.evaluate(() => ffRecord('note.set', { note: ffUid(), target: ffStTarget(stationMap.get('Cave Ridge|A1')), text: 'SECRET again', prev: '', base: [] }, { priv: true }));
+    await page.waitForTimeout(300);
   });
 
   test('Clear unpins and deletes what is private, and nothing else', async () => {

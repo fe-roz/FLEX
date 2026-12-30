@@ -37,15 +37,15 @@ window.MyThings = (function () {
   // leaves the old value whole.
   const pieceKey = (key, gen, i) => `${key}|${gen}|${i}`;
   async function readKept(key, fallback) {
-    const head = JSON.parse((await ffHost.kvGet(key)) || 'null');
+    const head = JSON.parse((await ffHost.kvRead(key)) || 'null');
     if (!head) return fallback;
     let text = '';
-    for (let i = 0; i < head.pieces; i++) text += (await ffHost.kvGet(pieceKey(key, head.gen, i))) || '';
+    for (let i = 0; i < head.pieces; i++) text += (await ffHost.kvRead(pieceKey(key, head.gen, i))) || '';
     return JSON.parse(text);
   }
   async function writeKept(key, value) {
     const put = async (k, v) => { if ((await ffHost.kvSet(k, v)) === false) throw new Error('not saved'); };
-    const old = JSON.parse((await ffHost.kvGet(key)) || 'null'), gen = old && old.gen === 0 ? 1 : 0;
+    const old = JSON.parse((await ffHost.kvRead(key)) || 'null'), gen = old && old.gen === 0 ? 1 : 0;
     const text = JSON.stringify(value), pieces = Math.ceil(text.length / CHUNK);
     for (let i = 0; i < pieces; i++) await put(pieceKey(key, gen, i), text.slice(i * CHUNK, (i + 1) * CHUNK));
     await put(key, JSON.stringify({ gen, pieces }));
@@ -59,15 +59,42 @@ window.MyThings = (function () {
     return done;
   }
   const storeKey = () => 'private|' + ffPid;
-  const saveStore = () => save(storeKey(), store);
-  const savePins = () => save(PINS, pins);
+  // What could not be read when the map opened is never written over: until it can be read again, new things go beside
+  // it (under the key + BESIDE), and the two are put together then.
+  const BESIDE = '|beside', unread = new Set();
+  const saveKey = key => (unread.has(key) ? key + BESIDE : key);
+  const saveStore = () => save(saveKey(storeKey()), store);
+  const savePins = () => save(saveKey(PINS), pins);
+
+  async function readTwice(key) {
+    try { return await readKept(key, null); } catch (_) { await new Promise(done => setTimeout(done, 300)); return readKept(key, null); }
+  }
+  /** The value under a key. `join(value, beside)` puts what was kept beside it back; `fresh()` is a new, empty value. */
+  async function loadKept(key, fresh, join) {
+    unread.delete(key);
+    let value;
+    try { value = await readTwice(key); } catch (e) { console.error(key + ' not read', e); unread.add(key); }
+    let beside = null;
+    try { beside = await readTwice(key + BESIDE); } catch (e) { console.error(key + BESIDE + ' not read', e); }
+    if (unread.has(key)) { showToast('Your pins or private things could not be read. They are still on this phone: open the map again'); return beside || fresh(); }
+    if (!beside) return value || fresh();
+    value = join(value || fresh(), beside);
+    if (await save(key, value)) await save(key + BESIDE, null);
+    return value;
+  }
 
   async function load() {
     store = { n: 0, proj: [], docs: [] };
     if (!on()) return;
     await saving;
-    try { if (ffPid) store = await readKept(storeKey(), store); } catch (e) { console.error('private things not read', e); showToast('Your private things could not be read'); }
-    try { pins = await readKept(PINS, []); } catch (e) { console.error('pins not read', e); }
+    try {
+      // (entry ids are made from n: beside an unread store it starts far above any number given out before)
+      if (ffPid) store = await loadKept(storeKey(), () => ({ n: unread.has(storeKey()) ? Date.now() : 0, proj: [], docs: [] }), (was, more) => {
+        const known = new Set(was.proj.concat(was.docs).map(e => e.id)), added = list => list.filter(e => !known.has(e.id));
+        return { n: Math.max(was.n, more.n), proj: was.proj.concat(added(more.proj)), docs: was.docs.concat(added(more.docs)) };
+      });
+    } catch (e) { console.error('private things not read', e); }
+    try { pins = await loadKept(PINS, () => [], (was, more) => was.concat(more.filter(p => !was.some(q => q.id === p.id || (q.map === p.map && same(q, p)))))); } catch (e) { console.error('pins not read', e); }
     redraw();
   }
 
@@ -287,12 +314,32 @@ window.MyThings = (function () {
     return b;
   }
   const includeBox = n => tickBox('Include private', n);
-  /** Before new pages become a document: { priv }, or null to stop. A browser adds them at once, as ever. */
-  async function askDocument(pages, forced) {
-    if (!on()) return {};
-    const tick = box(forced);
-    const r = await ffDialog({ title: `Add ${plural(pages, 'page')} as a new document?`, foot: tick.row, buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'ok', primary: true }] });
-    return r && { priv: tick.checked };
+  /** New pages become a document, once it is known whether it is private → true when added. A browser adds it at once, as
+   *  ever. Until the question is answered the pages wait in the phone's store, and are asked about again when the map
+   *  opens: a photo is only lost by pressing Discard. */
+  const waitKey = () => 'pages-waiting|' + ffPid;
+  const waiting = async () => JSON.parse((await ffHost.kvRead(waitKey())) || '[]');
+  const setWaiting = async change => {
+    try { await ffHost.kvSet(waitKey(), JSON.stringify(change(await waiting()))); } catch (e) { console.error('pages not kept', e); }
+  };
+  async function addDocument(data, forced) {
+    if (!on()) { ffRecord('doc.add', data, null, 'docs'); return true; }
+    const others = list => list.filter(w => w.data.doc !== data.doc);
+    await setWaiting(list => others(list).concat({ data, forced: !!forced }));
+    const tick = box(forced || isPrivate('doc.add', data)), n = plural(data.pages.length, 'page');
+    const r = await ffDialog({ title: `Add ${n} as a new document?`, foot: tick.row, stay: true, buttons: [{ label: 'Discard', value: null, danger: true }, { label: 'Add', value: 'ok', primary: true }] });
+    if (r) ffRecord('doc.add', data, { priv: tick.checked }, 'docs');
+    await setWaiting(others);
+    if (!r) await dropPictures(blobsOf(data.pages));
+    return !!r;
+  }
+  /** Pages whose question was never answered (the app was closed over it): asked again. */
+  async function askWaiting() {
+    if (!on() || !ffPid) return;
+    for (const w of await waiting()) {
+      if (ffD.docs[w.data.doc]) await setWaiting(list => list.filter(x => x.data.doc !== w.data.doc));
+      else if (await addDocument(w.data, w.forced)) { if (ffDocsOpen) ffRenderDocs(); ffRefreshCard(); }
+    }
   }
   /** Before an export: { include } , or null to stop. Asks only when something private could go along. */
   async function askExport(title, n) {
@@ -575,6 +622,7 @@ window.MyThings = (function () {
     showToast('Shared');
   }
   async function askClear() {
+    if (unread.size) { showToast('Not everything could be read: open the map again, then clear'); return; }
     const p = pins.filter(here).length, n = list().length;
     const what = await ffChoose('Clear what?', 'Anything shared, or from others, stays.', [
       ...(p ? [{ label: `📌 Unpin everything (${p})`, value: 'pins' }] : []),
@@ -590,15 +638,28 @@ window.MyThings = (function () {
     showToast('Cleared');
   }
   async function clearPrivate() {
-    const pictures = blobsOf(store.proj.concat(store.docs)), kept = blobsOf(ffEntries.proj.concat(ffDocsAll()));
+    const pictures = blobsOf(store.proj.concat(store.docs));
     store = { n: store.n, proj: [], docs: [] };
     field.points = field.points.filter(p => !p.priv);
     field.tracks = field.tracks.filter(t => !t.priv || t === recTrack);
     saveField(true);
     await saveStore();
-    for (const name of pictures) if (!kept.has(name) && ffHost.dropBlob) { try { await ffHost.dropBlob(name); } catch (e) { console.error('picture not deleted', e); } }
+    await dropPictures(pictures);
     infoPanel.classList.remove('open'); clearStationHighlight();
     refresh();
+  }
+  /** Deletes stored pictures, but none that something else on this phone shows: a picture is stored once for all projects. */
+  async function dropPictures(names) {
+    if (!names.size) return;
+    try {
+      const kept = blobsOf([ffEntries.proj, ffDocsAll(), store.proj, store.docs, await waiting()]);
+      for (const { id } of await ffHost.projects()) {
+        if (id === ffPid) continue;
+        const theirs = await readKept('private|' + id, null), beside = await readKept('private|' + id + BESIDE, null);
+        blobsOf([await ffHost.read(FL.projScope(id)), theirs, beside, JSON.parse((await ffHost.kvRead('pages-waiting|' + id)) || '[]')]).forEach(name => kept.add(name));
+      }
+      for (const name of names) if (!kept.has(name)) await ffHost.dropBlob(name);
+    } catch (e) { console.error('pictures not deleted', e); }      // not known who else shows them: they stay
   }
   /** The stored pictures that entries refer to, as "<hash>.<ext>". */
   function blobsOf(entries) {
@@ -635,5 +696,5 @@ window.MyThings = (function () {
   document.head.appendChild(css);
 
   return { on, load, index, isPrivate, forLog, record, restoreShots, entries: () => store, has, isStation, lock, list, loggedCount, markCount, summary, share, shareable,
-    box, includeBox, askExport, askDocument, notes, editNote, targetLabel, stationCard, labelCard, leadRow, place, forget, pinAt, open, toggle, routeHits, routeTap, openList, clearPrivate, pins: () => pins };
+    box, includeBox, askExport, addDocument, askWaiting, notes, editNote, targetLabel, stationCard, labelCard, leadRow, place, forget, pinAt, open, toggle, routeHits, routeTap, openList, clearPrivate, pins: () => pins };
 })();

@@ -1152,9 +1152,8 @@ body.scan-open #mode-toast { z-index: 95; bottom: 96px; font-size: 14px; }
     const tags = [FL.T.project(pid())];
     const cid = sv && typeof ffCaveId === 'function' ? ffCaveId(sv.cave || '') : null;
     if (cid && cid !== sv.cave) tags.push(FL.T.cave(cid));
-    const id = ffUid(), ask = await MyThings.askDocument(1, MyThings.has(ctx.sid));
-    if (!ask) return;
-    ffRecord('doc.add', { doc: id, title: 'Shot table ' + today(), kind: 'shot-table', date: today(), pages: [pg], tags }, ask, 'docs');
+    const id = ffUid();
+    if (!(await MyThings.addDocument({ doc: id, title: 'Shot table ' + today(), kind: 'shot-table', date: today(), pages: [pg], tags }, MyThings.has(ctx.sid)))) return;
     openFromDoc(id, 0, { sid: ctx.sid || null });
   };
   if (hasCamera()) {
