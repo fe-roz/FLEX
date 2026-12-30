@@ -67,7 +67,7 @@
     banner();
     // The project's area labels changed (an edit, undo, a sync file, another
     // project): the caves draw them again (flex.js).
-    const al = JSON.stringify(FL.areaLabelsOf(pj.P).map(a => [a.id, a.file, a.text, a.n, a.e, a.v]));
+    const al = JSON.stringify(FL.areaLabelsOf(pj.P).map(a => [a.id, a.file, a.text, a.n, a.e, a.v, a.at, a.placed]));
     if (al !== pj._al) { pj._al = al; setTimeout(() => window._refreshAllAreaLabels && window._refreshAllAreaLabels(), 0); }
   }
   /** A change: numbered by the server, then replayed here. */

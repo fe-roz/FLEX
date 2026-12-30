@@ -785,6 +785,29 @@ const pid = 'proj1', cid = 'cave1', cid2 = 'cave2';
   ok('area labels: moved-in label ids are stable', id1 === id2 && /^al[0-9a-f]{16}$/.test(id1) && id1 !== L.areaLabelId('Other.plt', lb) && id1 !== L.areaLabelId('Ridge.plt', { text: 'Big room', n: 9, e: 0, v: 0 }));
   const m1 = D1('arealabel.set', Object.assign({ label: id1, file: 'Ridge.plt', prev: null }, lb)), m2 = D2('arealabel.set', Object.assign({ label: id1, file: 'Ridge.plt', prev: null }, lb));
   ok('area labels: two devices moving the same label in: one label', L.areaLabelsOf(L.replayProject([m1, m2], pid), 'Ridge.plt').length === 1);
+  // Labels from a phone: a place on the globe, no survey coordinates.
+  const xyz = a => [(a.lon + 100) * 1e5, (a.lat - 45) * 1e5, a.h], P0 = { lat: 45.001, lon: -100.002, h: 300 }, P1 = { lat: 45.003, lon: -100.001, h: 290 };
+  const shown = (log, exp) => L.areaLabelsOnMap(L.replayProject(log, pid), exp, xyz).map(x => x.text + '@' + x.xyz.map(Math.round)).sort().join(' | ');
+  const f1 = D1('arealabel.set', { label: 'f1', cave: 'c1', text: 'Crystal alcove', at: P0, prev: null });
+  let F = L.replayProject([f1], pid).arealabels.f1;
+  ok('area labels, phone: its place and cave are kept, not placed in the survey yet', F.cave === 'c1' && F.at.h === 300 && !F.placed && F.file === '');
+  ok('area labels, phone: a place with a hole in it is refused', !L.replayProject([D1('arealabel.set', { label: 'f9', text: 'x', at: { lat: 45, lon: null, h: 2 } })], pid).arealabels.f9.at);
+  ok('area labels, phone: shown at its place, with those of the map', shown([f1], [{ text: 'Big Room', xyz: [1, 2, 3] }]) === 'Big Room@1,2,3 | Crystal alcove@-200,100,300', shown([f1], [{ text: 'Big Room', xyz: [1, 2, 3] }]));
+  const f2 = D1('arealabel.set', { label: 'f1', at: P1, prev: L.areaLabelState(F), base: [f1.id] });
+  ok('area labels, phone: moved, and undone', shown([f1, f2], []) === 'Crystal alcove@-100,300,290' && shown([f1, f2, Object.assign(D1('x', {}), L.areaLabelUndo(f2))], []) === 'Crystal alcove@-200,100,300');
+  const f3 = D2('arealabel.set', { label: 'f1', file: 'Ridge.plt', n: 5, e: 6, v: 7, at: P1, base: [f2.id] });
+  F = L.replayProject([f1, f2, f3], pid).arealabels.f1;
+  ok('area labels, phone: settled on the computer: both kept, still shown', F.placed && F.n === 5 && F.at.h === 290 && shown([f1, f2, f3], []) === 'Crystal alcove@-100,300,290');
+  F = L.replayProject([f1, f2, f3, D1('arealabel.set', { label: 'f1', at: P0, base: [f3.id] })], pid).arealabels.f1;
+  ok('area labels, phone: moved again after that: to be settled again', !F.placed && F.at.h === 300);
+  // The map's own label, changed on a phone. Without an id (an older map): `of` says which.
+  const own = { text: 'Big Room', xyz: xyz(P0) }, g1 = D1('arealabel.set', { label: 'g1', cave: 'c1', of: Object.assign({ text: 'Big Room' }, P0), text: 'Great Room', at: P0, prev: { text: 'Big Room', at: P0, removed: false } });
+  ok('area labels, phone: a renamed label of an older map is shown once', shown([g1], [own, { text: 'Big Room', xyz: [1, 2, 3] }]) === 'Big Room@1,2,3 | Great Room@-200,100,300');
+  ok('area labels, phone: … removed, it is gone, and undo brings it back', shown([g1, D1('arealabel.set', { label: 'g1', removed: true })], [own]) === '' && shown([g1, Object.assign(D1('x', {}), L.areaLabelUndo(g1))], [own]) === 'Big Room@-200,100,300');
+  // With an id: the log wins, unless the map was made with the log's latest change in it.
+  const h1 = D2('arealabel.set', { label: 'h1', file: 'Ridge.plt', text: 'Hall', n: 1, e: 1, v: 1, prev: null }), h2 = D1('arealabel.set', { label: 'h1', text: 'Long Hall' });
+  const mapA = [{ id: 'h1', text: 'Hall', xyz: [1, 2, 3], seen: [h1.id] }], mapB = [{ id: 'h1', text: 'Long Hall', xyz: [4, 5, 6], seen: [h1.id, h2.id] }];
+  ok('area labels, phone: a label with an id, changed since the map was made, and before', shown([h1, h2], mapA) === 'Long Hall@1,2,3' && shown([h1, h2], mapB) === 'Long Hall@4,5,6' && shown([], mapA) === 'Hall@1,2,3');
   // Older readers: no arealabels, and logs without the op replay as before.
   ok('area labels: bad ones ignored', Object.keys(L.replayProject([D1('arealabel.set', { file: 'Ridge.plt', text: 'No id' })], pid).arealabels).length === 0);
   ok('area labels: an op a reader does not know changes nothing else', JSON.stringify(Object.keys(L.replayProject([a1, D1('arealabel.frobnicate', { label: 'l1' })], pid).arealabels)) === '["l1"]');

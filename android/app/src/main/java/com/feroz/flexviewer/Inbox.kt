@@ -88,6 +88,7 @@ class Inbox(private val ctx: Context) {
 
     /** Listen for the PC. One listener for the whole process; a second call does nothing. */
     fun startServer() {
+        if (ctx.packageName.endsWith("2")) return                       // FLEX Field 2 (build.gradle.kts): the PC sends to the first app
         synchronized(Inbox::class.java) { if (serving) return; serving = true }
         Thread({
             try {

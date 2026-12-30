@@ -57,6 +57,9 @@ note pages and new survey added on the phone, all in a change log.
 - **🔧 Tools → 🚩 Route:** tap the start and end stations (stations only), or
   type part of a name in the box under the bar at the top; with a route showing
   only its stations can be tapped and the rest is dimmed.
+- **🔧 Tools → 🏷 Area label here:** names the spot where the camera is, as 🏷 Labels in FLEX does.
+  A tap on a label, also one the map came with, renames, moves or removes it. Labels go into the
+  project's log as places on the globe; FLEX puts them in the cave's own survey coordinates.
 - **📷 Import shots from scan** (📐 Field survey, or ⋯ on a document page):
   photograph a page of shot tables with the camera app, or pick a document
   page or a file; the phone reads it with ML Kit's text reader (the bundled
@@ -217,6 +220,13 @@ cd android                            # from the FLEX checkout
 
 `release` is signed with the debug key so it sideloads with no keystore. Do not
 publish it.
+
+`gradlew -PsecondApp assembleRelease` builds **FLEX Field 2** instead (`com.feroz.flexfield2`): the same app beside the
+first one, with maps and notes of its own. It is for a build made on another computer, whose debug key the phone does
+not take as an update of the app it has. Sync files carry notes, leads and labels between the two; maps are imported
+again, and Send to phone always goes to the first.
+Without a computer at hand: GitHub → Actions → Tests → Run workflow builds it (`second-app` on the run's page), to be
+signed again with the second app's own key, which is never in this repo.
 
 To offer the build for download in FLEX (Process → 4 · Send to phone → FLEX
 Field app), copy it to `android/FLEX-Field-<versionName>.apk` in the FLEX folder

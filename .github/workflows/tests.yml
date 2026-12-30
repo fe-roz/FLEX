@@ -127,6 +127,18 @@ jobs:
       - name: Build the app and run its own tests
         working-directory: android
         run: sh ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      # Started by hand (Run workflow): FLEX Field 2 to download, android/README.md. Its signature is this computer's
+      # throwaway one: sign it again with the app's own key before it goes on a phone.
+      - name: Build the second app
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: android
+        run: sh ./gradlew --no-daemon -PsecondApp assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: second-app
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 3
       # These two compile a piece of the app by themselves, with the Kotlin compiler the build has just downloaded.
       - name: Kotlin tests
         run: |

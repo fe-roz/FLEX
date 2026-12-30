@@ -124,7 +124,7 @@ export function setupCaveLeadsLabels({
   }
   window._caveAreaLabels = _caveAreaLabelList;      // the terrain export (index.html), tests
   window._refreshAllAreaLabels = () => {
-    _caveImports.forEach(imp => { if (imp && imp.parsed) _refreshCaveAreaLabels(imp); });
+    _caveImports.forEach(imp => { if (imp && imp.parsed) { _refreshCaveAreaLabels(imp); if (window._pjLabels) window._pjLabels.settle(imp.name).catch(e => console.warn('[labels]', e)); } });
     if (_labelsIdx != null) _labelsRenderList();
     _renderCaveList();
   };
@@ -192,6 +192,17 @@ export function setupCaveLeadsLabels({
     }
     return { n: x[0], e: x[1], v: x[2], nearest: best.name, distM: Math.sqrt(bestD) };
   }
+
+  // A label's place on the globe and in its cave's survey coordinates: phones
+  // know only the first (project-workspace.js), as the export writes it.
+  window._caveLabelCoords = (imp, at) => {
+    const c = _caveSurveyCoordsAt(imp, Cesium.Cartesian3.fromDegrees(at.lon, at.lat, at.h));
+    return c && { n: c.n, e: c.e, v: c.v };
+  };
+  window._caveLabelAt = (imp, lb) => {
+    const p = typeof imp._convertFn === 'function' && imp._convertFn(lb.n, lb.e, lb.v), c = p && Cesium.Cartographic.fromCartesian(p);
+    return c ? { lat: +Cesium.Math.toDegrees(c.latitude).toFixed(8), lon: +Cesium.Math.toDegrees(c.longitude).toFixed(8), h: +c.height.toFixed(2) } : null;
+  };
 
   function _labelsPanelEl() {
     let el = document.getElementById('cave-inline-labels');
