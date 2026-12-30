@@ -1090,12 +1090,21 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
         // they follow the cave wherever it is placed. Each field: the last
         // writer in replay order (two devices editing different fields both
         // count); `removed` deletes, removed: false brings it back.
+        // A phone knows no survey coordinates: it writes `cave` (the project
+        // cave) and `at` { lat, lon, h } instead, and FLEX works out n, e, v
+        // when that cave is loaded (project-workspace.js settle). `placed`:
+        // n, e, v are where the label is. `of`: the label of an older map
+        // (one without ids) that this one stands for: { text, lat, lon, h }.
         case 'arealabel.set': {
           if (e.label == null || e.label === '') break;
           const a = S.arealabels[e.label] || (S.arealabels[e.label] = { id: String(e.label), file: '', text: '', n: 0, e: 0, v: 0, created: { t: e.t, who: e.who }, history: [] });
           if (e.file != null) a.file = String(e.file);
           if (e.text != null) a.text = String(e.text);
-          ['n', 'e', 'v'].forEach(k => { if (e[k] != null && Number.isFinite(Number(e[k]))) a[k] = Number(e[k]); });
+          if (e.cave != null) a.cave = String(e.cave);
+          if (areaAt(e.of)) a.of = Object.assign({ text: String(e.of.text || '') }, areaAt(e.of));
+          const own = ['n', 'e', 'v'].filter(k => e[k] != null && Number.isFinite(Number(e[k])));
+          own.forEach(k => { a[k] = Number(e[k]); });
+          if (own.length || areaAt(e.at)) { a.placed = own.length > 0; a.at = areaAt(e.at); }
           if (e.removed != null) a.removed = !!e.removed;
           a.history.push(e.id);
           a.updated = { t: e.t, who: e.who };
@@ -1719,14 +1728,50 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
   const areaLabelId = (file, lb) => 'al' + sha256(new TextEncoder().encode([file, lb.text, (+lb.n).toFixed(2), (+lb.e).toFixed(2), (+lb.v).toFixed(2)].join('|'))).slice(0, 16);
 
   // What a label is now, kept in an edit as `prev` so History can undo it.
-  const areaLabelState = a => (a ? { text: a.text, n: a.n, e: a.e, v: a.v, removed: !!a.removed } : null);
+  const areaLabelState = a => (a ? Object.assign({ text: a.text }, a.at && !a.placed ? {} : { n: a.n, e: a.e, v: a.v }, a.at ? { at: a.at } : {}, { removed: !!a.removed }) : null);
   // The entry that undoes an arealabel.set: back to `prev`, or gone again
   // when it made the label (prev: null). Old entries without prev: none.
   function areaLabelUndo(e) {
     if (!e || e.op !== 'arealabel.set' || e.prev === undefined) return null;
     const out = { op: 'arealabel.set', label: e.label, file: e.file, base: [e.id] };
-    if (e.prev === null) return Object.assign(out, { removed: true, prev: { text: e.text, n: e.n, e: e.e, v: e.v, removed: !!e.removed } });
-    return Object.assign(out, clone(e.prev), { prev: { text: e.text, n: e.n, e: e.e, v: e.v, removed: !!e.removed } });
+    if (e.prev === null) return Object.assign(out, { removed: true, prev: { text: e.text, n: e.n, e: e.e, v: e.v, at: e.at, removed: !!e.removed } });
+    return Object.assign(out, clone(e.prev), { prev: { text: e.text, n: e.n, e: e.e, v: e.v, at: e.at, removed: !!e.removed } });
+  }
+  // A place on the globe, or null.
+  function areaAt(p) {
+    const ok = v => v != null && v !== '' && Number.isFinite(Number(v));
+    return p && ok(p.lat) && ok(p.lon) && ok(p.h) ? { lat: Number(p.lat), lon: Number(p.lon), h: Number(p.h) } : null;
+  }
+  /**
+   * The area labels a phone map shows: those the map came with (`exported`: [{ text, xyz, id?, seen? }], `seen` = the
+   * entries behind it when the map was made) and the project's log together. toXyz: a place → the map's own [x, y, z].
+   * The log wins, unless the map was made with the log's latest change in it. → [{ id, text, xyz, rec, own }]
+   * (rec: its record; own: the map's label it is or stands for, both or either).
+   */
+  function areaLabelsOnMap(S, exported, toXyz) {
+    const recs = (S && S.arealabels) || {}, done = new Set(), out = [];
+    const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.5;
+    const older = Object.values(recs).filter(a => a.of).map(a => ({ a, xyz: toXyz(a.of) }));
+    (exported || []).forEach(lb => {
+      if (!lb || !lb.text || !lb.xyz) return;
+      const id = lb.id != null && lb.id !== '' ? String(lb.id) : null, a = id && recs[id];
+      if (a) {
+        done.add(id);
+        if ((lb.seen || []).includes(a.history[a.history.length - 1])) out.push({ id, text: String(lb.text), xyz: lb.xyz, rec: a, own: lb });
+        else if (!a.removed) out.push({ id, text: a.text || String(lb.text), xyz: a.at ? toXyz(a.at) : lb.xyz, rec: a, own: lb });
+        return;
+      }
+      if (older.some(o => o.a.of.text === String(lb.text) && near(o.xyz, lb.xyz))) return;       // its record is shown instead, or it was removed
+      out.push({ id, text: String(lb.text), xyz: lb.xyz, rec: null, own: lb });
+    });
+    Object.values(recs).forEach(a => { if (!done.has(a.id) && !a.removed && a.text && a.at) out.push({ id: a.id, text: a.text, xyz: toXyz(a.at), rec: a, own: null }); });
+    return out;
+  }
+  // The change log's wording.
+  function areaLabelDescribe(e, S) {
+    const nm = e.text || ((S && S.arealabels[e.label]) || {}).text || '', was = e.prev && e.prev.text;
+    return e.removed ? `Removed area label “${nm}”` : e.prev === null ? `Area label “${nm}”` : e.prev && e.prev.removed ? `Area label “${nm}” back`
+      : e.text != null && was && was !== e.text ? `Renamed area label “${was}” to “${nm}”` : `Moved area label “${nm}”`;
   }
 
 
@@ -3260,7 +3305,7 @@ vec4 flexRope(float m, float t, vec3 col, float gap) {
     replayProject, replayDocs, caveForName, liveCaves, notesOn, leadsOn,
     docInProject, docInbox, docsOf, docsForStation, docsForTarget, pageFor,
     pageZoom, pageKeepIn, DOC_GROUPS, docGroup, docGroupOf, pageGroup, groupDocs, groupLabel, scanStatus, scanPagesOf, SCAN_STATES, SCANFIX_FIELDS, scanFixesOf, suggestKind, exifCamera, docTargets, hasPageTags, docsFor, pagesCovering, areaSpan, normalizeSpec, specTarget, areaStations, areaIndex, areaTouches,
-    segmentsOf, segmentIndex, segmentsAt, scanCover, scanShots, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo,
+    segmentsOf, segmentIndex, segmentsAt, scanCover, scanShots, proposalTarget, segmentStates, liveCavefiles, liveLayers, areaLabelsOf, areaLabelId, areaLabelState, areaLabelUndo, areaLabelsOnMap, areaLabelDescribe,
     tripState, tripEdit, tripUndo, tripsOf, tripsFor, tripGroups, tripMoves, tripDays, fullDay, TRIP_NONE,
     snapshotTime, entriesAt, replayProjectAt, replayDocsAt, changeDays, caveBundle, moveRenames, caveMoveEntries, caveMoveClear, moveRecord, movesOf,
     liveFeatures, liveGroups, groupPath, PROCESS_GROUP_KIND, PROCESS_GROUP_NAME, processGroup, processAreas, areaRing, areaRingKey, processAreaState, presetClean, PROCESS_PRESETS, livePresets, featuresGeoJSON, featuresKML, featuresGPX, flexTag, makeFlexTag,

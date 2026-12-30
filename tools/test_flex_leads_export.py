@@ -48,13 +48,15 @@ payload = {'surveys': [
      ]},
     {'name': 'B - leads only', 'code': 'B', 'cave': 'Cave Ridge', 'color': '#ff8f00', 'shots': [], 'stations': [],
      'leads': [{'station': 'B1', 'lon': LON, 'lat': LAT + 0.0002, 'elev': 1510.0, 'status': 'open', 'source': 'flex', 'id': 'lead-2'}]},
-]}
+], 'labels': [{'text': 'Big Room', 'lon': LON, 'lat': LAT, 'elev': 1490.0, 'id': 'al1', 'seen': ['pc.1', 'pc.4']}, {'text': 'Old Hall', 'lon': LON, 'lat': LAT, 'elev': 1480.0}]}
 r = run(payload)
 res = r if isinstance(r, dict) else None
 if res is None:
     check('convert_caves returns the converted payload', False, type(r))
 else:
     sv = {s['name']: s for s in res['surveys']}
+    check('area labels: id and changes kept, none made up', res['labels'][0]['id'] == 'al1' and res['labels'][0]['seen'] == ['pc.1', 'pc.4'] and res['labels'][0]['xyz'][2] == 1490.0
+          and set(res['labels'][1]) == {'text', 'xyz'}, res.get('labels'))
     a = sv['A - Cave Ridge']['leads']
     check('two leads in survey A', len(a) == 2, a)
     l1 = a[0]

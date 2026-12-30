@@ -108,12 +108,28 @@
   const impOf = name => (window._caveImports || []).find(i => i && i.parsed && i.name === name) || null;
   const lbState = a => FL.areaLabelState(a);
   const round = x => +(+x).toFixed(3);
+  // Labels from a phone have a place on the globe and a project cave, no survey
+  // file or coordinates: they are shown in the first of that cave's files that
+  // is loaded, and settle there (survey coordinates, so they follow the cave).
+  const ofCave = (a, name) => a.file ? a.file === name : !!a.cave && cavesOfFile(name).some(c => c.id === a.cave);
+  const unplaced = name => Object.values(pj.P.arealabels).filter(a => a.at && !a.placed && ofCave(a, name));
+  const coordsOf = (name, at) => { const imp = impOf(name); return imp && window._caveLabelCoords ? window._caveLabelCoords(imp, at) : null; };
+  /** The project's own label a phone's label stands for (changed on a map made before labels had ids). */
+  const standsFor = (name, a) => { const c = a.of && coordsOf(name, a.of); return c ? match(name, { text: a.of.text, n: c.n, e: c.e, v: c.v }, false, a.id) : null; };
+  const globe = (name, lb) => { const imp = impOf(name), at = imp && window._caveLabelAt ? window._caveLabelAt(imp, lb) : null; return at ? { at } : {}; };
+  const settling = new Set();
   const LBL = {
     /** Are this cave's labels the project's? (saved in it; a move waiting for 💾 Save changes it then) */
     owns: name => !!(pj.pid && pj.P && inProject.cave(name)),
     /** The project's labels of a cave, then any still in its look and not moved in yet. [{ id, text, n, e, v }] */
     list(name) {
-      const out = FL.areaLabelsOf(pj.P, name).map(a => ({ id: a.id, text: a.text, n: a.n, e: a.e, v: a.v }));
+      const waiting = unplaced(name), hidden = new Set(waiting.map(a => (standsFor(name, a) || {}).id));
+      const out = [];
+      FL.areaLabelsOf(pj.P).forEach(a => {
+        if (!ofCave(a, name) || hidden.has(a.id)) return;
+        const c = waiting.includes(a) ? coordsOf(name, a.at) : a;
+        if (c) out.push({ id: a.id, text: a.text, n: c.n, e: c.e, v: c.v, seen: a.history });
+      });
       const imp = impOf(name);
       ((imp && imp.displayOptions && imp.displayOptions.areaLabels) || []).forEach(lb => {
         if (lb && lb.text && !pj.P.arealabels[lb.id || FL.areaLabelId(name, lb)] && !match(name, lb, true)) out.push({ id: lb.id || FL.areaLabelId(name, lb), text: String(lb.text), n: +lb.n, e: +lb.e, v: +lb.v, local: true });
@@ -123,7 +139,7 @@
     async add(name, lb) {
       if (!(await LBL.migrate(name))) return null;
       const label = FL.uid(12);
-      return record('arealabel.set', { label, file: name, text: lb.text, n: round(lb.n), e: round(lb.e), v: round(lb.v), prev: null });
+      return record('arealabel.set', { label, file: name, text: lb.text, n: round(lb.n), e: round(lb.e), v: round(lb.v), ...globe(name, lb), prev: null });
     },
     /** patch: { text } or { n, e, v } */
     async set(name, id, patch) {
@@ -133,6 +149,7 @@
       const d = {};
       if (patch.text != null) d.text = String(patch.text);
       ['n', 'e', 'v'].forEach(k => { if (patch[k] != null) d[k] = round(patch[k]); });
+      if (d.n != null) Object.assign(d, globe(name, d));
       return record('arealabel.set', Object.assign({ label: id, file: name, prev: lbState(a), base: a.history.slice(-1) }, d));
     },
     async remove(name, id) {
@@ -140,6 +157,22 @@
       const a = pj.P.arealabels[id];
       if (!a || a.removed) return null;
       return record('arealabel.set', { label: id, file: name, removed: true, prev: lbState(a), base: a.history.slice(-1) });
+    },
+    /** Labels from a phone get their survey coordinates in a loaded cave, once; the label one stands for goes. */
+    async settle(name) {
+      if (settling.has(name) || pj.readonly || !LBL.owns(name) || !(A.who && A.who())) return;
+      const list = unplaced(name);
+      if (!list.length) return;
+      settling.add(name);
+      try {
+        for (const a of list) {
+          const c = coordsOf(name, a.at), old = standsFor(name, a);
+          if (!c) continue;
+          if (old && !(await record('arealabel.set', { label: old.id, file: name, removed: true, prev: lbState(old), base: old.history.slice(-1) }, null, { quiet: true }))) return;
+          if (!(await record('arealabel.set', { label: a.id, file: name, n: round(c.n), e: round(c.e), v: round(c.v), at: a.at, prev: lbState(a), base: a.history.slice(-1) }, null, { quiet: true }))) return;
+        }
+        A.refresh && A.refresh('arealabel.set');
+      } finally { settling.delete(name); }
     },
     /**
      * Labels in a project cave's look into the project (once). given: labels
@@ -169,11 +202,11 @@
       return true;
     },
     /** A cave just loaded (flex.js): a project cave's old labels move in, if its author is known. */
-    loaded(name) { if (LBL.owns(name)) setTimeout(() => LBL.migrate(name, null, { ask: false }).catch(e => console.warn('[workspace] area labels', e)), 0); },
+    loaded(name) { if (LBL.owns(name)) setTimeout(() => LBL.migrate(name, null, { ask: false }).then(() => LBL.settle(name)).catch(e => console.warn('[workspace] area labels', e)), 0); },
   };
   // A project label of this cave with the same name at the same spot (within 0.5 m); any: removed ones too.
-  function match(name, lb, any) {
-    return Object.values(pj.P.arealabels || {}).find(a => a.file === name && (any || !a.removed) && a.text === String(lb.text) &&
+  function match(name, lb, any, notId) {
+    return Object.values(pj.P.arealabels || {}).find(a => a.file === name && a.id !== notId && (any || !a.removed) && a.text === String(lb.text) &&
       Math.hypot(a.n - lb.n, a.e - lb.e, a.v - lb.v) < 0.5) || null;
   }
   window._pjLabels = LBL;

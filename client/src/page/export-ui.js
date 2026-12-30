@@ -495,7 +495,8 @@
           if (!lb || !lb.text) continue;
           const p = ll(lb);
           if (!p || !inBox(p[0], p[1])) continue;
-          areaLabels.push({ text: String(lb.text), cave: imp.name || '', lon: p[0], lat: p[1], elev: p[2] });
+          areaLabels.push({ text: String(lb.text), cave: imp.name || '', lon: p[0], lat: p[1], elev: p[2],
+            ...(lb.id ? { id: lb.id, seen: lb.seen || [] } : {}) });      // so a label changed on a phone is known as this one
         }
         // Open leads ride with the survey of the station they hang off: the file's own, and FLEX's
         // (the open project's and My data's, flex-leads.js). A file lead that was adopted into either is
