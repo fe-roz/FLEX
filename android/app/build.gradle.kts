@@ -14,8 +14,16 @@ android {
         minSdk        = 26
         targetSdk     = 34
         // Raise both with every change to the viewer or this app; the iPhone app shows versionName too (iphone/README.md).
-        versionCode   = 14
-        versionName   = "2.12"
+        versionCode   = 15
+        versionName   = "2.13"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+
+        // -PsecondApp: "FLEX Field 2", an app of its own beside FLEX Field (own maps and notes), for a build signed
+        // on another computer, which the phone would refuse as an update of the first.
+        if (project.hasProperty("secondApp")) {
+            applicationId = "com.feroz.flexfield2"
+            manifestPlaceholders["appLabel"] = "FLEX Field 2"
+        }
 
         // ML Kit's on-device text reader (scan import) is native code, ~11 MB
         // per ABI. Phones are ARM; drop this line to build for an x86 emulator.

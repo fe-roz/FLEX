@@ -2035,6 +2035,8 @@ def convert_caves(caves_path, utm_center_e, utm_center_n, progress=print, zone=N
         le, ln, _ = latlon_to_utm(lb.get("lat", 0), lb.get("lon", 0), zone)
         labels_out.append({"text": str(lb["text"])[:60],
                            "xyz": [le - utm_center_e, ln - utm_center_n, lb.get("elev", 0)]})
+        if lb.get("id"):          # a project label: its id and the changes it has had (FlexLib.areaLabelsOnMap)
+            labels_out[-1].update(id=str(lb["id"]), seen=[str(x) for x in lb.get("seen") or []])
     if labels_out:
         out["labels"] = labels_out
     # Inventories (a chest at a station or a surface point, with its dated log): see convert_inventories().

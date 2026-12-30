@@ -533,6 +533,7 @@
         <div class="help-row"><span class="help-icon">🎨</span><span class="help-desc">Colour by survey / elevation / depth / difficulty (narrow blue, low red, steep green) / survey scans (green: have one, red: missing).</span></div>
         <div class="help-row"><span class="help-icon">🧱</span><span class="help-desc">Walls: On = one see-through layer, the nearest, at the opacity you set · Ghost = see-through, every layer, with sliders for strength, edges and depth fade · Off.</span></div>
         <div class="help-row"><span class="help-icon">👁</span><span class="help-desc">Show or hide stations (with their names), leads, inventories, area names, tracks and imported layers. Choose imagery and terrain.</span></div>
+        <div class="help-row"><span class="help-icon">🏷</span><span class="help-desc">Name a part of the cave: fly there, then Tools → <b>Area label here</b>. It goes where the camera is. Tap a label to rename, move or remove it.</span></div>
         <div class="help-row"><span class="help-icon">⛰️</span><span class="help-desc"><b>Surface</b> On / Off: with Off the ground is not drawn and its pictures leave the phone’s memory, which saves battery when you only need the cave. Taps and heights still work; On reads the pictures again. Terrain → <b>Underside</b>: how solid the inside of the ground is. What is behind a ridge, or above you when you look up from underground, is covered that much; what is inside the ridge shows as before. 0 % = everything shows through.</span></div>
         <div class="help-row"><span class="help-icon">🎯</span><span class="help-desc">Focus (the small button under ⋯, or Display → Focus) is for looking at one place when other passages are in the way. <b>Near centre</b> keeps walls, lines, stations and names within a radius of the orbit point (the middle of the screen) as they are and fades the rest. <b>Cut in front</b> cuts away the passages between you and the orbit point (a hole as wide as the cut radius there) and, with <b>Cut the ground</b> on (the default), the ground too, with a thin light rim at its edge, so you can look down into the cave; the ground far away stays. Taps only find what is in focus, and a tap through the hole lands on what you see, not on the ground that is cut away. Turn the button off to see everything again.</span></div>
         <div class="help-row"><span class="help-icon">💾</span><span class="help-desc">Display choices, wall sliders and focus settings are remembered for this map. A new map opens with ghost walls coloured by elevation.</span></div>
@@ -2927,16 +2928,46 @@ function sizeAreaLabels() {
   areaLabelGroup.children.forEach(sp => sp.scale.set(unit * sp.userData.aspect, unit, 1));
 }
 
+// The map's names and the project's (added or changed on a phone): FlexLib.areaLabelsOnMap.
+let areaLabels = [], _areaLabelsSig = '[]';
+function areaLabelXyz(at) {                 // in the map's own frame, whatever the GPS test mode does
+  const u = latlonToUTM(at.lat, at.lon);
+  return [u.easting - (META.utm_center_e || 0), u.northing - (META.utm_center_n || 0), at.h];
+}
+function areaLabelAt(p) {
+  const g = utmToLatLonV(p.x + (META.utm_center_e || 0), p.y + (META.utm_center_n || 0), META.utm_zone || 1, (META.center_lat || 0) < 0);
+  return { lat: +g.lat.toFixed(8), lon: +g.lon.toFixed(8), h: +p.z.toFixed(2) };
+}
+function areaLabelsSync() {                 // redrawn only when one has changed
+  const X = META.extent_utm, cE = META.utm_center_e || 0, cN = META.utm_center_n || 0;
+  const onMap = p => !Array.isArray(X) || (p[0] >= X[0] - cE && p[0] <= X[2] - cE && p[1] >= X[1] - cN && p[1] <= X[3] - cN);
+  const list = FL.areaLabelsOnMap(ffP, CAVES_DATA && CAVES_DATA.labels, areaLabelXyz)
+    .filter(lb => lb.own || onMap(lb.xyz));       // another map's stay off this one
+  areaLabels = list;
+  const sig = JSON.stringify(list.map(lb => [lb.id, lb.text, lb.xyz]));
+  if (sig === _areaLabelsSig) return;
+  _areaLabelsSig = sig;
+  areaLabelGroup.children.slice().forEach(sp => { areaLabelGroup.remove(sp); if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); });
+  buildAreaLabels();
+  if (stationMap.size) findIndexBuild();
+  if (reach) applyReach();
+  if (routes.length) routeApplyAlpha();
+  const card = document.getElementById('al-card');         // the open card of one: its new name and height, or closed
+  if (card && infoPanel.classList.contains('open')) {
+    const sp = areaLabelGroup.children.find(s => s.userData.label.id === card.dataset.id);
+    if (sp) areaLabelInfo(sp); else infoPanel.classList.remove('open');
+  }
+  requestRender(); wakeRender();
+}
 function buildAreaLabels() {
-  const labels = (CAVES_DATA && CAVES_DATA.labels) || [];
-  labels.forEach(lb => {
-    if (!lb || !lb.text || !lb.xyz) return;
+  areaLabels.forEach(lb => {
     const { sprite, aspect } = makeTextSprite(String(lb.text), '#7fe7ff');
     FlexFx.patch(sprite.material);
     sprite.material.sizeAttenuation = false;
     sprite.renderOrder = 4;
     sprite.userData.aspect = aspect;
     sprite.userData.text = String(lb.text);
+    sprite.userData.label = lb;
     sprite.position.set(lb.xyz[0], lb.xyz[1], lb.xyz[2]);
     areaLabelGroup.add(sprite);
   });
@@ -3933,9 +3964,7 @@ function findIndexBuild() {
     (st.leads || []).forEach(ld => findIndex.push({ kind: 'lead',
       text: ld.description || 'Lead', sub: 'Lead at ' + (st.name || 'station'), st }));
   });
-  ((CAVES_DATA && CAVES_DATA.labels) || []).forEach(lb => {
-    if (lb && lb.text && lb.xyz) findIndex.push({ kind: 'label', text: String(lb.text), sub: 'Area', xyz: lb.xyz });
-  });
+  areaLabels.forEach(lb => findIndex.push({ kind: 'label', text: lb.text, sub: 'Area', xyz: lb.xyz, label: lb }));
   findIndex.forEach(e => { e.lc = e.text.toLowerCase(); });
 }
 
@@ -3960,7 +3989,8 @@ function findSearch(q) {
 function findGo(e) {
   if (e.kind === 'label') {
     flyToPoint({ x: e.xyz[0], y: e.xyz[1], z: e.xyz[2] }, 80);
-    showToast(e.text);
+    const sp = areaLabelGroup.children.find(s => s.userData.label === e.label);
+    if (sp) areaLabelInfo(sp); else showToast(e.text);
     findPicked();
   } else if (e.cave != null && window.FlexDocs) {          // a cave, or a rigging note of one as a whole: its card
     FlexDocs.openCave(e.cave);
@@ -5216,6 +5246,7 @@ function renderToolsSheet() {
   sheetRow('🕹️', 'Fly', null, () => { closeSheet(); flySet(flyModeType === 1 ? 0 : 1); updateModeBar(); }, flyModeType === 1);
   sheetRow('🏗️', 'Crane', null, () => { closeSheet(); flySet(flyModeType === 2 ? 0 : 2); updateModeBar(); }, flyModeType === 2);
   sheetRow('📂', 'Import KML / KMZ', null, () => { closeSheet(); document.getElementById('kml-input').click(); });
+  sheetRow('🏷', 'Area label here', 'names the spot where the camera is · tap a label to change it', () => { closeSheet(); areaLabelAdd(); });
   const nff = ffState.order.filter(id => ffState.surveys[id]).length;
   sheetRow('📐', 'Field survey', nff ? `${nff} on this map` : sel ? `add shots from ${sel.name || 'the selected station'}` : 'select a station to tie into',
     () => { closeSheet(); if (!nff && sel) ffNewSurvey(sel); else ffOpenPanel(); });
@@ -5908,6 +5939,7 @@ function ffReplay() {
     if (name != null) ffState.caveUpdates[name] = ffP.caveUpdates[cid];
   });
   scanRecolour();
+  if (buildCaveLines._labels) areaLabelsSync();
   const mine = new Set(FL.docsOf(ffD, ffP, {}).map(d => d.id).concat(FL.docsOf(ffD, ffP, { deleted: true }).map(d => d.id)));
   ffLog = FL.sortEntries(ffEntries.proj.concat(ffEntries.docs.filter(e => mine.has(e.doc)), ffEntries.map));
 }
@@ -5916,6 +5948,7 @@ function ffInverse(e) {
   if (e.proposed) return null;                    // a suggestion changed nothing: turn it down instead
   if (/^inv\./.test(e.op)) return window.ViewerInv ? ViewerInv.inverse(e) : null;
   if (e.op === 'rmark.set') return FL.rmarkUndo(e);
+  if (e.op === 'arealabel.set') return FL.areaLabelUndo(e);
   switch (e.op) {
     case 'note.set':     return { op: 'note.set', note: e.note, text: e.prev || '', prev: e.text || '', base: [e.id] };
     case 'lead.set': {
@@ -5988,6 +6021,7 @@ function ffDescribeOp(e) {
   const rigAt = id => { const R = ffP.rigs[id] || ffP.sheetRigs[id]; return R && R.target ? ffTargetLabel(R.target) : 'a station'; };
   if (/^inv\./.test(e.op) && window.ViewerInv) return ViewerInv.describe(e);
   if (e.op === 'rmark.set' && window.RidgeMarks) return RidgeMarks.describe(e);
+  if (e.op === 'arealabel.set') return FL.areaLabelDescribe(e, ffP);
   switch (e.op) {
     case 'project.set':  return `Project ${e.name != null ? '“' + e.name + '”' : 'details'}`;
     case 'project.lists': return `Added to lists: ${Object.values(e.add || {}).flat().join(', ')}`;
@@ -7916,7 +7950,7 @@ function prepareSurveys(surveys) {
 function buildCaveLines() {
   buildCavePassages();
   if (!buildCaveLines._field) { buildCaveLines._field = true; fieldRebuild(); fieldRenderList(); }
-  if (!buildCaveLines._labels) { buildCaveLines._labels = true; buildAreaLabels(); }
+  if (!buildCaveLines._labels) { buildCaveLines._labels = true; areaLabelsSync(); }
   // The export's surveys, then the ones surveyed on this phone (FLEX Field).
   const surveys = (typeof ffBaseSurveys === 'function' ? ffBaseSurveys() : ((CAVES_DATA && CAVES_DATA.surveys) || []))
     .concat(typeof ffBuilt !== 'undefined' ? ffBuilt : []);
@@ -8353,6 +8387,78 @@ function areaLabelInfo(sp) {
   clearStationHighlight();
   const rows = [['Elevation', U.z(sp.position.z)]];
   showInfo(sp.userData.text || 'Area', 'Area name', rows);
+  const lb = sp.userData.label, box = el('div', 'ff-card'), row = el('div', 'fp-row');
+  box.id = 'al-card'; box.dataset.id = lb.id || '';
+  const eb = el('button', 'fp-btn ff-edit-btn', '✎ Edit'), mb = el('button', 'fp-btn', '⤓ Move to the camera');
+  eb.addEventListener('click', () => areaLabelEdit(lb));
+  mb.addEventListener('click', () => areaLabelMove(lb));
+  row.append(eb, mb); box.appendChild(row);
+  document.getElementById('info-rows').appendChild(box);
+}
+
+// ── Area names: add one where the camera is, rename, move, remove ─────────────
+// The camera's own place, as 🏷 Labels in FLEX. Kept in the project's log (arealabel.set) as a place on the globe,
+// with the cave of the nearest station: FLEX puts it into that cave's survey coordinates when it gets the sync file.
+function areaLabelSpot() {
+  const p = camera.position.clone();
+  let st = null, d = Infinity;
+  stationMap.forEach(s => { const q = s.pos.distanceTo(p); if (q < d) { d = q; st = s; } });
+  return { p, st, d };
+}
+const areaLabelWhere = s => `${U.len(s.d)} from ${s.st.name || 'the nearest station'}` + (s.d > 300 ? '. That is far from the cave: fly closer if you did not mean it' : '');
+/** patch: { text, spot, removed }; lb: the label to change (one of areaLabels), or null for a new one. */
+async function areaLabelSave(lb, patch) {
+  const spot = patch.spot || null, xyz = lb ? new THREE.Vector3(...lb.xyz) : spot.p;
+  let near = spot && spot.st, best = Infinity;
+  if (!near) stationMap.forEach(s => { const q = s.pos.distanceTo(xyz); if (q < best) { best = q; near = s; } });
+  if (!(await ffEnsureProject()) || !(await ffEnsureAuthor())) return null;
+  if (near && !ffStCave(near)) await ffLinkOne(near.cave || '');
+  const cave = near && ffStCave(near);
+  if (!cave) { showToast('Not saved: this cave isn’t linked to the project'); return null; }
+  const was = lb && areaLabelAt(xyz), at = spot ? areaLabelAt(spot.p) : was, rec = lb && lb.rec;
+  const data = { label: lb ? lb.id : FL.uid(12), prev: lb ? { text: lb.text, at: was, removed: false } : null };
+  if (lb && !lb.id) {                      // a map made before labels had ids: the same id on every phone
+    data.of = Object.assign({ text: lb.text }, was);
+    data.label = FL.areaLabelId(cave, { text: lb.text, n: was.lat * 1e5, e: was.lon * 1e5, v: was.h });
+  }
+  if (!rec || !rec.cave) data.cave = cave;
+  if (rec) data.base = rec.history.slice(-1);
+  // Only what changes, when the log has the rest as it is shown.
+  const known = rec && rec.at && rec.text === lb.text && !rec.removed && new THREE.Vector3(...areaLabelXyz(rec.at)).distanceTo(xyz) < 0.05;
+  if (patch.text != null || !known) data.text = patch.text != null ? patch.text : lb.text;
+  if (spot || !known) data.at = at;
+  if (patch.removed || (rec && rec.removed)) data.removed = !!patch.removed;
+  const card = document.getElementById('al-card');
+  if (card && lb && !lb.id) card.dataset.id = data.label;      // its open card stays its card
+  return ffRecord('arealabel.set', data);
+}
+const areaLabelText = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+async function areaLabelAdd() {
+  if (!stationMap.size) { showToast('This map has no cave to put a label in'); return; }
+  const spot = areaLabelSpot();            // where the camera is now, not where it drifts to while typing
+  const r = await ffDialog({ title: '🏷 Area label here', text: `Where the camera is: ${areaLabelWhere(spot)}.`, input: { placeholder: 'Area name' },
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Add', value: 'ok', primary: true }] });
+  if (!r) return;
+  const text = areaLabelText(r.value);
+  if (!text) { showToast('Type a name first'); return; }
+  if (!(await areaLabelSave(null, { text, spot }))) return;
+  areaLabelGroup.visible = true;
+  requestRender(); wakeRender();
+  showToast(`Added “${text}”. Move away to see it`);
+}
+async function areaLabelEdit(lb) {
+  const r = await ffDialog({ title: '🏷 Area label', input: { value: lb.text, placeholder: 'Area name' },
+    buttons: [{ label: 'Remove', value: 'del', danger: true }, { label: 'Cancel', value: null }, { label: 'Save', value: 'ok', primary: true }] });
+  if (!r) return;
+  if (r.button === 'del') { if (await areaLabelSave(lb, { removed: true })) showToast(`Removed “${lb.text}”. Undo: Tools → Change log`); return; }
+  const text = areaLabelText(r.value);
+  if (text && text !== lb.text) await areaLabelSave(lb, { text });
+}
+async function areaLabelMove(lb) {
+  const spot = areaLabelSpot();
+  const r = await ffDialog({ title: `Move “${lb.text}” to the camera?`, text: `Where the camera is: ${areaLabelWhere(spot)}.`,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Move', value: 'ok', primary: true }] });
+  if (r && await areaLabelSave(lb, { spot })) showToast(`Moved “${lb.text}”. Move away to see it`);
 }
 
 function applyStationMode() {
