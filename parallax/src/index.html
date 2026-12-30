@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parallax</title><style>/*CSS*/</style></head>
+<body>
+<canvas id="gl" tabindex="0"></canvas><canvas id="names"></canvas>
+<nav id="strip"></nav>
+<aside id="side">
+ <header><b>PARALLAX</b><span id="panename"></span><button id="fold" title="Hide this panel (Tab)">‹</button></header>
+ <div class="pane" data-p="project" data-t="Project">
+  <section class="open" data-k="files"><h2>Open and save</h2><div>
+    <div class="row"><button id="openproj">FLEX project folder…</button><button id="addfiles">Files…</button></div><input type="file" id="projdir" webkitdirectory hidden><input type="file" id="files" multiple hidden accept=".kml,.kmz,.gpx,.geojson,.json,.csv,.plt,.dat,.glb,.gltf,.obj,.ply,.stl">
+    <p class="note">A project opens as a copy. Parallax cannot write to its folder: what you change stays in this browser.</p>
+    <p class="note">Files: KML, KMZ, GPX, GeoJSON, CSV, Compass PLT and DAT, GLB, OBJ, PLY, STL. You can also drop them on the map.</p>
+    <div class="row"><button id="outkml">Save KML</button><button id="outgpx">GPX</button><button id="outjson">GeoJSON</button></div>
+    <div class="row"><button id="demo">Add made-up examples</button></div><div id="projnote"></div>
+  </div></section>
+  <section class="open" data-k="docs"><h2>Documents</h2><div><div class="items" data-kinds="doc"></div><button id="adddoc">Scan, photo or PDF…</button><input type="file" id="docfile" accept="image/*,application/pdf" multiple hidden></div></section>
+  <section class="open" data-k="all"><h2>Everything <small id="alln"></small></h2><div><div class="items" data-kinds="*"></div></div></section>
+ </div>
+ <div class="pane" data-p="map" data-t="Map">
+  <section class="open" data-k="map"><h2>Base map</h2><div>
+    <label class="s">Map<select id="layer"></select></label>
+    <label class="c"><input type="checkbox" id="globe" checked>Show the map<kbd>H</kbd></label>
+    <label class="s">Solid near you<input type="range" id="solid" min="0" max="1" step="0.05" value="0.8"><i>lower: see what lies under it better</i></label>
+    <label class="s">Solid from below<input type="range" id="solidu" min="0" max="1" step="0.05" value="0.45"></label>
+    <p class="note">The map is always there. LiDAR points are always drawn over it.</p>
+    <button id="earth">Whole Earth</button>
+  </div></section>
+  <section class="open" data-k="over"><h2>Over the map</h2><div><div id="overlays"></div>
+    <label class="s">Slope colors<input type="range" id="slope" min="0" max="1" step="0.05" value="0"></label>
+    <label class="s">Contours<select id="contours"><option value="0">Off</option><option value="1">1 m</option><option value="5">5 m</option><option value="10">10 m</option><option value="40">40 m</option></select></label>
+  </div></section>
+  <section class="open" data-k="mymaps"><h2>Your maps</h2><div><div class="items" data-kinds="map picture"></div>
+    <label class="f">Tile, WMS or ArcGIS link<input id="maplink" placeholder="https://…/{z}/{x}/{y}.png" autocomplete="off" spellcheck="false"></label>
+    <div class="row"><button id="addmap">Add this map</button><button id="addpic">Picture on the map…</button></div><input type="file" id="attach" multiple hidden><input type="file" id="pic" accept="image/*" hidden>
+    <p class="note">A link may hold {z} {x} {y}, or {bbox} in Web Mercator. A picture is laid over what you see and can then be moved by its corners.</p>
+    <label class="c"><input type="checkbox" id="mini" checked>Small overview map<kbd>M</kbd></label>
+  </div></section>
+ </div>
+ <div class="pane" data-p="lidar" data-t="LiDAR">
+  <section class="open" data-k="place"><h2>Place and source</h2><div>
+    <label class="f">Latitude, longitude<input id="where" placeholder="45.5, -100.25" autocomplete="off" spellcheck="false"></label>
+    <button id="find" class="main">Go there and find LiDAR</button>
+    <div id="clouds"></div>
+    <details><summary>Other sources</summary>
+      <label class="f">EPT or COPC link<input id="link" placeholder="https://…/ept.json or .copc.laz" autocomplete="off" spellcheck="false"></label>
+      <div class="row"><button id="openlink">Open link</button><button id="openfile">COPC file…</button><button id="opendir">EPT folder…</button></div>
+      <p class="note">A link or file opens at the place typed above, or at its middle.</p>
+    </details>
+    <input type="file" id="file" accept=".laz,.copc" hidden><input type="file" id="dir" webkitdirectory hidden>
+    <label class="c"><input type="checkbox" id="autolidar" checked>Open LiDAR by itself when close</label>
+    <label class="c"><input type="checkbox" id="lidaron" checked>Show LiDAR<kbd>L</kbd></label>
+    <label class="c"><input type="checkbox" id="covers">Show where USGS has LiDAR<kbd>O</kbd></label>
+  </div></section>
+  <section class="open" data-k="color"><h2>Color</h2><div>
+    <select id="mode"><option value="0">Parallax color: what it looks like</option><option value="7">Parallax color, without guessing lead or noise</option><option value="1">USGS class</option><option value="2">Height above ground</option><option value="3">Elevation</option><option value="4">Intensity</option><option value="5">Return number</option><option value="6">Flight line</option></select>
+    <div id="four"></div>
+    <label class="s">Separation<input type="range" id="sharp" min="1" max="6" step="0.1" value="1.4"><i>soft blends to hard edges</i></label>
+  </div></section>
+  <section class="open" data-k="hag"><h2>Height above ground</h2><div>
+    <div class="two"><label>Lowest<input id="lo" placeholder="open" inputmode="decimal"></label><label>Highest<input id="hi" placeholder="open" inputmode="decimal"></label><em>m</em></div>
+    <div class="twin"><input type="range" id="lor" min="-1" max="1" step="0.005" value="-1"><input type="range" id="hir" min="-1" max="1" step="0.005" value="1"></div>
+    <div class="row" id="hagp"></div>
+    <label class="c"><input type="checkbox" id="band">Brush band<span><input id="blo" value="0.3" inputmode="decimal"> to <input id="bhi" value="2.5" inputmode="decimal"> m</span></label>
+    <label class="s">Ground detail<select id="cell"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>5</option><option>10</option></select><i>metres per cell</i></label>
+  </div></section>
+  <section data-k="classes"><h2>USGS classes</h2><div id="classes"></div></section>
+  <section class="open" data-k="full"><h2>Read every point</h2><div>
+    <p class="note">Loads every point around where you look, so no noise or deep point is missed. Classes 7 and 18 and everything behind the ground then stay on screen at any distance.</p>
+    <label class="s">Read around you<select id="reach"><option value="0">Off</option><option value="200" selected>200 m</option><option value="400">400 m</option><option value="800">800 m</option><option value="1600">1600 m</option></select></label>
+    <label class="c"><input type="checkbox" id="keepall" checked>Keep all noise where I have been</label><p class="note">Off: beyond that distance noise thins out like every other point. Points that look like a lead always stay.</p>
+    <div class="bar"><i id="sweepbar"></i></div><p id="sweeptext" class="note"></p>
+  </div></section>
+  <section class="open" data-k="section"><h2>Side view</h2><div><button id="slice">Cut between two points</button><label class="s">Thickness<input type="range" id="thick" min="0.5" max="30" step="0.5" value="4"><i id="thickv"></i></label><p class="note">Shows every point read so far between the two places, noise too.</p></div></section>
+  <section data-k="view"><h2>Drawing</h2><div>
+    <label class="s">Points<input type="range" id="budget" min="1" max="30" step="1" value="6"><i id="budgetv">6 million</i></label>
+    <label class="s">Detail<input type="range" id="detail" min="30" max="250" step="5" value="160"><i>finer to the right</i></label>
+    <label class="s">Point size<input type="range" id="size" min="0.4" max="4" step="0.05" value="2.2"></label>
+    <label class="s">Edge shading<input type="range" id="edl" min="0" max="1.5" step="0.05" value="0.4"></label>
+    <label class="s">Laser brightness<input type="range" id="shade" min="0" max="1" step="0.05" value="0.75"></label>
+    <label class="s">Lead size<input type="range" id="leadsize" min="0" max="3" step="0.1" value="0.8"></label>
+    <label class="c"><input type="checkbox" id="lighter" checked>Draw fewer points while moving</label>
+    <p class="note">Only while the camera moves, and only if this computer is slow. Noise and deep points are always all drawn.</p>
+  </div></section>
+ </div>
+ <div class="pane" data-p="surface" data-t="Surface">
+  <section class="open" data-k="draw"><h2>Draw</h2><div><div class="row"><button data-c="draw.point">Point</button><button data-c="draw.track">Track</button><button data-c="draw.area">Area</button></div><div class="row"><button data-c="measure">Measure<kbd>V</kbd></button><button data-c="route.start">Line with the camera<kbd>R</kbd></button></div>
+    <div class="row"><button data-c="walk">Easiest way on foot</button></div><label class="s">Steepest slope<input type="range" id="steepest" min="10" max="60" step="1" value="35" oninput="this.nextSibling.textContent=this.value+'°'"><i>35°</i></label><p class="note"><b>Z X C</b> put a small, medium or large point where the camera is.</p></div></section>
+  <section class="open" data-k="surf"><h2>Points, tracks and areas</h2><div><div class="items" data-kinds="point track area"></div></div></section>
+ </div>
+ <div class="pane" data-p="caves" data-t="Caves">
+  <section class="open" data-k="cavelist"><h2>Caves</h2><div><div class="items" data-kinds="cave"></div><button id="addcave">Survey file (PLT, DAT)…</button>
+    <label class="s">Color by<select id="caveby"><option value="survey">Survey</option><option value="depth">Depth</option><option value="cave">Cave</option></select></label>
+    <label class="c"><input type="checkbox" id="cwalls">Passage walls</label><label class="c"><input type="checkbox" id="cstations">Stations</label><label class="c"><input type="checkbox" id="cstationNames">Station names</label><label class="c"><input type="checkbox" id="ccaveLeads">Leads at stations</label><label class="c"><input type="checkbox" id="csurface">Surface shots</label>
+  </div></section>
+  <section class="open" data-k="under"><h2>Underground polygons</h2><div><div class="items" data-kinds="polygon"></div><button data-c="draw.polygon">Draw one</button><p class="note">Corners snap to stations and LiDAR points and keep their height.</p></div></section>
+  <section class="open" data-k="shapes"><h2>3D shapes</h2><div><div class="items" data-kinds="shape"></div><div class="row"><button data-c="shape.box">Box</button><button data-c="shape.tube">Shaft</button><button data-c="shape.ball">Ball</button><button data-c="shape.cone">Cone</button></div></div></section>
+ </div>
+ <div class="pane" data-p="leads" data-t="Leads">
+  <section class="open" data-k="cl"><h2>Leads in caves</h2><div><div id="cavel"></div></div></section>
+  <section class="open" data-k="chests"><h2>Inventories</h2><div><div id="chests"></div></div></section>
+  <section class="open"><div><p class="note">Leads found in the LiDAR are under Process, Analyze area.</p></div></section>
+ </div>
+ <div class="pane" data-p="process" data-t="Process">
+  <section class="open" data-k="aa"><h2>Analyze area</h2><div><p class="note">For now the area is the squares read around you (LiDAR, Read every point). Choosing an area and reviewing its leads one by one is planned.</p></div></section>
+  <section class="open" data-k="autoleads"><h2>Leads found here <small id="leadn"></small></h2><div>
+    <label class="c"><input type="checkbox" id="auto" checked>List and mark leads automatically </label>
+    <p class="note" id="autonote"></p>
+    <div id="leadbox"><label class="c"><input type="checkbox" id="xray">Show leads through the ground </label>
+    <div class="row"><button id="prev">‹ Previous</button><button id="next">Next ›</button><button id="below">From below</button></div>
+    <ol id="leads"></ol></div>
+  </div></section>
+  <section class="open" data-k="wx"><h2>Weather</h2><div><button id="wx">Forecast for the middle of the view</button><p class="note">Asks open-meteo.com with the place rounded to about 1 km. Nothing is sent until you press it.</p><div id="wxout"></div></div></section>
+  <section class="open" data-k="shot"><h2>Picture</h2><div><button data-c="shot">Save a picture of the view</button></div></section>
+  <section data-k="set"><h2>Settings</h2><div><label class="s">Units<select id="units"><option value="m">Meters</option><option value="ft">Feet</option></select></label></div></section>
+  <section data-k="keys"><h2>Keys</h2><div class="keys" id="keys"></div></section>
+ </div>
+</aside>
+<div id="status"></div><div id="info" hidden></div>
+<div id="tip" hidden></div><div id="menu" hidden></div>
+<div id="minibox"><canvas id="minimap" width="200" height="150"></canvas></div>
+<div id="cutbox" hidden><header><b>Side view</b><span id="cutt"></span><button id="cutx">×</button></header><canvas id="cut"></canvas></div>
+<div id="reader" hidden><header><b id="rname"></b><span id="rpage"></span><button id="rprev">‹</button><button id="rnext">›</button><button id="rturn">Turn</button><button id="rwide">Wider</button><button id="rx">×</button></header><div id="rbody"></div></div>
+<div id="search" hidden><input id="q" placeholder="Search functions, your things and places. Or type 45.5, -100.25" autocomplete="off" spellcheck="false"><div id="hits"></div></div>
+<div id="foot"><canvas id="compass" width="72" height="72" title="Face north"></canvas><span id="pos"></span></div>
+<div id="card" hidden></div><div id="toast" hidden></div>
+<script>/*JS*/</script></body></html>
