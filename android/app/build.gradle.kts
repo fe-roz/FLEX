@@ -14,8 +14,8 @@ android {
         minSdk        = 26
         targetSdk     = 34
         // Raise both with every change to the viewer or this app; the iPhone app shows versionName too (iphone/README.md).
-        versionCode   = 15
-        versionName   = "2.13"
+        versionCode   = 17
+        versionName   = "2.15"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         // -PsecondApp: "FLEX Field 2", an app of its own beside FLEX Field (own maps and notes), for a build signed

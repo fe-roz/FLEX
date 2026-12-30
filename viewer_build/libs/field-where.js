@@ -173,8 +173,9 @@
     stIn.autocomplete = 'off'; stIn.spellcheck = false;
     names.appendChild(el('span', 'fp-note', 'Survey name')); names.appendChild(nameIn);
     names.appendChild(el('span', 'fp-note', 'First station (a new name)')); names.appendChild(stIn);
+    const tick = MyThings.box();
     const r = await ffDialog({
-      title: 'New field survey at my location',
+      title: 'New field survey at my location', foot: tick.row,
       html: 'It is tied to no station of the map: its first station is placed at your GPS position, which is <b>approximate</b> and marked so. ' +
         'Declination is worked out there. The survey stays in the change log; tie it to a real station later by starting again from that station.',
       body: names,
@@ -188,7 +189,7 @@
     if (!g) return;
     const id = ffUid(), d = new Date();
     ffRecord('survey.add', { survey: { id, name, cave: '', tie: first, lenUnit: 'ft', lrudAt: 'from', decl: null, gps: g, gpsStart: true,
-      date: d.toISOString().slice(0, 10), created: d.toISOString(), shots: [] } });
+      date: d.toISOString().slice(0, 10), created: d.toISOString(), shots: [] } }, { priv: tick.checked });
     ffOpenPanel(id);
     showToast(first + ' placed at your location (approximate)');
   }

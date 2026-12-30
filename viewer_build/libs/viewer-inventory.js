@@ -738,7 +738,9 @@
     }
     if (rec.stale) chips.appendChild(mk('span', 'ic-chip old', 'possibly out of date'));
     el.appendChild(chips);
+    if (MyThings.has(it.id)) el.appendChild(mk('div', 'ic-note', '🔒 Only on this phone'));
     const here = hereRow(it); if (here) el.appendChild(here);
+    const mine = MyThings.notes('inv:' + it.id, renderCard); if (mine) el.appendChild(mine);
     if (rec.conflicts) Object.keys(rec.conflicts).forEach(k => el.appendChild(mk('div', 'ic-warn', `⚠ ${k} was edited on two devices: ` + rec.conflicts[k].map(c => `“${shortName(c.v, 30)}” (${c.who || '?'})`).join(' / ') + '. ✎ Edit and save to settle.')));
     // the body
     if (rec.mode === 'list') {
@@ -936,9 +938,11 @@
       listF.style.display = 'none';
     }
     if (o.askMode || o.listOnly) body.appendChild(listF);
+    const tick = cur ? null : MyThings.box(o.forced);
+    if (tick && tick.row) body.appendChild(tick.row);
     const r = await modal({ title, body, buttons: [{ label: 'Cancel', value: null }, { label: 'Save', value: 'ok', primary: true, cls: 'inv-save' }], wide: true });
     if (!r) return null;
-    return { name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value, station: stn ? stn.value() : '' };
+    return { name: name.value.trim(), desc: desc.value.trim(), mode: st.mode, list: list.value, station: stn ? stn.value() : '', priv: !!tick && tick.checked };
   }
   /** "Add inventory here" on a station's card (behind its ✎ Edit), or for a cave as a whole on its card. */
   async function addHere(st) {
@@ -947,13 +951,13 @@
     if (!target) { toast('Link this cave to the project first (⋯ → Project & sync)'); return; }
     await ensureAuthor();
     const at = st.whole ? ffTargetLabel(target) : st.name;
-    const r = await invDialog('New inventory at ' + (at || 'this station'), null, { askMode: true, whole: st.whole ? st.cave : null });
+    const r = await invDialog('New inventory at ' + (at || 'this station'), null, { askMode: true, whole: st.whole ? st.cave : null, forced: MyThings.isPrivate('inv.set', { target }) });
     if (!r) return;
     if (r.station) target = FL.T.station(FL.parseTarget(target).cave, r.station);
     const body = FL.invSetBody(null, { target, name: r.name || 'Inventory at ' + shortName(r.station || at, 30), desc: r.desc, mode: r.mode, list: r.list });
     const { op, ...data } = body;
     data.inv = FL.uid(12);
-    if (!ffRecord(op, data)) return;
+    if (!ffRecord(op, data, { priv: r.priv })) return;
     redraw();
     open(data.inv);
     toast('Inventory added');
@@ -983,7 +987,7 @@
     if (!d) return null;
     const { op, ...data } = FL.invSetBody(null, { target: FL.T.place(where), name: d.name || shortName(where, 40), desc: d.desc, mode: d.mode, list: d.list });
     data.inv = FL.uid(12);
-    if (!ffRecord(op, data)) return null;
+    if (!ffRecord(op, data, { priv: d.priv })) return null;
     redraw();
     open(data.inv);
     toast('Cache added');

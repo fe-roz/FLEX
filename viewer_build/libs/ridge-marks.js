@@ -443,12 +443,17 @@
       const b = el('button', 'rm-btn' + (cur && cur.kind === k ? ' a' : '')); b.dataset.kind = k;
       const dot = el('i'); dot.style.background = FL.RMARK_COLOURS[k]; b.appendChild(dot); b.appendChild(el('span', '', FL.RMARK_LABELS[k]));
       if (cur && cur.kind === k) { b.style.borderColor = FL.RMARK_COLOURS[k]; b.style.background = FL.RMARK_COLOURS[k] + '55'; }
-      b.addEventListener('click', () => setMark(card.ref, { kind: k, note: c.querySelector('textarea').value }));
+      b.addEventListener('click', () => setMark(card.ref, { kind: k, note: c.querySelector('textarea').value }, !!(c.querySelector('.mt-box input') || {}).checked));
       btns.appendChild(b);
     });
     c.appendChild(btns);
     const ta = el('textarea'); ta.placeholder = 'Note (optional): what is there, what it needs'; ta.value = keepNote != null ? keepNote : (cur ? cur.note : ''); ta.maxLength = 2000;
     c.appendChild(ta);
+    const My = root && root.MyThings, tick = !cur && My ? My.box() : null;
+    if (tick && tick.row) c.appendChild(tick.row);
+    if (cur && My && My.has(cur.id)) c.appendChild(el('div', 'rm-also', '🔒 Only on this phone'));
+    const mine = cur && My ? My.notes('rmark:' + cur.id, renderCard) : null;
+    if (mine) c.appendChild(mine);
     const foot = el('div', 'rm-foot');
     const save = el('button', 'rm-small', 'Save note'); save.dataset.act = 'note';
     save.addEventListener('click', () => { if (cur) setMark(card.ref, { note: ta.value }); else if (S.toast) S.toast('Choose a mark first'); });
@@ -466,7 +471,7 @@
   }
   function closeCard() { if (S && S.card) { S.card.ref = null; S.card.el.style.display = 'none'; } }
   // A tap on a mark button: needs a project (asked for, as the rest of the viewer does), then one record.
-  async function setMark(ref, next) {
+  async function setMark(ref, next, priv) {
     if (!S) return null;
     if (S.hasProject && !S.hasProject()) {
       if (S.ensureProject) await S.ensureProject();
@@ -478,7 +483,7 @@
     if (!body) return null;
     if (S.ensureAuthor) { try { await S.ensureAuthor(); } catch (_) {} }       // who is marking (asked once, as for a note)
     const { op, ...data } = body;
-    const e = S.record(op, data);
+    const e = S.record(op, data, priv);
     refresh();
     if (S.card && S.card.ref && ref.feature == null && next.removed) closeCard();
     return e;

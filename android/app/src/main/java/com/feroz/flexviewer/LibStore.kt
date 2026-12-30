@@ -113,6 +113,9 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
         return File(blobs, "$h.$ext").takeIf { it.isFile }
     }
 
+    /** Deletes a page. The page of the app asks for this only when nothing on the phone shows it any more. */
+    fun dropBlob(name: String): Boolean = blobFile(name)?.delete() ?: false
+
     private fun putBlob(bytes: ByteArray, ext: String): JSONObject {
         require(ext in EXTS) { "bad type" }
         val h = sha256(bytes)
@@ -288,12 +291,16 @@ class LibStore(private val ctx: Context, private val maps: MapStore) {
         for (i in 0 until l.length()) if (l.getJSONObject(i).optString("id") == id) return l.getJSONObject(i).optString("name")
         return ""
     }
-    private fun kv(): JSONObject = try { JSONObject(File(root, "kv.json").readText()) } catch (_: Exception) { JSONObject() }
+    private val kvFile = File(root, "kv.json")
+    private fun kvOrNull(): JSONObject? = if (!kvFile.exists()) JSONObject() else try { JSONObject(kvFile.readText()) } catch (_: Exception) { null }
+    private fun kv(): JSONObject = kvOrNull() ?: JSONObject()
+    fun kvReadable(): Boolean = synchronized(lock) { kvOrNull() != null }
     fun kvGet(k: String): String = synchronized(lock) { kv().optString(k, "") }
     fun kvSet(k: String, v: String): Boolean = synchronized(lock) {
         if (k.length > 200 || v.length > 200_000) return false
-        val o = kv().put(k, v)
-        MapStore.replaceText(File(root, "kv.json"), o.toString())
+        // A file that can't be read is set aside, never written over: private things are in it too.
+        val o = (kvOrNull() ?: JSONObject().also { if (!kvFile.renameTo(File(root, "kv-unread-${System.currentTimeMillis()}.json"))) return false }).put(k, v)
+        MapStore.replaceText(kvFile, o.toString())
         true
     }
     fun mapProject(mapId: String): String = maps.readInfo(mapId)?.optString("project", "") ?: ""
